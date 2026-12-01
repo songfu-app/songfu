@@ -108,7 +108,16 @@ def names(found: dict[str, Any]) -> dict[str, str]:
 
     if found.get("track") and found.get("artist"):
         return {"title": str(found["track"]), "artist": str(found["artist"])}
-    v = metadata.from_filename(str(found.get("title") or "")).values
+    title = " ".join(str(found.get("title") or "").split())
+    # the dashes and marks pages use between artist and title, as the plain " - " the file-name rules know
+    title = re.sub(r"\s+[\u2013\u2014~|]\s+", " - ", title)
+    # "Artist: Title", only when the channel bears the name out (else "Symphony No. 5: Allegro" would lose its head)
+    if " - " not in title and ": " in title:
+        head, rest = title.split(": ", 1)
+        channel = str(found.get("channel") or "").lower()
+        if head.strip() and rest.strip() and head.strip().lower() in channel:
+            title = f"{head.strip()} - {rest.strip()}"
+    v = metadata.from_filename(title).values
     return {k: str(v[k]) for k in ("title", "artist") if v.get(k)}
 
 

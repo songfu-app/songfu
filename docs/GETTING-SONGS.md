@@ -20,6 +20,7 @@ everything here is also in Settings (`F2`) > *Library*.
 * [The converter](#the-converter)
 * [A song from an audio file](#a-song-from-an-audio-file)
 * [The song engine: stems and beats](#the-song-engine-stems-and-beats)
+* [Finding a song online](#finding-a-song-online)
 * [Models: which one does each step](#models-which-one-does-each-step)
 * [A worker: the song engine on another computer](#a-worker-the-song-engine-on-another-computer)
 
@@ -258,6 +259,47 @@ The song's own beats are kept: *Undo* on the card puts them back.
 
 Found beats are a draft. On loose, human-played music the bar lines are often
 a beat out, so check them by ear.
+
+
+### Finding a song online
+
+*Find online* (`Ctrl+F`) at the foot of the library searches YouTube or
+SoundCloud for the words you type, and adds the result you pick as a song.
+
+![Find a song online](../screenshots/find-online.png)
+
+1. Type a song, an artist or both, and press `Enter`. `Tab` goes between the
+   two sites.
+2. Each result shows its title, who put it up, and its length. Pick one with
+   the arrow keys and `Enter`, or click it.
+3. The first time, quickRS says who is responsible for the right to use a
+   download, and fetches nothing until you accept.
+
+   ![Before the first download](../screenshots/find-online-notice.png)
+
+4. The engine's card shows the download, then the song being made, like any
+   audio file: with its instruments separated and its beats found, on the
+   worker when one is paired.
+
+What you should know:
+
+* **You are responsible for having the right to use what you download, and
+  for keeping to the site's terms.** quickRS fetches the audio to your
+  computer for your own practice and shares it with no one.
+* The search and the download are made by the song engine on the computer you
+  play on, with [yt-dlp](https://github.com/yt-dlp/yt-dlp). It needs the
+  engine running here: *Start the engine* in Settings installs the online
+  part with it.
+* The words you type go to the site you search, and to nobody else.
+* Only the audio is fetched, only from youtube.com, youtu.be and
+  soundcloud.com, and nothing over an hour or 600 MB. The downloaded file is
+  deleted once the song is made.
+* The song is named from what its page says: a music catalogue's own track
+  and artist when the site has them, else the page's title. It records the
+  page it came from, as `downloaded_from` in its `manifest.yaml`.
+* Sites change, and a search or a download then fails until yt-dlp is
+  updated. The card says the site failed, with the reason, and nothing is
+  added.
 
 
 ### Models: which one does each step

@@ -185,6 +185,12 @@ def test_a_downloads_names_come_from_the_sites_catalogue_or_the_pages_title():
     # a plain video: its title by the file-name rules, and the channel is not taken for the artist
     assert online.names({"title": "Example Artist - A Song (Official Audio)", "channel": "Some Uploader"}) == {"title": "A Song", "artist": "Example Artist"}
     assert online.names({"title": "A Song", "channel": "Some Uploader"}) == {"title": "A Song"}
+    # the other marks pages put between artist and title
+    for mark in ("\u2013", "\u2014", "~", "|"):
+        assert online.names({"title": f"Example Artist {mark} A Song"}) == {"title": "A Song", "artist": "Example Artist"}, mark
+    # a colon divides them only when the channel bears the name out
+    assert online.names({"title": "Kevin MacLeod: Funkorama", "channel": "Kevin MacLeod Archive"}) == {"title": "Funkorama", "artist": "Kevin MacLeod"}
+    assert online.names({"title": "Symphony No. 5: Allegro", "channel": "Some Orchestra"}) == {"title": "Symphony No. 5: Allegro"}
     assert online.names({}) == {}
 
 
