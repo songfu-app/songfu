@@ -32,7 +32,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--version", action="version", version=__version__)
     sub = ap.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("serve", help="run the job service on this machine")
-    s.add_argument("--port", type=int, default=8765)
+    s.add_argument("--port", type=int, default=47616)
     i = sub.add_parser("import", help="make a song from an audio file")
     i.add_argument("source", type=Path)
     i.add_argument("out_dir", type=Path)
@@ -50,7 +50,11 @@ def main(argv: list[str] | None = None) -> int:
     if a.cmd == "serve":
         from .server import serve
 
-        httpd = serve(a.port)
+        try:
+            httpd = serve(a.port)
+        except OSError as e:
+            print(f"songengine: port {a.port} on this machine is taken by another program ({e}). Try --port with another number, and set engine_url in quickRS's config.json to match.", file=sys.stderr)
+            return 2
         print(f"songengine {__version__} on http://127.0.0.1:{httpd.server_address[1]} (this machine only)", flush=True)
         try:
             httpd.serve_forever()

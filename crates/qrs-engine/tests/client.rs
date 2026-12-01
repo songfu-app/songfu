@@ -171,7 +171,7 @@ fn health_and_models_say_what_is_installed_and_under_which_licence() {
         if line.starts_with("GET /v1/health") {
             (
                 200,
-                r#"{"ok": true, "version": "0.1.0", "models": {"demucs": true, "beat_this": false}, "busy": true}"#.into(),
+                r#"{"ok": true, "name": "songengine", "version": "0.1.0", "models": {"demucs": true, "beat_this": false}, "busy": true}"#.into(),
             )
         } else {
             (
@@ -210,7 +210,12 @@ fn what_goes_wrong_is_told_apart() {
             message: "a.mp3 isn't a file on this machine".into()
         })
     );
-    // something that isn't the engine answers
+    // another program's own JSON at that address isn't the engine
+    let (base, _) = serve(|_, _| (200, r#"{"ok": true, "version": "9"}"#.into()));
+    assert!(
+        matches!(Client::at(&base).unwrap().health(), Err(Error::Malformed(m)) if m.contains("another program"))
+    );
+    // nor is a web page
     let (base, _) = serve(|_, _| (200, "<html>hello</html>".into()));
     assert!(matches!(
         Client::at(&base).unwrap().health(),
@@ -227,10 +232,73 @@ fn what_goes_wrong_is_told_apart() {
     // a job's paths mean nothing to another machine: only this computer's own engine is taken
     for far in [
         "https://example.org",
-        "http://192.168.1.20:8765",
+        "http://192.168.1.20:47616",
         "http://127.0.0.1.evil.example",
     ] {
         assert!(matches!(Client::at(far), Err(Error::NotLocal(_))), "{far}");
     }
-    assert_eq!(Client::local().base(), "http://127.0.0.1:8765");
+    assert_eq!(Client::local().base(), "http://127.0.0.1:47616");
+}
+
+/// A check by hand against a real engine on its usual address (`uv run --extra models songengine serve` in
+/// `engine/`): `QRS_ENGINE_AUDIO=/full/song.mp3 QRS_ENGINE_PACK=/full/Song.feedpak cargo test -p qrs-engine
+/// real_engine -- --ignored --nocapture`. The audio is imported into a scratch folder that is then removed; the
+/// pack named has its beats found and then put back.
+#[test]
+#[ignore]
+fn real_engine_imports_a_song_and_finds_and_restores_beats() {
+    fn follow(c: &Client, mut job: qrs_engine::Job) -> qrs_engine::Job {
+        let mut last = String::new();
+        while !job.state.finished() {
+            if job.step != last {
+                println!("  {:3.0}%  {}", job.progress * 100.0, job.step);
+                last = job.step.clone();
+            }
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            job = c.job(&job.id).unwrap();
+        }
+        println!("  {:?}: {}", job.state, job.message);
+        let _ = c.forget(&job.id);
+        job
+    }
+    let c = Client::local();
+    let h = c.health().expect("start the engine first");
+    println!(
+        "engine {} installed {:?} missing {:?}",
+        h.version, h.installed, h.missing
+    );
+    assert!(h.missing.is_empty(), "the engine needs its models for this check");
+    if let Ok(audio) = std::env::var("QRS_ENGINE_AUDIO") {
+        let out = std::env::temp_dir().join(format!("qrs-engine-real-{}", std::process::id()));
+        let t = std::time::Instant::now();
+        let job = follow(
+            &c,
+            c.import(&audio, &out.to_string_lossy(), &ImportOptions::default())
+                .unwrap(),
+        );
+        assert_eq!(job.state, State::Done, "{}", job.message);
+        let pack = std::path::PathBuf::from(job.pack().unwrap());
+        println!(
+            "import took {:.1} s: {}",
+            t.elapsed().as_secs_f64(),
+            pack.display()
+        );
+        assert!(pack.join("manifest.yaml").is_file() && pack.join("song_timeline.json").is_file());
+        assert!(pack.join("stems/bass.ogg").is_file());
+        // the same file again is refused, in words
+        let again = follow(
+            &c,
+            c.import(&audio, &out.to_string_lossy(), &ImportOptions::default())
+                .unwrap(),
+        );
+        assert!(again.state == State::Failed && again.message.contains("already"));
+        let _ = std::fs::remove_dir_all(&out);
+    }
+    if let Ok(pack) = std::env::var("QRS_ENGINE_PACK") {
+        let job = follow(&c, c.find_beats(&pack).unwrap());
+        assert_eq!(job.state, State::Done, "{}", job.message);
+        println!("beats: {}", job.result);
+        let back = follow(&c, c.restore_beats(&pack).unwrap());
+        assert_eq!(back.state, State::Done, "{}", back.message);
+    }
 }

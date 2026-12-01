@@ -12,7 +12,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 /// Where a local engine answers unless told otherwise.
-pub const LOCAL: &str = "http://127.0.0.1:8765";
+pub const LOCAL: &str = "http://127.0.0.1:47616";
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Error {
@@ -200,6 +200,10 @@ impl Client {
 
     pub fn health(&self) -> Result<Health, Error> {
         let v = self.call("GET", "/v1/health", None)?;
+        // (another program can hold the port: only the engine says it is the engine)
+        if v["name"].as_str() != Some("songengine") {
+            return Err(Error::Malformed("another program answers at that address".into()));
+        }
         let mut h = Health {
             version: v["version"].as_str().unwrap_or_default().to_string(),
             busy: v["busy"].as_bool().unwrap_or(false),

@@ -131,7 +131,7 @@ def make_handler(engine: Engine):
                 return
             parts = [p for p in self.path.split("?")[0].split("/") if p]
             if parts == ["v1", "health"]:
-                self._send(200, {"ok": True, "version": __version__, "models": pipeline.models_installed(), "busy": engine.jobs.busy()})
+                self._send(200, {"ok": True, "name": "songengine", "version": __version__, "models": pipeline.models_installed(), "busy": engine.jobs.busy()})
             elif parts == ["v1", "models"]:
                 self._send(200, {"ok": True, "models": engine.models()})
             elif parts == ["v1", "jobs"]:
@@ -180,7 +180,10 @@ def make_handler(engine: Engine):
     return Handler
 
 
-def serve(port: int = 8765, engine: Engine | None = None) -> ThreadingHTTPServer:
+PORT = 47616
+
+
+def serve(port: int = PORT, engine: Engine | None = None) -> ThreadingHTTPServer:
     """A server on the loopback address (port 0: any free port). The caller runs `serve_forever`."""
     engine = engine or Engine()
     httpd = ThreadingHTTPServer(("127.0.0.1", port), make_handler(engine))
