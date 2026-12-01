@@ -88,13 +88,16 @@ def pairing_message(code: str, found: list[str], name: str = "", port: int = DEF
 
 
 class Worker:
-    def __init__(self, home: Path | None = None, announce=print, port: int = DEFAULT_PORT) -> None:
+    def __init__(self, home: Path | None = None, announce=print, port: int = DEFAULT_PORT, keep_work: bool = False) -> None:
         self.port = port
         self.home = Path(home or default_home())
         self.work = self.home / "work"
         self.announce = announce
         self._lock = threading.Lock()
-        shutil.rmtree(self.work, ignore_errors=True)  # (whatever a crash left: nothing is kept between runs)
+        # (whatever a crash left: nothing is kept between runs. `keep_work`: this is only a look at the list of
+        # paired machines, beside a worker that may be running, whose files are not this one's to delete)
+        if not keep_work:
+            shutil.rmtree(self.work, ignore_errors=True)
         self.work.mkdir(parents=True, exist_ok=True)
         try:
             os.chmod(self.home, 0o700)
@@ -108,7 +111,11 @@ class Worker:
             except (ValueError, OSError):
                 self._tokens = {}
         self._wrong = 0
+        # which paired machine sent each upload (by its key in the list)
+        self._owners: dict[str, str | None] = {}
         self.code = ""
+        if keep_work:
+            return
         self.new_code()
 
     # -- pairing -----------------------------------------------------------------------------------------------
@@ -148,23 +155,58 @@ class Worker:
         os.chmod(tmp, 0o600)
         os.replace(tmp, self._file)
 
-    def allowed(self, token: str | None) -> bool:
+    def _reload(self) -> None:
+        """Take up a change made to the list by another run of the engine (`serve --unpair` while this one is
+        up): the file is read again when it is newer than what this run last saw."""
+        try:
+            stamp = self._file.stat().st_mtime_ns
+        except OSError:
+            stamp = 0
+        if stamp != getattr(self, "_stamp", None):
+            self._stamp = stamp
+            try:
+                self._tokens = json.loads(self._file.read_text()).get("tokens", {}) if stamp else {}
+            except (ValueError, OSError):
+                pass
+
+    def who(self, token: str | None) -> str | None:
+        """Which paired machine a token is: its key in the list (a hash, never the token), or None."""
         if not token:
-            return False
-        return any(hmac.compare_digest(self._hash(token), h) for h in self._tokens)
+            return None
+        with self._lock:
+            self._reload()
+            mine = self._hash(token)
+            return next((h for h in self._tokens if hmac.compare_digest(mine, h)), None)
+
+    def allowed(self, token: str | None) -> bool:
+        return self.who(token) is not None
 
     def paired(self) -> list[str]:
-        return [t["name"] for t in self._tokens.values()]
+        with self._lock:
+            self._reload()
+            return [t["name"] for t in self._tokens.values()]
 
     def unpair_all(self) -> None:
         with self._lock:
             self._tokens = {}
             self._save()
 
+    def unpair(self, name: str) -> int:
+        """Forget every paired machine of this name (as it is shown in the list). Returns how many."""
+        with self._lock:
+            self._reload()
+            gone = [h for h, t in self._tokens.items() if t.get("name") == name]
+            for h in gone:
+                del self._tokens[h]
+            if gone:
+                self._save()
+            return len(gone)
+
     # -- a job's files -------------------------------------------------------------------------------------------
 
-    def new_upload(self, name: str, stream, length: int) -> str:
-        """Take a song's audio from a request body into a folder of its own. Returns its id."""
+    def new_upload(self, name: str, stream, length: int, owner: str | None = None) -> str:
+        """Take a song's audio from a request body into a folder of its own. Returns its id. `owner`: the paired
+        machine that sent it, which alone may start a job on it."""
         if not 0 < length <= MAX_UPLOAD:
             raise JobError(f"an upload must say its size, and be under {MAX_UPLOAD // (1024 * 1024)} MB")
         # the name is only used as a file name inside this upload's own folder
@@ -183,7 +225,11 @@ class Worker:
         if left:
             self.clean(uid)
             raise JobError("the upload broke off part-way")
+        self._owners[uid] = owner
         return uid
+
+    def owner_of(self, uid: str) -> str | None:
+        return self._owners.get(uid)
 
     def audio_of(self, uid: str) -> Path:
         folder = self._folder(uid) / "in"
