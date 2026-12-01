@@ -812,6 +812,10 @@ impl Shots {
             ("71e_engine_settings", Page::Settings("library_rec")),
             ("71e_engine_settings-paired", Page::Settings("library_rec")),
             ("71e_engine_settings-away", Page::Settings("library_rec")),
+            ("72o_online_empty", Page::Library),
+            ("72o_online_results", Page::Library),
+            ("72o_online_notice", Page::Library),
+            ("72o_online_blocked", Page::Library),
             ("71e_engine_models", Page::Settings("library_rec")),
             ("71e_engine_models-ask", Page::Settings("library_rec")),
         ] {

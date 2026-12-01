@@ -25,6 +25,7 @@ mod feedforge;
 mod lessons;
 pub mod levels;
 mod licks;
+pub mod online;
 
 // -- the Python app's whole pixels ----------------------------------------------------------------------------------
 
@@ -319,6 +320,8 @@ pub enum Req {
         riff: String,
     },
     Settings(&'static str),
+    /// Add a song found online: its audio is downloaded and the song is made (`crate::enginejobs::add_online`).
+    AddOnline(qrs_engine::Hit),
     /// Add a song from an audio file: the file picker, then the song is made (`crate::addsong`).
     AddSong,
     /// Find the beats of row g's song with the song engine (`crate::enginejobs`).
@@ -559,6 +562,8 @@ pub struct LibView {
     /// The `AppState::regroups` the row numbers here belong to.
     rows_of: u64,
     pub text_box: Option<TextBox>,
+    /// The Find a song online panel, when it is up (new in this fork).
+    pub online: Option<online::Finder>,
     grow: HashMap<String, f32>,
     sel_song: Option<usize>,
     sel_since: Instant,
@@ -635,6 +640,7 @@ impl Default for LibView {
             menu: None,
             rows_of: 0,
             text_box: None,
+            online: None,
             grow: HashMap::new(),
             sel_song: None,
             sel_since: Instant::now(),
@@ -1144,6 +1150,7 @@ impl LibView {
             }
             "settings" => self.reqs.push(Req::Settings("audio")),
             "add_song" => self.reqs.push(Req::AddSong),
+            "find_online" => self.open_online(st, None),
             "find_beats" => {
                 if let Some(g) = song {
                     self.reqs.push(Req::FindBeats { g });
@@ -1281,6 +1288,10 @@ impl LibView {
 
     /// Keyboard and wheel input for the library page (and its dialogs). Returns true if it was used.
     pub fn handle(&mut self, st: &mut AppState, area: Rect, ev: &Event) -> bool {
+        if self.online.is_some() {
+            self.handle_online(st, ev);
+            return true;
+        }
         if self.text_box.is_some() {
             self.handle_text(st, ev);
             return true;
@@ -1362,6 +1373,7 @@ impl LibView {
                     Key::Tab => self.act(st, area, "sort"),
                     Key::F5 => self.act(st, area, "rescan"),
                     Key::O if ctrl => self.act(st, area, "add_song"),
+                    Key::F if ctrl => self.act(st, area, "find_online"),
                     _ => return false,
                 }
                 self.sel = self.sel.min(self.items.len().saturating_sub(1));
@@ -1558,7 +1570,7 @@ impl LibView {
 
     /// A dialog (picker, playlist menu, name box) is up.
     pub fn has_dialog(&self) -> bool {
-        self.picker.is_some() || self.menu.is_some() || self.text_box.is_some()
+        self.picker.is_some() || self.menu.is_some() || self.text_box.is_some() || self.online.is_some()
     }
 
     /// The page, its dialogs, or both (glass dialogs go over a captured copy of the page, see `App::pages`).
@@ -1731,6 +1743,9 @@ impl LibView {
         if self.menu.is_some() {
             self.draw_menu(ui, st, area);
         }
+        if self.online.is_some() {
+            self.draw_online(ui, st, area);
+        }
         if self.text_box.is_some() {
             self.draw_text_box(ui, st, area);
         }
@@ -1802,7 +1817,9 @@ impl LibView {
         if self.view != View::Licks && self.view != View::Lessons && self.view != View::FeedForge {
             right.insert(0, ("Add a song", vec!["Ctrl", "O"], "add_song", "dim"));
             // (the song engine's: the selected song's beats and bar lines found again from its audio)
-            right.insert(1, ("Find the beats", vec![], "find_beats", "dim"));
+            // (a song found on YouTube or SoundCloud, downloaded by the song engine and added)
+            right.insert(1, ("Find online", vec!["Ctrl", "F"], "find_online", "dim"));
+            right.insert(2, ("Find the beats", vec![], "find_beats", "dim"));
         }
         let h = px(46.0);
         let cy = centery(bar);
@@ -3703,6 +3720,7 @@ fn static_str(s: &str) -> &'static str {
         "select_preview" => "select_preview",
         "rescan" => "rescan",
         "add_song" => "add_song",
+        "find_online" => "find_online",
         "find_beats" => "find_beats",
         "fullscreen" => "fullscreen",
         "settings" => "settings",

@@ -23,6 +23,9 @@ models = [
     "torch>=2.4; sys_platform != 'darwin'",
     "torchaudio>=2.4; sys_platform != 'darwin'",
 ]
+online = [
+    "yt-dlp>=2026.11.23",
+]
 
 [project.scripts]
 songengine = "songengine.cli:main"

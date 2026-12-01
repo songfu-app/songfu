@@ -404,6 +404,7 @@ mod tests {
             installed: vec![],
             missing: missing.iter().map(|m| m.to_string()).collect(),
             busy: false,
+            online: false,
         };
         assert_eq!(status_words(&Ok(h(&[]))), ("Running, version 0.1.0".into(), 2));
         assert_eq!(

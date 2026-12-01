@@ -93,6 +93,26 @@ pub struct Health {
     /// Those that are missing.
     pub missing: Vec<String>,
     pub busy: bool,
+    /// It can search YouTube and SoundCloud and fetch a result (its `online` extra is installed).
+    pub online: bool,
+}
+
+/// One result of an online search.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct Hit {
+    /// "youtube" or "soundcloud".
+    pub site: String,
+    #[serde(default)]
+    pub id: String,
+    pub title: String,
+    /// Who put it up (not always the artist).
+    #[serde(default)]
+    pub channel: String,
+    /// Its length in seconds, when the site says.
+    #[serde(default)]
+    pub duration: Option<f64>,
+    /// Its page: what a download is asked for by.
+    pub url: String,
 }
 
 /// One model the engine can use for a step.
@@ -128,6 +148,11 @@ pub struct ImportOptions {
     pub noncommercial_ok: Vec<String>,
     /// A song of this name is there already: make "Title (2)" beside it (false: the job fails, saying so).
     pub copy: bool,
+    /// What the page a song was downloaded from calls it: (title, artist), either may be empty. Ranked under
+    /// the file's own tags and over its name.
+    pub lookup: Option<(String, String)>,
+    /// The page a downloaded song came from, recorded in the song.
+    pub source_url: Option<String>,
 }
 
 impl Default for ImportOptions {
@@ -139,6 +164,8 @@ impl Default for ImportOptions {
             beat_model: None,
             noncommercial_ok: Vec::new(),
             copy: false,
+            lookup: None,
+            source_url: None,
         }
     }
 }
@@ -158,6 +185,20 @@ impl ImportOptions {
         }
         if self.copy {
             opts["if_exists"] = json!("copy");
+        }
+        if let Some((title, artist)) = &self.lookup {
+            let mut found = serde_json::Map::new();
+            for (key, value) in [("title", title), ("artist", artist)] {
+                if !value.trim().is_empty() {
+                    found.insert(key.into(), json!(value));
+                }
+            }
+            if !found.is_empty() {
+                opts["lookup"] = Value::Object(found);
+            }
+        }
+        if let Some(url) = &self.source_url {
+            opts["source_url"] = json!(url);
         }
         opts
     }
@@ -244,6 +285,7 @@ impl Client {
         let mut h = Health {
             version: v["version"].as_str().unwrap_or_default().to_string(),
             busy: v["busy"].as_bool().unwrap_or(false),
+            online: v["online"].as_bool().unwrap_or(false),
             ..Default::default()
         };
         if let Some(m) = v["models"].as_object() {
@@ -256,6 +298,27 @@ impl Client {
             }
         }
         Ok(h)
+    }
+
+    /// Search a site ("youtube", "soundcloud") for words. Answers in a second or two; nothing is downloaded.
+    pub fn search(&self, query: &str, site: &str, limit: usize) -> Result<Vec<Hit>, Error> {
+        let v = self.call(
+            "POST",
+            "/v1/search",
+            Some(json!({"query": query, "site": site, "limit": limit})),
+        )?;
+        serde_json::from_value(v["results"].clone()).map_err(|e| Error::Malformed(e.to_string()))
+    }
+
+    /// Fetch one search result's audio into `out_dir` (a full path on this computer). The job's result names
+    /// the file and what the page calls the song.
+    pub fn download(&self, url: &str, out_dir: &str) -> Result<Job, Error> {
+        let v = self.call(
+            "POST",
+            "/v1/jobs",
+            Some(json!({"kind": "download", "url": url, "out_dir": out_dir})),
+        )?;
+        Client::job_of(&v)
     }
 
     pub fn models(&self) -> Result<Vec<Model>, Error> {

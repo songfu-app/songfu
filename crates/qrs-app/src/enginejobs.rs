@@ -56,6 +56,12 @@ pub enum Kind {
     Beats(PathBuf),
     /// A song's own beats put back.
     BeatsUndo,
+    /// A song found online: its audio is downloaded, then it is made like any other (kept for Add as a copy).
+    Online {
+        hit: qrs_engine::Hit,
+        dir: PathBuf,
+        keep: PathBuf,
+    },
 }
 
 /// Where a job is, as the card draws it.
@@ -114,7 +120,7 @@ impl View {
             (Phase::Starting, _) => "STARTING".into(),
             (Phase::Going { queued: true, .. }, _) => "WAITING ITS TURN".into(),
             (Phase::Going { step, .. }, _) => step.to_uppercase(),
-            (Phase::Done { .. }, Kind::Import { .. }) => "ADDED TO YOUR LIBRARY".into(),
+            (Phase::Done { .. }, Kind::Import { .. } | Kind::Online { .. }) => "ADDED TO YOUR LIBRARY".into(),
             (Phase::Done { .. }, Kind::Beats(_)) => "BEATS FOUND".into(),
             (Phase::Done { .. }, Kind::BeatsUndo) => "ITS OWN BEATS ARE BACK".into(),
             (Phase::AlreadyThere, _) => "ALREADY IN YOUR LIBRARY".into(),
@@ -222,12 +228,36 @@ struct Handle {
     phase: Arc<Mutex<Phase>>,
     cancel: Arc<AtomicBool>,
     ctx: egui::Context,
+    /// The part of the job's whole that the step now running fills: (where it starts, how much of it). A job of
+    /// two stages (a download, then the song made from it) gives each its share of the bar.
+    window: std::cell::Cell<(f32, f32)>,
 }
 
 impl Handle {
     fn set(&self, p: Phase) {
+        let p = match p {
+            Phase::Going {
+                step,
+                progress,
+                queued,
+                place,
+            } => {
+                let (lo, span) = self.window.get();
+                Phase::Going {
+                    step,
+                    progress: (lo + span * progress).clamp(0.0, 1.0),
+                    queued,
+                    place,
+                }
+            }
+            p => p,
+        };
         *self.phase.lock().unwrap_or_else(|e| e.into_inner()) = p;
         self.ctx.request_repaint();
+    }
+
+    fn now(&self) -> Phase {
+        self.phase.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     fn going(&self, step: &str, progress: f32, place: &str) {
@@ -257,7 +287,14 @@ fn spawn(kind: Kind, name: String, ctx: egui::Context, work: impl FnOnce(&Handle
         cancel: cancel.clone(),
         ended: None,
     });
-    std::thread::spawn(move || work(&Handle { phase, cancel, ctx }));
+    std::thread::spawn(move || {
+        work(&Handle {
+            phase,
+            cancel,
+            ctx,
+            window: std::cell::Cell::new((0.0, 1.0)),
+        })
+    });
     id
 }
 
@@ -449,6 +486,52 @@ fn import_on_worker(
     Ok(())
 }
 
+/// An import on its way: on the paired worker when it answers, else on this computer's engine, else (no engine
+/// at all) as a plain play-along.
+fn run_import(
+    h: &Handle,
+    worker: Option<(String, String)>,
+    base: &str,
+    file: &Path,
+    dir: &Path,
+    options: &ImportOptions,
+) {
+    let copy = options.copy;
+    let mut place = String::new();
+    if let Some((address, token)) = worker {
+        match Worker::at(&address, &token) {
+            Ok(w) => match import_on_worker(h, &w, file, dir, options) {
+                Ok(()) => return,
+                Err(why) => place = format!("on this computer: {why}"),
+            },
+            Err(e) => return h.set(Phase::Failed(sentence(&e.to_string()))),
+        }
+    }
+    let local = Client::at(base)
+        .ok()
+        .filter(|c| c.health().is_ok_and(|x| x.missing.is_empty()));
+    match local {
+        Some(client) => match client.import(&file.to_string_lossy(), &dir.to_string_lossy(), options) {
+            Ok(job) => follow_local(h, &client, job, &place),
+            Err(e) => h.set(Phase::Failed(sentence(&e.to_string()))),
+        },
+        None if copy => h.set(Phase::Failed(
+            "A second copy needs the song engine: start it in Settings \u{203a} Library.".into(),
+        )),
+        // no engine anywhere: the song as a plain play-along, and said so
+        None => match crate::addsong::add(file, dir) {
+            Ok(_) => {
+                RESCAN.store(true, Ordering::Release);
+                h.set(Phase::Done {
+                    message: "Added as a plain play-along: no song engine was answering".into(),
+                });
+            }
+            Err(e) if e.contains("already") => h.set(Phase::AlreadyThere),
+            Err(e) => h.set(Phase::Failed(e)),
+        },
+    }
+}
+
 /// Make a song from an audio file: on the paired worker when it answers, else on this computer's engine, else
 /// (no engine at all) as a plain play-along. `copy`: a song of this name is there, and a second one is wanted.
 pub fn import(cfg: &Config, file: &Path, songs_dir: &Path, copy: bool, ctx: egui::Context) -> u64 {
@@ -476,40 +559,130 @@ fn import_with(
         dir: dir.clone(),
     };
     spawn(kind, name, ctx, move |h| {
-        let mut place = String::new();
-        if let Some((address, token)) = worker {
-            match Worker::at(&address, &token) {
-                Ok(w) => match import_on_worker(h, &w, &file, &dir, &options) {
-                    Ok(()) => return,
-                    Err(why) => place = format!("on this computer: {why}"),
-                },
-                Err(e) => return h.set(Phase::Failed(sentence(&e.to_string()))),
-            }
+        run_import(h, worker, &base, &file, &dir, &options)
+    })
+}
+
+/// Where songs found online are downloaded to, before they are made into songs (inside quickRS's data folder).
+pub fn online_dir(data_root: &Path) -> PathBuf {
+    data_root.join("online")
+}
+
+/// Can this computer's engine search and download? `Err` says what to do when it can't.
+pub fn online_ready(cfg: &Config) -> Result<(), String> {
+    match health(cfg) {
+        Ok(h) if h.online => Ok(()),
+        Ok(_) => Err(
+            "The song engine on this computer was installed without its online part. Stop it, then start it from \
+             Settings \u{203a} Library: Start the engine installs it."
+                .into(),
+        ),
+        Err(_) => Err(
+            "Finding songs online needs the song engine on this computer. Start it in Settings \u{203a} Library."
+                .into(),
+        ),
+    }
+}
+
+/// Search a site for words, on this computer's engine. Blocks for a second or two: call it off the UI thread.
+pub fn search(base: &str, query: &str, site: &str) -> Result<Vec<qrs_engine::Hit>, String> {
+    Client::at(base)
+        .and_then(|c| c.search(query, site, 12))
+        .map_err(|e| sentence(&e.to_string()))
+}
+
+/// Add a song found online: its audio is downloaded by this computer's engine into `keep`, then made into a
+/// song like any audio file (on the worker when one is paired), and the download is deleted.
+pub fn add_online(
+    cfg: &Config,
+    hit: &qrs_engine::Hit,
+    songs_dir: &Path,
+    keep: &Path,
+    copy: bool,
+    ctx: egui::Context,
+) -> u64 {
+    let worker = worker_of(cfg, &tokens());
+    let base = base(cfg);
+    let mut options = import_options(cfg, copy);
+    let (hit, dir, keep) = (hit.clone(), songs_dir.to_path_buf(), keep.to_path_buf());
+    let kind = Kind::Online {
+        hit: hit.clone(),
+        dir: dir.clone(),
+        keep: keep.clone(),
+    };
+    spawn(kind, hit.title.clone(), ctx, move |h| {
+        let client = match Client::at(&base) {
+            Ok(c) => c,
+            Err(e) => return h.set(Phase::Failed(sentence(&e.to_string()))),
+        };
+        // (asked before anything is fetched: a download is in a form only the engine's models path can read)
+        let makes_songs = worker.is_some() || client.health().is_ok_and(|x| x.missing.is_empty());
+        if !makes_songs {
+            return h.set(Phase::Failed(
+                "A song found online is made by the song engine, and this computer's was installed without its \
+                 models. Stop it, then start it from Settings \u{203a} Library."
+                    .into(),
+            ));
         }
-        let local = Client::at(&base)
-            .ok()
-            .filter(|c| c.health().is_ok_and(|x| x.missing.is_empty()));
-        match local {
-            Some(client) => match client.import(&file.to_string_lossy(), &dir.to_string_lossy(), &options) {
-                Ok(job) => follow_local(h, &client, job, &place),
-                Err(e) => h.set(Phase::Failed(sentence(&e.to_string()))),
-            },
-            None if copy => h.set(Phase::Failed(
-                "A second copy needs the song engine: start it in Settings \u{203a} Library.".into(),
-            )),
-            // no engine anywhere: the song as a plain play-along, and said so
-            None => match crate::addsong::add(&file, &dir) {
-                Ok(_) => {
-                    RESCAN.store(true, Ordering::Release);
-                    h.set(Phase::Done {
-                        message: "Added as a plain play-along: no song engine was answering".into(),
-                    });
-                }
-                Err(e) if e.contains("already") => h.set(Phase::AlreadyThere),
-                Err(e) => h.set(Phase::Failed(e)),
-            },
+        // the download: the first fifth of the bar
+        h.window.set((0.0, 0.2));
+        let job = match client.download(&hit.url, &keep.to_string_lossy()) {
+            Ok(j) => j,
+            Err(e) => return h.set(Phase::Failed(sentence(&e.to_string()))),
+        };
+        let done = match wait_job(h, &client, job) {
+            Ok(j) => j,
+            Err(end) => return h.set(end),
+        };
+        let Some(file) = done.result["file"].as_str().map(PathBuf::from) else {
+            return h.set(Phase::Failed("The download gave no file.".into()));
+        };
+        let name = |k: &str| done.result["names"][k].as_str().unwrap_or_default().to_string();
+        options.lookup = Some((name("title"), name("artist")));
+        options.source_url = Some(hit.url.clone());
+        // then the song made from it: the rest
+        h.window.set((0.2, 0.8));
+        run_import(h, worker, &base, &file, &dir, &options);
+        // (the song holds its own audio now; a failed or refused import has no use for the download either)
+        let _ = std::fs::remove_file(&file);
+        if matches!(h.now(), Phase::Done { .. }) {
+            h.ctx.request_repaint();
         }
     })
+}
+
+/// Follow a job on this computer's engine until it ends, showing how far along it is. `Ok` is the finished job
+/// (it is forgotten there); `Err` is how it ended otherwise, for the card.
+fn wait_job(h: &Handle, client: &Client, mut job: Job) -> Result<Job, Phase> {
+    let mut asked_cancel = false;
+    let mut misses = 0;
+    loop {
+        if job.state.finished() {
+            let _ = client.forget(&job.id);
+            return match job.state {
+                State::Done => Ok(job),
+                _ => Err(phase_of(&job, "")),
+            };
+        }
+        h.set(phase_of(&job, ""));
+        if h.cancelled() && !asked_cancel {
+            asked_cancel = true;
+            let _ = client.cancel(&job.id);
+        }
+        std::thread::sleep(Duration::from_millis(200));
+        match client.job(&job.id) {
+            Ok(j) => {
+                job = j;
+                misses = 0;
+            }
+            Err(e) => {
+                misses += 1;
+                if misses >= 8 {
+                    return Err(Phase::Failed(format!("The song engine stopped answering ({e}).")));
+                }
+            }
+        }
+    }
 }
 
 /// A job on this computer's engine, followed to its end.
@@ -927,7 +1100,15 @@ pub fn start_engine(dir: &Path) -> Result<(), String> {
         return Ok(());
     }
     let child = Command::new("uv")
-        .args(["run", "--extra", "models", "songengine", "serve"])
+        .args([
+            "run",
+            "--extra",
+            "models",
+            "--extra",
+            "online",
+            "songengine",
+            "serve",
+        ])
         .current_dir(dir)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -1029,7 +1210,7 @@ fn row(ui: &Ui, cfg: &Config, r: Rect, v: &View, time: f64) {
             keys.push(("Undo", "undo", false));
             keys.push(("\u{d7}", "dismiss", false));
         }
-        (Phase::AlreadyThere, Kind::Import { .. }) => {
+        (Phase::AlreadyThere, Kind::Import { .. } | Kind::Online { .. }) => {
             keys.push(("Add as a copy", "copy", true));
             keys.push(("\u{d7}", "dismiss", false));
         }
@@ -1125,12 +1306,17 @@ fn row(ui: &Ui, cfg: &Config, r: Rect, v: &View, time: f64) {
     match clicked {
         Some("cancel") => cancel(v.id),
         Some("dismiss") => dismiss(v.id),
-        Some("copy") => {
-            if let Kind::Import { file, dir } = &v.kind {
+        Some("copy") => match &v.kind {
+            Kind::Import { file, dir } => {
                 dismiss(v.id);
                 import(cfg, file, dir, true, ctx);
             }
-        }
+            Kind::Online { hit, dir, keep } => {
+                dismiss(v.id);
+                add_online(cfg, hit, dir, keep, true, ctx);
+            }
+            _ => {}
+        },
         Some("undo") => {
             if let Kind::Beats(pack) = &v.kind {
                 dismiss(v.id);
@@ -1230,6 +1416,7 @@ pub fn stage_shot(name: &str) {
                 installed: vec![],
                 missing: vec![],
                 busy: false,
+                online: false,
             };
             *lock(&STAGED) = Some((address, Some(Ok(ready))));
         }
@@ -1571,6 +1758,70 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// By hand, against a real engine on this computer with its models and its online part
+    /// (`uv run --extra models --extra online songengine serve --port 47631` in `engine/`), and the network:
+    /// QRS_ENGINE_URL=http://127.0.0.1:47631 cargo test -p qrs-app a_song_found_online -- --ignored --nocapture
+    /// It searches for a Creative Commons track (Kevin MacLeod's "Funkorama", CC BY 4.0) and adds it.
+    #[test]
+    #[ignore]
+    fn a_song_found_online_is_downloaded_and_made_into_a_song() {
+        let url = std::env::var("QRS_ENGINE_URL").expect("QRS_ENGINE_URL");
+        let dir = std::env::temp_dir().join(format!("qrs-realonline-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (songs, keep) = (dir.join("songs"), dir.join("online"));
+        std::fs::create_dir_all(&songs).unwrap();
+        let mut cfg = Config::load(dir.join("config.json"));
+        cfg.set(KEY_URL, url.clone());
+        assert_eq!(online_ready(&cfg), Ok(()));
+        let t0 = Instant::now();
+        let hits = search(&url, "Kevin MacLeod Funkorama", "youtube").unwrap();
+        println!("{} results after {:.1} s", hits.len(), t0.elapsed().as_secs_f32());
+        let hit = hits
+            .iter()
+            .find(|h| h.title.contains("Funkorama") && h.channel.contains("Kevin MacLeod"))
+            .expect("the track is among the results")
+            .clone();
+        println!("{} | {} | {:?}", hit.title, hit.channel, hit.duration);
+        let ctx = egui::Context::default();
+        let t1 = Instant::now();
+        let v = ended(
+            add_online(&cfg, &hit, &songs, &keep, false, ctx.clone()),
+            Duration::from_secs(900),
+        );
+        println!("{:?} after {:.1} s", v.phase, t1.elapsed().as_secs_f32());
+        assert!(matches!(&v.phase, Phase::Done { .. }), "{v:?}");
+        assert_eq!(v.stage(), "ADDED TO YOUR LIBRARY");
+        let packs: Vec<PathBuf> = std::fs::read_dir(&songs)
+            .unwrap()
+            .flatten()
+            .map(|e| e.path())
+            .collect();
+        assert_eq!(packs.len(), 1, "{packs:?}");
+        println!("{}", packs[0].file_name().unwrap().to_string_lossy());
+        let manifest = std::fs::read_to_string(packs[0].join("manifest.yaml")).unwrap();
+        assert!(
+            manifest.contains(&format!("downloaded_from: {}", hit.url)),
+            "{manifest}"
+        );
+        assert!(manifest.contains("stems/drums.ogg") && manifest.contains("song_timeline"));
+        let entries = qrs_library::scan::read_entries(&packs[0], &qrs_formats::Keys::default());
+        assert!(
+            entries.len() == 1 && entries[0].playable() && entries[0].stems == 6,
+            "{entries:?}"
+        );
+        // the download is not kept once the song holds its audio
+        assert_eq!(std::fs::read_dir(&keep).map(|d| d.count()).unwrap_or(0), 0);
+        // again: it is there already, and the second download is not kept either
+        let v = ended(
+            add_online(&cfg, &hit, &songs, &keep, false, ctx),
+            Duration::from_secs(300),
+        );
+        assert_eq!(v.phase, Phase::AlreadyThere, "{v:?}");
+        assert_eq!(std::fs::read_dir(&keep).map(|d| d.count()).unwrap_or(0), 0);
+        assert_eq!(std::fs::read_dir(&songs).unwrap().count(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// By hand, against a real worker (`songengine serve --lan` on another machine):
     /// QRS_WORKER_URL=http://192.168.1.20:47616 QRS_WORKER_CODE=123456 QRS_ENGINE_AUDIO=/path/song.mp3 \
     ///   cargo test -p qrs-app a_song_is_made_on_a_real_worker -- --ignored --nocapture
@@ -1720,6 +1971,7 @@ mod tests {
             installed: vec![],
             missing: missing.iter().map(|m| m.to_string()).collect(),
             busy: false,
+            online: false,
         };
         assert_eq!(worker_words(&None), ("Asking it\u{2026}".into(), 3));
         assert_eq!(

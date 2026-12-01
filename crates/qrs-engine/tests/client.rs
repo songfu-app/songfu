@@ -302,3 +302,68 @@ fn real_engine_imports_a_song_and_finds_and_restores_beats() {
         assert_eq!(back.state, State::Done, "{}", back.message);
     }
 }
+
+#[test]
+fn a_search_gives_results_and_a_pick_is_downloaded_as_a_job() {
+    let (base, seen) = serve(|line, _body| {
+        if line.starts_with("POST /v1/search") {
+            (
+                200,
+                r#"{"ok": true, "results": [
+                    {"site": "youtube", "id": "abc", "title": "A Song", "channel": "Someone", "duration": 201.0, "url": "https://www.youtube.com/watch?v=abc"},
+                    {"site": "youtube", "title": "No Length", "duration": null, "url": "https://youtu.be/zzz"}]}"#
+                    .into(),
+            )
+        } else if line.starts_with("POST /v1/jobs") {
+            (
+                202,
+                r#"{"ok": true, "job": {"id": "d1", "kind": "download", "state": "queued", "step": "Waiting its turn", "progress": 0.0, "message": "", "result": null}}"#.into(),
+            )
+        } else {
+            (
+                400,
+                r#"{"ok": false, "error": "YouTube didn't answer the search (timed out)"}"#.into(),
+            )
+        }
+    });
+    let c = Client::at(&base).unwrap();
+    let hits = c.search("a song", "youtube", 5).unwrap();
+    assert_eq!(hits.len(), 2);
+    assert_eq!(
+        (hits[0].title.as_str(), hits[0].channel.as_str(), hits[0].duration),
+        ("A Song", "Someone", Some(201.0))
+    );
+    assert_eq!((hits[1].channel.as_str(), hits[1].duration), ("", None));
+    let j = c.download(&hits[0].url, "/data/online").unwrap();
+    assert_eq!(j.kind, "download");
+    let seen = seen.lock().unwrap();
+    let asked: serde_json::Value = serde_json::from_str(&seen[0].1).unwrap();
+    assert_eq!(
+        asked,
+        serde_json::json!({"query": "a song", "site": "youtube", "limit": 5})
+    );
+    let job: serde_json::Value = serde_json::from_str(&seen[1].1).unwrap();
+    assert_eq!(
+        job,
+        serde_json::json!({"kind": "download", "url": "https://www.youtube.com/watch?v=abc", "out_dir": "/data/online"})
+    );
+}
+
+#[test]
+fn an_import_of_a_download_carries_what_the_page_called_it() {
+    let o = ImportOptions {
+        lookup: Some(("A Song".into(), String::new())),
+        source_url: Some("https://youtu.be/abc".into()),
+        ..Default::default()
+    };
+    assert_eq!(
+        o.to_json(),
+        serde_json::json!({"stems": true, "beats": true, "lookup": {"title": "A Song"}, "source_url": "https://youtu.be/abc"})
+    );
+    // nothing found: nothing sent
+    let o = ImportOptions {
+        lookup: Some((String::new(), " ".into())),
+        ..Default::default()
+    };
+    assert_eq!(o.to_json(), serde_json::json!({"stems": true, "beats": true}));
+}

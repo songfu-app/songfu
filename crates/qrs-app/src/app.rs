@@ -359,6 +359,20 @@ impl QuickRs {
                         self.state.say(crate::dialogs::NO_PICKER);
                     }
                 }
+                Req::AddOnline(hit) => match crate::addsong::songs_dir(&mut self.state) {
+                    Ok(dir) => {
+                        let keep = crate::enginejobs::online_dir(&self.state.data.root);
+                        crate::enginejobs::add_online(
+                            &self.state.config,
+                            &hit,
+                            &dir,
+                            &keep,
+                            false,
+                            self.state.ctx.clone(),
+                        );
+                    }
+                    Err(e) => self.state.say_error(format!("Not added: {e}")),
+                },
                 Req::FindBeats { g } => self.find_beats(g),
                 Req::Setup => self.open_setup(),
                 Req::Room => self.open_room(),
@@ -965,6 +979,10 @@ impl QuickRs {
             crate::downloads::stage_shot(&name);
             crate::feedforge::stage_shot(&name);
             crate::enginejobs::stage_shot(&name);
+            // (Find a song online: the panel with made-up results, the notice, or nothing typed)
+            self.lib.online = name
+                .strip_prefix("72o_online_")
+                .map(crate::library::online::staged);
         }
         theme::set_theme(shot_theme);
         self.setup = match page {
