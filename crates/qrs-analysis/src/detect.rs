@@ -1706,6 +1706,28 @@ mod tests {
     }
 
     #[test]
+    fn a_part_with_nothing_charted_scores_nothing_however_much_is_played() {
+        // a play-along part: plucks arrive, time runs to the song's end, and there is nothing to judge
+        let a = arr(&[]);
+        let mut s = Scorer::new(&a);
+        s.feed([
+            Pluck {
+                index: 48000,
+                song_time: 1.0,
+            },
+            Pluck {
+                index: 96000,
+                song_time: 2.0,
+            },
+        ]);
+        s.update(600.0, None, 600.0);
+        let c = s.counts();
+        assert_eq!((c.judged(), s.score()), (0, 0));
+        assert!(s.accuracy().is_finite());
+        assert!(s.groups.is_empty());
+    }
+
+    #[test]
     fn right_note_on_time_is_a_hit_wrong_note_is_not() {
         let rate = 48000;
         let mut x = vec![0.0f32; rate as usize * 6];

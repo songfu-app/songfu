@@ -2184,15 +2184,16 @@ impl LibView {
                         );
                     }
                     None => {
+                        // (a song with nothing charted says so where the others have their level)
                         txt(
                             &lp,
-                            "–",
+                            if e.playalong() { levels::PLAYALONG } else { "–" },
                             pos2(c_lvl, cy),
-                            13.0,
+                            if e.playalong() { 12.0 } else { 13.0 },
                             th.caption,
-                            500,
+                            if e.playalong() { 700 } else { 500 },
                             Align2::LEFT_CENTER,
-                            None,
+                            Some(c_best - c_lvl - px(6.0)),
                         );
                     }
                 }
@@ -2544,8 +2545,7 @@ impl LibView {
         let bcy = centery(block);
         let art_r = Rect::from_min_size(pos2(block.min.x + pad, bcy - snap(size / 2.0)), Vec2::splat(size));
         crate::covers::draw(p, &st.covers, e, ipx(size), art_r, 16.0, true);
-        let part = last_part(st, e).map(|a| a.name.clone()).unwrap_or_default();
-        let play_label = format!("Play {part}");
+        let play_label = levels::play_label(last_part(st, e));
         let bw = button_width(ctx, &play_label, "Enter", 15.0, true).max(button_width(
             ctx,
             "Pick a part",
@@ -3278,16 +3278,13 @@ impl LibView {
             .collect();
         let play_w = pw - 2.0 * pad - ow.iter().sum::<f32>() - px(12.0) * others.len() as f32;
         let play = Rect::from_min_size(pos2(panel.min.x + pad, by), vec2(play_w, bh));
-        let part_name = rows
-            .get(self.picker_sel)
-            .map(|a| a.name.clone())
-            .unwrap_or_default();
+        let play_label = levels::play_label(rows.get(self.picker_sel));
         let mut act: Option<&str> = None;
         if button(
             ui,
             play,
             "picker-play",
-            &format!("Play {part_name}"),
+            &play_label,
             "Enter",
             ButtonStyle {
                 primary: true,

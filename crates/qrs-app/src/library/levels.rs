@@ -11,6 +11,20 @@ use qrs_ui::units::px;
 /// The sidebar's difficulty bands: (name, lowest level, highest level).
 pub const BANDS: [(&str, u8, u8); 3] = [("Easy", 1, 3), ("Medium", 4, 6), ("Hard", 7, 10)];
 
+/// What a play-along song says where the others have their level.
+pub const PLAYALONG: &str = "play-along";
+pub const PLAYALONG_TIP: &str = "Play-along: nothing is charted for this song. Its audio plays with bars, loops and speed, and \
+                                 there is no level and no score";
+
+/// The key that plays a part: "Play Lead", or "Play along" for a part with nothing charted.
+pub fn play_label(part: Option<&PartEntry>) -> String {
+    match part {
+        Some(a) if a.playalong => "Play along".into(),
+        Some(a) => format!("Play {}", a.name),
+        None => "Play".into(),
+    }
+}
+
 /// The level a band counts as "good to start with" up to (Home's shelf).
 pub const STARTER_MAX: u8 = 3;
 
@@ -71,6 +85,7 @@ pub fn parts_tip(e: &SongEntry) -> String {
             let bonus = if a.bonus { " (bonus)" } else { "" };
             match &a.level {
                 Some(l) => format!("{}{bonus}: {}/10", a.name, l.level),
+                None if a.playalong => format!("{}{bonus}: play-along", a.name),
                 None => format!("{}{bonus}", a.name),
             }
         })
@@ -81,6 +96,9 @@ pub fn parts_tip(e: &SongEntry) -> String {
 /// The difficulty's tooltip: "Easy (2/10), Rhythm: 1.4 notes a second, up to fret 5, ..." and whether the chart
 /// can be played easier.
 pub fn level_tip(e: &SongEntry, bass: bool) -> String {
+    if e.playalong() {
+        return PLAYALONG_TIP.into();
+    }
     let Some(a) = level_part(e, bass) else {
         return "Difficulty: worked out when the library reads the song".into();
     };
@@ -145,6 +163,35 @@ mod tests {
             }),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn a_play_along_song_has_no_level_and_says_so() {
+        let along = PartEntry {
+            key: "playalong".into(),
+            name: "Play along".into(),
+            playalong: true,
+            ..Default::default()
+        };
+        let e = SongEntry {
+            arrangements: vec![along.clone()],
+            ..Default::default()
+        };
+        assert_eq!(song_level(&e, false), None);
+        assert_eq!(level_tip(&e, false), PLAYALONG_TIP);
+        assert_eq!(parts_tip(&e), "Play along: play-along");
+        // its key reads "Play along", not "Play Play along"
+        assert_eq!(play_label(Some(&along)), "Play along");
+        assert_eq!(play_label(Some(&part("Lead", false, Some(4)))), "Play Lead");
+        assert_eq!(play_label(None), "Play");
+        // beside a charted part the song has that part's level, and the tip names both
+        let e = SongEntry {
+            arrangements: vec![along, part("Lead", false, Some(4))],
+            ..Default::default()
+        };
+        assert_eq!(song_level(&e, false), Some(4));
+        assert!(!e.playalong());
+        assert_eq!(parts_tip(&e), "Play along: play-along  \u{b7}  Lead: 4/10");
     }
 
     #[test]

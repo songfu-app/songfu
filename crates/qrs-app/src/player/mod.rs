@@ -470,6 +470,12 @@ impl Chart {
         idx
     }
 
+    /// Nothing is charted in this part: a play-along (the song's audio, with its bars, loops and speed). There is
+    /// nothing to score and no note to show.
+    pub fn playalong(&self) -> bool {
+        self.glyphs.is_empty()
+    }
+
     pub fn synth_notes(&self) -> Vec<SynthNote> {
         self.glyphs
             .iter()
@@ -2881,7 +2887,9 @@ impl PlayerView {
         let shift = self.scorer.shift();
         let opens = &self.chart.opens; // (what the scorer's groups were built from)
         let open = |g: &qrs_analysis::detect::NoteGroup, m: i32| {
-            g.strings.iter().any(|&s| opens.get(s.max(0) as usize) == Some(&m))
+            g.strings
+                .iter()
+                .any(|&s| opens.get(s.max(0) as usize) == Some(&m))
         };
         let expected: Vec<(usize, i32, bool)> = near
             .iter()

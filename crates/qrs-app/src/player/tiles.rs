@@ -993,7 +993,11 @@ impl PlayerView {
                 caps(&p, "NOTE", pos2(lx, hy), 12.0, Align2::LEFT_CENTER, None);
                 txt(
                     &p,
-                    "nothing left to play",
+                    if self.chart.playalong() {
+                        "nothing is charted: play along"
+                    } else {
+                        "nothing left to play"
+                    },
                     pos2(lx, mid),
                     14.0,
                     th.caption,
@@ -2050,7 +2054,9 @@ impl PlayerView {
                 None,
             );
             let c = self.scorer.counts();
-            let figures = if !self.has_input() {
+            let figures = if self.chart.playalong() {
+                "play-along".to_string()
+            } else if !self.has_input() {
                 "no input".to_string()
             } else if c.judged() > 0 {
                 format!(
@@ -2132,6 +2138,30 @@ impl PlayerView {
         let (pad_x, pad_y) = (px(16.0), px(14.0));
         let top = st.userdata.top(&self.ids, &self.part_name);
         let practice = !self.run_scored || !self.at_max_settings();
+        if self.chart.playalong() {
+            // a play-along part: nothing to score, and the tile says so in place of zeros
+            let card = Rect::from_min_size(pos2(x, y), vec2(w, px(72.0)));
+            self.tile_card(&p, card, lifting);
+            caps(
+                &p,
+                "SCORE",
+                pos2(card.min.x + pad_x, card.min.y + pad_y),
+                12.0,
+                Align2::LEFT_TOP,
+                None,
+            );
+            txt(
+                &p,
+                "Play-along: nothing is charted to score",
+                pos2(card.min.x + pad_x, card.min.y + pad_y + px(24.0)),
+                13.0,
+                th.caption,
+                500,
+                Align2::LEFT_TOP,
+                Some(card.width() - 2.0 * pad_x),
+            );
+            return card.max.y;
+        }
         if !self.has_input() {
             let card = Rect::from_min_size(pos2(x, y), vec2(w, px(72.0)));
             self.tile_card(&p, card, lifting);
