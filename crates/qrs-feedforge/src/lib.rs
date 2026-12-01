@@ -11,13 +11,19 @@
 //! Written from what the API itself answers (recorded, with every name and link replaced, in `tests/fixtures`).
 //! No code from feedBack or its plugins is used: those are AGPL and this is MIT.
 //!
-//! The access key is handed to `Client` by the caller and goes only to FeedForge's own host. Storing it (the
-//! system keychain) and fetching song files from outside hosts are not this crate's job.
+//! - `keystore`: where the access key is kept (the system's credential store, never a file of ours).
+//! - `download`: a listing's file fetched from the outside host its link names, checked, and put in the library.
+//!
+//! The access key goes only to FeedForge's own host. The code that fetches from outside hosts takes a link and
+//! nothing else, so it has no key to send.
 
 pub mod catalog;
 pub mod client;
+pub mod download;
+pub mod keystore;
 pub mod sync;
 
 pub use catalog::{Catalog, Sort};
 pub use client::{Account, Client, Error, Song};
+pub use keystore::{KeyStore, MemoryStore};
 pub use sync::{Clock, Outcome, Pace, Progress, SystemClock, sync};

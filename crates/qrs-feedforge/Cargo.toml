@@ -1,6 +1,6 @@
 [package]
 name = "qrs-feedforge"
-description = "A FeedForge account as a library source: its catalog kept as a local copy, synced within FeedForge's limits"
+description = "A FeedForge account as a library source: its catalog kept as a local copy, and its songs downloaded and checked"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -9,7 +9,18 @@ rust-version.workspace = true
 [lints]
 workspace = true
 
+[features]
+# The access key in the system's credential store (macOS Keychain, Windows Credential Manager).
+keychain = ["dep:keyring"]
+
 [dependencies]
 ureq.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+zip.workspace = true
+# MIT OR Apache-2.0 at 4.2.0 (checked 2026-12-01)
+keyring = { version = "4.2.0", optional = true }
+
+[dev-dependencies]
+qrs-formats.workspace = true
+qrs-library.workspace = true

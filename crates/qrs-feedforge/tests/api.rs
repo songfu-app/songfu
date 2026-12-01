@@ -2,17 +2,14 @@
 //! The fixtures are FeedForge's real answers of 2026-12-01 with every name, identifier, time and link replaced.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
-use std::io::{BufRead, BufReader, Write};
-use std::net::TcpListener;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use qrs_feedforge::client::SongsQuery;
 use qrs_feedforge::{Catalog, Client, Clock, Error, Pace, Progress, Sort, sync};
 
-const KEY: &str = "ffp_test_key_not_real";
+mod common;
+use common::{KEY, Reply, Req, json, serve};
 
 fn fixture(name: &str) -> String {
     std::fs::read_to_string(
@@ -21,106 +18,6 @@ fn fixture(name: &str) -> String {
             .join(name),
     )
     .unwrap()
-}
-
-#[derive(Debug, Clone)]
-struct Req {
-    method: String,
-    /// Path and query.
-    target: String,
-    headers: HashMap<String, String>,
-}
-
-impl Req {
-    fn query(&self, key: &str) -> Option<String> {
-        let q = self.target.split_once('?')?.1;
-        q.split('&')
-            .filter_map(|kv| kv.split_once('='))
-            .find(|(k, _)| *k == key)
-            .map(|(_, v)| v.to_string())
-    }
-}
-
-struct Reply {
-    status: u16,
-    headers: Vec<(&'static str, String)>,
-    body: String,
-    kind: &'static str,
-}
-
-fn json(status: u16, body: impl Into<String>) -> Reply {
-    Reply {
-        status,
-        headers: vec![],
-        body: body.into(),
-        kind: "application/json",
-    }
-}
-
-struct Server {
-    base: String,
-    log: Arc<Mutex<Vec<Req>>>,
-}
-
-impl Server {
-    fn seen(&self) -> Vec<Req> {
-        self.log.lock().unwrap().clone()
-    }
-    fn client(&self) -> Client {
-        Client::with_base(&self.base, KEY).unwrap()
-    }
-}
-
-/// A server answering every request with `handler` (given the request and how many came before it).
-fn serve(handler: impl Fn(&Req, usize) -> Reply + Send + 'static) -> Server {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let base = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
-    let log = Arc::new(Mutex::new(Vec::new()));
-    let seen = log.clone();
-    std::thread::spawn(move || {
-        for stream in listener.incoming() {
-            let Ok(mut stream) = stream else { continue };
-            let mut reader = BufReader::new(stream.try_clone().unwrap());
-            let mut line = String::new();
-            if reader.read_line(&mut line).is_err() || line.trim().is_empty() {
-                continue;
-            }
-            let mut parts = line.split_whitespace();
-            let (method, target) = (
-                parts.next().unwrap_or("").to_string(),
-                parts.next().unwrap_or("").to_string(),
-            );
-            let mut headers = HashMap::new();
-            loop {
-                let mut h = String::new();
-                if reader.read_line(&mut h).is_err() || h.trim().is_empty() {
-                    break;
-                }
-                if let Some((k, v)) = h.split_once(':') {
-                    headers.insert(k.trim().to_lowercase(), v.trim().to_string());
-                }
-            }
-            let req = Req {
-                method,
-                target,
-                headers,
-            };
-            let n = seen.lock().unwrap().len();
-            let r = handler(&req, n);
-            seen.lock().unwrap().push(req);
-            let mut head = format!(
-                "HTTP/1.1 {} X\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\n",
-                r.status,
-                r.kind,
-                r.body.len()
-            );
-            for (k, v) in &r.headers {
-                head += &format!("{k}: {v}\r\n");
-            }
-            let _ = stream.write_all(format!("{head}\r\n{}", r.body).as_bytes());
-        }
-    });
-    Server { base, log }
 }
 
 /// A clock that only writes down what it was asked to wait.
@@ -225,7 +122,8 @@ fn a_rejected_key_a_slow_down_and_the_firewall_are_told_apart() {
     let s = serve(|_, _| Reply {
         status: 403,
         headers: vec![],
-        body: "<html>Just a moment...</html>".into(),
+        body: b"<html>Just a moment...</html>".to_vec(),
+        claim_len: None,
         kind: "text/html",
     });
     assert_eq!(s.client().me(), Err(Error::Blocked));
