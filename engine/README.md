@@ -52,6 +52,27 @@ Jobs:
 
 Jobs run one at a time, in order: the models want the whole GPU. Requests from another machine are refused.
 
+## A worker for another machine
+
+```
+uv run --extra models songengine serve --lan     # answers other machines, after pairing
+```
+
+It prints a six-digit pairing code. The app sends it once and gets a token; every later request carries the
+token. A paired machine uploads a song's audio (`POST /v1/uploads`), starts an import on it
+(`{"kind": "import", "upload": id}`), follows the job, and collects the finished song as one zipped feedpak
+(`GET /v1/jobs/{id}/result`). When the song is collected, or the job is cancelled or fails, the worker deletes the
+audio and the song. Its work folder is also emptied every time it starts.
+
+- A job from another machine cannot name files on the worker: it sends its audio.
+- Tokens are kept as hashes in `~/.songengine/worker.json` (`SONGENGINE_HOME` moves it).
+  `songengine serve --unpair` forgets every paired machine.
+- The link is plain http: use it on your own network. Across networks, reach it through an SSH tunnel or a
+  private network such as Tailscale.
+
+Measured: the same 3 minute 21 second MP3 sent from a Mac to a GB10 on the same network came back as a finished
+song in 10.8 seconds (0.5 to upload, 9 to make, the rest to download 22.5 MB).
+
 ## Tests
 
 ```
