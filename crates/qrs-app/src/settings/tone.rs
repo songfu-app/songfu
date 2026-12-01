@@ -932,20 +932,16 @@ impl SettingsView {
         );
         paint::inset(&p, bx, Some(16.0), 3.0, Fill::Base);
         paint::ring(&p, bx, Some(16.0), 2.0, th.accent, true);
-        let caret = if (ctx.input(|i| i.time) * 2.0) as i64 % 2 == 0 {
-            "|"
-        } else {
-            ""
-        };
         let name = self.naming.clone().unwrap_or_default();
-        text::draw(
+        let typed = text::draw(
             &p,
-            &format!("{name}{caret}"),
+            &name,
             pos2(bx.min.x + px(18.0), centre_y(bx)),
             Align2::LEFT_CENTER,
             Style::new(17.0, 600, th.text),
-            Some(bx.width() - px(36.0)),
+            Some(bx.width() - px(40.0)),
         );
+        text::caret(&p, typed, bx.min.x + px(18.0), centre_y(bx), 17.0, th.accent);
         let ow = widgets::button_width(&ctx, "Save", "Enter", 14.0, false);
         let cw = widgets::button_width(&ctx, "Cancel", "Esc", 14.0, false);
         let by = bx.max.y + px(16.0);
