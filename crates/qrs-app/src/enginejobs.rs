@@ -802,16 +802,15 @@ pub fn start_engine(dir: &Path) -> Result<(), String> {
     if started_here() {
         return Ok(());
     }
-    let child = Command::new("uv")
-        .args(["run", "--extra", "models", "songengine", "serve"])
+    let mut cmd = Command::new("uv");
+    cmd.args(["run", "--extra", "models", "songengine", "serve"])
         .current_dir(dir)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|e| {
-            format!("couldn't start it with uv ({e}). uv must be installed: see https://docs.astral.sh/uv/")
-        })?;
+        .stderr(Stdio::null());
+    let child = spawn_grouped(&mut cmd).map_err(|e| {
+        format!("couldn't start it with uv ({e}). uv must be installed: see https://docs.astral.sh/uv/")
+    })?;
     *CHILD.lock().unwrap_or_else(|e| e.into_inner()) = Some(child);
     Ok(())
 }
@@ -819,9 +818,56 @@ pub fn start_engine(dir: &Path) -> Result<(), String> {
 /// Stop the engine this app started (one started elsewhere is left alone).
 pub fn stop_engine() {
     if let Some(mut ch) = CHILD.lock().unwrap_or_else(|e| e.into_inner()).take() {
-        let _ = ch.kill();
-        let _ = ch.wait();
+        end_group(&mut ch);
     }
+}
+
+/// Start a program as the head of its own group of processes, so that `end_group` can end it together with what
+/// it starts. uv runs the engine as a child of its own: ending uv alone left the engine running, and an app
+/// updated since then kept talking to the old engine.
+fn spawn_grouped(cmd: &mut Command) -> std::io::Result<Child> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0);
+    }
+    cmd.spawn()
+}
+
+/// End a program started by `spawn_grouped`, and everything it started. Asked first (the engine closes what it has
+/// open), then made to after 3 seconds.
+fn end_group(ch: &mut Child) {
+    let id = ch.id().to_string();
+    #[cfg(unix)]
+    {
+        let group = format!("-{id}");
+        let signal = |name: &str| {
+            let _ = Command::new("kill")
+                .args(["-s", name, "--", &group])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
+        };
+        signal("TERM");
+        let until = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < until && matches!(ch.try_wait(), Ok(None)) {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        signal("KILL");
+    }
+    #[cfg(windows)]
+    {
+        // (/T: the program and what it started)
+        let _ = Command::new("taskkill")
+            .args(["/PID", &id, "/T", "/F"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
+    let _ = ch.kill();
+    let _ = ch.wait();
 }
 
 // -- drawing ---------------------------------------------------------------------------------------------------------
@@ -1117,6 +1163,44 @@ pub fn stage_shot(name: &str) {
 mod tests {
     use super::*;
     use qrs_engine::tokens::MemoryTokens;
+
+    /// uv runs the engine as its own child: stopping must end that child too, not only the program started.
+    #[cfg(unix)]
+    #[test]
+    fn stopping_ends_what_the_started_program_started() {
+        use std::io::{BufRead, BufReader};
+        let mut cmd = Command::new("sh");
+        // (a stand-in for uv: it starts another program, says its number, and waits for it)
+        cmd.args(["-c", "sleep 300 & echo $!; wait"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
+        let mut ch = spawn_grouped(&mut cmd).unwrap();
+        let mut line = String::new();
+        BufReader::new(ch.stdout.take().unwrap())
+            .read_line(&mut line)
+            .unwrap();
+        let inner = line.trim().to_string();
+        assert!(
+            inner.parse::<u32>().is_ok(),
+            "the inner program's number: {line:?}"
+        );
+        let alive = |pid: &str| {
+            Command::new("kill")
+                .args(["-0", pid])
+                .stderr(Stdio::null())
+                .status()
+                .is_ok_and(|s| s.success())
+        };
+        assert!(alive(&inner));
+        end_group(&mut ch);
+        // (ended, and collected by the system a moment later)
+        let until = Instant::now() + Duration::from_secs(5);
+        while alive(&inner) && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(!alive(&inner), "the inner program is still running");
+    }
 
     fn import() -> Kind {
         Kind::Import {
