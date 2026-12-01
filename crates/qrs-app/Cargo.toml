@@ -26,7 +26,7 @@ qrs-audio.workspace = true
 qrs-library.workspace = true
 qrs-ui.workspace = true
 # the song engine's jobs (stems and beats for a song made from audio); nothing happens with no engine running
-qrs-engine.workspace = true
+qrs-engine = { workspace = true, features = ["keychain"] }
 anyhow.workspace = true
 eframe.workspace = true
 image.workspace = true

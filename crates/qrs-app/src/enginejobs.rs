@@ -3,11 +3,16 @@
 //! followed on a thread of its own and shown on a card at the bottom right of every page: what it is doing, how far
 //! along, Cancel; then what it made, or why not.
 //!
-//! The engine is on this computer. A job names files by path, nothing is uploaded, and with no engine running the
-//! app works as before: Add a song makes a plain play-along (`crate::addsong`).
+//! An import goes to a worker (the engine on another machine you own, `qrs_engine::worker`) when one is paired and
+//! answering: the audio is sent there, the song is made and brought back, and the worker keeps neither. When it
+//! doesn't answer, the job runs on this computer's engine and the card says so; with no engine at all, the song is
+//! added as a plain play-along (`crate::addsong`). Finding beats always runs on this computer's engine.
 //!
-//! config.json: `engine_url` (where the engine answers; its usual local address unless set), `engine_dir` (the
-//! folder holding the engine, for Start).
+//! A local job names files by path and nothing is uploaded. Nothing ever goes to a machine you didn't pair.
+//!
+//! config.json: `engine_url` (where this computer's engine answers; its usual address unless set), `engine_dir`
+//! (the folder holding the engine, for Start), `engine_worker` (the paired worker's address; its token is in the
+//! system's credential store, never in a file).
 
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -17,6 +22,8 @@ use std::time::{Duration, Instant};
 
 use eframe::egui;
 use egui::{Align2, Rect, Sense, Ui, pos2, vec2};
+use qrs_engine::tokens::TokenStore;
+use qrs_engine::worker::Worker;
 use qrs_engine::{Client, Health, ImportOptions, Job, State};
 use qrs_library::Config;
 use qrs_ui::paint;
@@ -27,6 +34,7 @@ use qrs_ui::widgets::{self, ButtonStyle, interact};
 
 pub const KEY_URL: &str = "engine_url";
 pub const KEY_DIR: &str = "engine_dir";
+pub const KEY_WORKER: &str = "engine_worker";
 
 /// How long a finished job stays on the card (a failure stays until it's dismissed).
 const DONE_FOR: Duration = Duration::from_secs(20);
@@ -37,8 +45,8 @@ const ROWS: usize = 3;
 /// What a job is for.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Kind {
-    /// A song from an audio file (its name).
-    Import,
+    /// A song from an audio file, into a songs folder (both kept, for Add as a copy).
+    Import { file: PathBuf, dir: PathBuf },
     /// The beats of a song that exists (the pack's path, for putting them back).
     Beats(PathBuf),
     /// A song's own beats put back.
@@ -48,24 +56,30 @@ pub enum Kind {
 /// Where a job is, as the card draws it.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Phase {
-    /// Asked for, not yet answered by the engine.
+    /// Asked for, not yet answered by an engine.
     Starting,
     Going {
         step: String,
         progress: f32,
         queued: bool,
+        /// Where it is running, when that needs saying ("on the worker").
+        place: String,
     },
     Done {
         message: String,
-        pack: Option<String>,
     },
+    /// A song of this name is in the songs folder: nothing was made (Add as a copy makes a second one).
+    AlreadyThere,
     Failed(String),
     Cancelled,
 }
 
 impl Phase {
     pub fn finished(&self) -> bool {
-        matches!(self, Phase::Done { .. } | Phase::Failed(_) | Phase::Cancelled)
+        matches!(
+            self,
+            Phase::Done { .. } | Phase::AlreadyThere | Phase::Failed(_) | Phase::Cancelled
+        )
     }
 }
 
@@ -95,9 +109,10 @@ impl View {
             (Phase::Starting, _) => "STARTING".into(),
             (Phase::Going { queued: true, .. }, _) => "WAITING ITS TURN".into(),
             (Phase::Going { step, .. }, _) => step.to_uppercase(),
-            (Phase::Done { .. }, Kind::Import) => "ADDED TO YOUR LIBRARY".into(),
+            (Phase::Done { .. }, Kind::Import { .. }) => "ADDED TO YOUR LIBRARY".into(),
             (Phase::Done { .. }, Kind::Beats(_)) => "BEATS FOUND".into(),
             (Phase::Done { .. }, Kind::BeatsUndo) => "ITS OWN BEATS ARE BACK".into(),
+            (Phase::AlreadyThere, _) => "ALREADY IN YOUR LIBRARY".into(),
             (Phase::Failed(_), _) => "DIDN'T WORK".into(),
             (Phase::Cancelled, _) => "CANCELLED".into(),
         }
@@ -108,8 +123,16 @@ impl View {
         match &self.phase {
             Phase::Starting => "Asking the song engine\u{2026}".into(),
             Phase::Going { queued: true, .. } => "One job at a time: this one is next.".into(),
-            Phase::Going { progress, .. } => format!("{}%", (progress * 100.0).round() as u32),
-            Phase::Done { message, .. } => message.clone(),
+            Phase::Going { progress, place, .. } => {
+                let pc = format!("{}%", (progress * 100.0).round() as u32);
+                if place.is_empty() {
+                    pc
+                } else {
+                    format!("{pc}  \u{b7}  {place}")
+                }
+            }
+            Phase::Done { message } => message.clone(),
+            Phase::AlreadyThere => "Nothing was changed.".into(),
             Phase::Failed(why) => why.clone(),
             Phase::Cancelled => "Cancelled: nothing was kept.".into(),
         }
@@ -137,7 +160,7 @@ fn jobs() -> std::sync::MutexGuard<'static, Vec<Tracked>> {
     JOBS.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Where the engine answers.
+/// Where this computer's engine answers.
 pub fn base(cfg: &Config) -> String {
     let url = cfg.str(KEY_URL, qrs_engine::LOCAL);
     if url.trim().is_empty() {
@@ -147,19 +170,23 @@ pub fn base(cfg: &Config) -> String {
     }
 }
 
-fn client(cfg: &Config) -> Result<Client, String> {
-    Client::at(&base(cfg)).map_err(|e| e.to_string())
-}
-
-/// Is an engine answering, and what does it have? (Asked there and then: a local address answers or refuses at
-/// once.)
+/// Is this computer's engine answering, and what does it have? (Asked there and then: a local address answers
+/// or refuses at once.)
 pub fn health(cfg: &Config) -> Result<Health, String> {
-    client(cfg)?.health().map_err(|e| e.to_string())
+    Client::at(&base(cfg))
+        .map_err(|e| e.to_string())?
+        .health()
+        .map_err(|e| e.to_string())
 }
 
-/// An engine is answering with the models an import needs.
+/// This computer's engine is answering with the models an import needs.
 pub fn ready(cfg: &Config) -> bool {
     health(cfg).is_ok_and(|h| h.missing.is_empty())
+}
+
+/// The system's credential store, where a worker's token is kept.
+pub fn tokens() -> impl TokenStore {
+    qrs_engine::tokens::Keychain
 }
 
 /// True once after a job made or changed a song.
@@ -167,30 +194,53 @@ pub fn take_rescan() -> bool {
     RESCAN.swap(false, Ordering::AcqRel)
 }
 
-fn phase_of(job: &Job) -> Phase {
+fn phase_of(job: &Job, place: &str) -> Phase {
     match job.state {
         State::Queued | State::Running => Phase::Going {
             step: job.step.clone(),
             progress: job.progress.clamp(0.0, 1.0),
             queued: job.state == State::Queued,
+            place: place.to_string(),
         },
         State::Done => Phase::Done {
             message: job.message.clone(),
-            pack: job.pack().map(str::to_string),
         },
+        // (an import never overwrites: the engine says "already", and the card offers a copy)
+        State::Failed if job.kind == "import" && job.message.contains("already") => Phase::AlreadyThere,
         State::Failed => Phase::Failed(job.message.clone()),
         State::Cancelled => Phase::Cancelled,
     }
 }
 
-/// Start a job and follow it to its end on a thread of its own.
-fn track(
-    cfg: &Config,
-    kind: Kind,
-    name: String,
+/// A job's own thread: where it writes what the card shows, and reads whether it was cancelled.
+struct Handle {
+    phase: Arc<Mutex<Phase>>,
+    cancel: Arc<AtomicBool>,
     ctx: egui::Context,
-    start: impl FnOnce(&Client) -> Result<Job, qrs_engine::Error> + Send + 'static,
-) -> u64 {
+}
+
+impl Handle {
+    fn set(&self, p: Phase) {
+        *self.phase.lock().unwrap_or_else(|e| e.into_inner()) = p;
+        self.ctx.request_repaint();
+    }
+
+    fn going(&self, step: &str, progress: f32, place: &str) {
+        self.set(Phase::Going {
+            step: step.into(),
+            progress: progress.clamp(0.0, 1.0),
+            queued: false,
+            place: place.into(),
+        });
+    }
+
+    fn cancelled(&self) -> bool {
+        self.cancel.load(Ordering::Relaxed)
+    }
+}
+
+/// Put a job on the card and run `work` for it on a thread of its own.
+fn spawn(kind: Kind, name: String, ctx: egui::Context, work: impl FnOnce(&Handle) + Send + 'static) -> u64 {
     let id = NEXT.fetch_add(1, Ordering::Relaxed);
     let phase = Arc::new(Mutex::new(Phase::Starting));
     let cancel = Arc::new(AtomicBool::new(false));
@@ -202,54 +252,44 @@ fn track(
         cancel: cancel.clone(),
         ended: None,
     });
-    let base = base(cfg);
-    std::thread::spawn(move || {
-        let set = |p: Phase| {
-            *phase.lock().unwrap_or_else(|e| e.into_inner()) = p;
-            ctx.request_repaint();
-        };
-        let client = match Client::at(&base) {
-            Ok(c) => c,
-            Err(e) => return set(Phase::Failed(e.to_string())),
-        };
-        let mut job = match start(&client) {
-            Ok(j) => j,
-            Err(e) => return set(Phase::Failed(sentence(&e.to_string()))),
-        };
-        let mut asked_cancel = false;
-        let mut misses = 0;
-        loop {
-            set(phase_of(&job));
-            if job.state.finished() {
-                if job.state == State::Done {
-                    RESCAN.store(true, Ordering::Release);
-                }
-                let _ = client.forget(&job.id);
-                return;
+    std::thread::spawn(move || work(&Handle { phase, cancel, ctx }));
+    id
+}
+
+/// Follow a job on this computer's engine to its end. `place`: where it runs, when that needs saying.
+fn follow_local(h: &Handle, client: &Client, mut job: Job, place: &str) {
+    let mut asked_cancel = false;
+    let mut misses = 0;
+    loop {
+        h.set(phase_of(&job, place));
+        if job.state.finished() {
+            if job.state == State::Done {
+                RESCAN.store(true, Ordering::Release);
             }
-            if cancel.load(Ordering::Relaxed) && !asked_cancel {
-                asked_cancel = true;
-                let _ = client.cancel(&job.id);
+            let _ = client.forget(&job.id);
+            return;
+        }
+        if h.cancelled() && !asked_cancel {
+            asked_cancel = true;
+            let _ = client.cancel(&job.id);
+        }
+        std::thread::sleep(Duration::from_millis(250));
+        match client.job(&job.id) {
+            Ok(j) => {
+                job = j;
+                misses = 0;
             }
-            std::thread::sleep(Duration::from_millis(250));
-            match client.job(&job.id) {
-                Ok(j) => {
-                    job = j;
-                    misses = 0;
-                }
-                Err(e) => {
-                    // (the engine was stopped under the job: said after a few tries, not at the first hiccup)
-                    misses += 1;
-                    if misses >= 8 {
-                        return set(Phase::Failed(format!(
-                            "The song engine stopped answering ({e}). What it was making was not kept."
-                        )));
-                    }
+            Err(e) => {
+                // (the engine was stopped under the job: said after a few tries, not at the first hiccup)
+                misses += 1;
+                if misses >= 8 {
+                    return h.set(Phase::Failed(format!(
+                        "The song engine stopped answering ({e}). What it was making was not kept."
+                    )));
                 }
             }
         }
-    });
-    id
+    }
 }
 
 /// An error's words as a sentence.
@@ -261,25 +301,229 @@ fn sentence(s: &str) -> String {
     }
 }
 
-/// Make a song from an audio file with the engine: stems, a beat grid, a preview clip.
-pub fn import(cfg: &Config, file: &Path, songs_dir: &Path, ctx: egui::Context) -> u64 {
+/// A name for a second copy of a song that is there: "Artist - Title (2).feedpak".
+fn copy_name(dir: &Path, name: &str) -> String {
+    let stem = name.trim_end_matches(".feedpak");
+    (2..)
+        .map(|n| format!("{stem} ({n}).feedpak"))
+        .find(|n| !dir.join(n).exists())
+        .unwrap_or_else(|| name.to_string())
+}
+
+/// An import on the worker: the audio sent, the job followed, the song brought back, the worker told to forget.
+/// `Err` only when the worker couldn't be reached at the start (the caller then runs it here).
+fn import_on_worker(h: &Handle, w: &Worker, file: &Path, dir: &Path, copy: bool) -> Result<(), &'static str> {
+    let place = "on the worker";
+    // (asked before a byte is sent: a worker that is off answers nothing, and the job runs here)
+    let health = w.health().map_err(|e| match e {
+        qrs_engine::Error::Refused { status: 401, .. } => "the worker doesn't know this computer any more",
+        _ => "the worker isn't answering",
+    })?;
+    if !health.missing.is_empty() {
+        h.set(Phase::Failed(format!(
+            "The worker was installed without its models ({} missing). Settings \u{203a} Library has the command \
+             that installs them.",
+            health.missing.join(", ").replace('_', " ")
+        )));
+        return Ok(());
+    }
+    // a song of this name here already: said before the audio travels (the worker can't know)
+    if !copy && qrs_library::audio_pack::pack_path(file, dir).exists() {
+        h.set(Phase::AlreadyThere);
+        return Ok(());
+    }
+    h.going("Sending the audio", 0.0, place);
+    let upload = match w.upload(file, &|sent, size| {
+        h.going(
+            "Sending the audio",
+            0.08 * sent as f32 / size.max(1) as f32,
+            place,
+        )
+    }) {
+        Ok(u) => u,
+        Err(e) => {
+            h.set(Phase::Failed(sentence(&format!(
+                "the audio didn't reach the worker: {e}"
+            ))));
+            return Ok(());
+        }
+    };
+    let options = ImportOptions::default();
+    let mut job = match w.import(&upload, &options) {
+        Ok(j) => j,
+        Err(e) => {
+            h.set(Phase::Failed(sentence(&e.to_string())));
+            return Ok(());
+        }
+    };
+    let mut asked_cancel = false;
+    let mut misses = 0;
+    while !job.state.finished() {
+        h.set(match phase_of(&job, place) {
+            Phase::Going {
+                step,
+                progress,
+                queued,
+                place,
+            } => Phase::Going {
+                step,
+                progress: 0.08 + 0.82 * progress,
+                queued,
+                place,
+            },
+            p => p,
+        });
+        if h.cancelled() && !asked_cancel {
+            asked_cancel = true;
+            let _ = w.cancel(&job.id);
+        }
+        std::thread::sleep(Duration::from_millis(250));
+        match w.job(&job.id) {
+            Ok(j) => {
+                job = j;
+                misses = 0;
+            }
+            Err(e) => {
+                misses += 1;
+                if misses >= 8 {
+                    h.set(Phase::Failed(format!(
+                        "The worker stopped answering ({e}). Nothing was brought back."
+                    )));
+                    return Ok(());
+                }
+            }
+        }
+    }
+    if job.state != State::Done {
+        h.set(phase_of(&job, place));
+        let _ = w.forget(&job.id);
+        return Ok(());
+    }
+    h.going("Bringing the song back", 0.9, place);
+    let named = job.result["pack_name"]
+        .as_str()
+        .unwrap_or("Song.feedpak")
+        .to_string();
+    let name = if copy && dir.join(&named).exists() {
+        copy_name(dir, &named)
+    } else {
+        named
+    };
+    let got = w.collect(&job.id, &name, dir, &|n, total| {
+        let f = total.map(|t| n as f32 / t.max(1) as f32).unwrap_or(0.5);
+        h.going("Bringing the song back", 0.9 + 0.1 * f, place);
+    });
+    // (collected or not, the worker keeps nothing of it)
+    let _ = w.forget(&job.id);
+    match got {
+        Ok(pack) => {
+            RESCAN.store(true, Ordering::Release);
+            h.set(Phase::Done {
+                message: format!(
+                    "Added {}, made on the worker",
+                    pack.file_stem().map(|s| s.to_string_lossy()).unwrap_or_default()
+                ),
+            });
+        }
+        Err(qrs_engine::Error::Refused { status: 409, .. }) => h.set(Phase::AlreadyThere),
+        Err(e) => h.set(Phase::Failed(sentence(&format!(
+            "the song didn't come back: {e}"
+        )))),
+    }
+    Ok(())
+}
+
+/// Make a song from an audio file: on the paired worker when it answers, else on this computer's engine, else
+/// (no engine at all) as a plain play-along. `copy`: a song of this name is there, and a second one is wanted.
+pub fn import(cfg: &Config, file: &Path, songs_dir: &Path, copy: bool, ctx: egui::Context) -> u64 {
+    import_with(cfg, worker_of(cfg, &tokens()), file, songs_dir, copy, ctx)
+}
+
+/// `import`, with the worker (its address and token) given.
+fn import_with(
+    cfg: &Config,
+    worker: Option<(String, String)>,
+    file: &Path,
+    songs_dir: &Path,
+    copy: bool,
+    ctx: egui::Context,
+) -> u64 {
     let name = file
         .file_stem()
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let (source, out) = (
-        file.to_string_lossy().into_owned(),
-        songs_dir.to_string_lossy().into_owned(),
-    );
-    track(cfg, Kind::Import, name, ctx, move |c| {
-        c.import(&source, &out, &ImportOptions::default())
+    let base = base(cfg);
+    let (file, dir) = (file.to_path_buf(), songs_dir.to_path_buf());
+    let kind = Kind::Import {
+        file: file.clone(),
+        dir: dir.clone(),
+    };
+    spawn(kind, name, ctx, move |h| {
+        let mut place = String::new();
+        if let Some((address, token)) = worker {
+            match Worker::at(&address, &token) {
+                Ok(w) => match import_on_worker(h, &w, &file, &dir, copy) {
+                    Ok(()) => return,
+                    Err(why) => place = format!("on this computer: {why}"),
+                },
+                Err(e) => return h.set(Phase::Failed(sentence(&e.to_string()))),
+            }
+        }
+        let options = ImportOptions {
+            copy,
+            ..Default::default()
+        };
+        let local = Client::at(&base)
+            .ok()
+            .filter(|c| c.health().is_ok_and(|x| x.missing.is_empty()));
+        match local {
+            Some(client) => match client.import(&file.to_string_lossy(), &dir.to_string_lossy(), &options) {
+                Ok(job) => follow_local(h, &client, job, &place),
+                Err(e) => h.set(Phase::Failed(sentence(&e.to_string()))),
+            },
+            None if copy => h.set(Phase::Failed(
+                "A second copy needs the song engine: start it in Settings \u{203a} Library.".into(),
+            )),
+            // no engine anywhere: the song as a plain play-along, and said so
+            None => match crate::addsong::add(&file, &dir) {
+                Ok(_) => {
+                    RESCAN.store(true, Ordering::Release);
+                    h.set(Phase::Done {
+                        message: "Added as a plain play-along: no song engine was answering".into(),
+                    });
+                }
+                Err(e) if e.contains("already") => h.set(Phase::AlreadyThere),
+                Err(e) => h.set(Phase::Failed(e)),
+            },
+        }
+    })
+}
+
+/// A job on this computer's engine, followed to its end.
+fn local_job(
+    cfg: &Config,
+    kind: Kind,
+    name: String,
+    ctx: egui::Context,
+    start: impl FnOnce(&Client) -> Result<Job, qrs_engine::Error> + Send + 'static,
+) -> u64 {
+    let base = base(cfg);
+    spawn(kind, name, ctx, move |h| {
+        let client = match Client::at(&base) {
+            Ok(c) => c,
+            Err(e) => return h.set(Phase::Failed(sentence(&e.to_string()))),
+        };
+        match start(&client) {
+            Ok(job) => follow_local(h, &client, job, ""),
+            Err(e) => h.set(Phase::Failed(sentence(&e.to_string()))),
+        }
     })
 }
 
 /// Find the beats of a song that exists.
 pub fn find_beats(cfg: &Config, pack: &Path, title: &str, ctx: egui::Context) -> u64 {
     let p = pack.to_string_lossy().into_owned();
-    track(
+    local_job(
         cfg,
         Kind::Beats(pack.to_path_buf()),
         title.to_string(),
@@ -291,7 +535,7 @@ pub fn find_beats(cfg: &Config, pack: &Path, title: &str, ctx: egui::Context) ->
 /// Put a song's own beats back.
 pub fn restore_beats(cfg: &Config, pack: &Path, title: &str, ctx: egui::Context) -> u64 {
     let p = pack.to_string_lossy().into_owned();
-    track(cfg, Kind::BeatsUndo, title.to_string(), ctx, move |c| {
+    local_job(cfg, Kind::BeatsUndo, title.to_string(), ctx, move |c| {
         c.restore_beats(&p)
     })
 }
@@ -331,6 +575,195 @@ pub fn views() -> Vec<View> {
             phase: j.phase.lock().unwrap_or_else(|e| e.into_inner()).clone(),
         })
         .collect()
+}
+
+// -- the worker: pairing, and how it is ------------------------------------------------------------------------------
+
+/// Pairing with a worker, as the Settings card shows it.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub enum Pairing {
+    #[default]
+    Idle,
+    Asking,
+    /// Paired: the worker's address, for the card to write into config.json (taken once).
+    Paired(String),
+    Failed(String),
+}
+
+static PAIRING: Mutex<Pairing> = Mutex::new(Pairing::Idle);
+/// A worker's token as last read or made (the credential store is asked once, not at every look).
+static TOKEN: Mutex<Option<(String, String)>> = Mutex::new(None);
+/// What the paired worker last answered: its address, when, and the answer.
+static SEEN: Mutex<Option<(String, Instant, Result<Health, String>)>> = Mutex::new(None);
+static ASKING: AtomicBool = AtomicBool::new(false);
+/// Screenshots: the worker a shot shows on the Settings card (none is asked).
+static STAGED: Mutex<Option<(String, Option<Result<Health, String>>)>> = Mutex::new(None);
+/// How long a worker's answer stands before it is asked again (while the Settings card is up).
+const SEEN_FOR: Duration = Duration::from_secs(5);
+
+fn lock<T>(m: &'static Mutex<T>) -> std::sync::MutexGuard<'static, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The paired worker's address, when one is set.
+pub fn worker_address(cfg: &Config) -> Option<String> {
+    let a = cfg.str(KEY_WORKER, "");
+    (!a.trim().is_empty()).then(|| a.trim().to_string())
+}
+
+/// A worker's token: as last read, else from the system's credential store.
+fn token_for(address: &str, store: &dyn TokenStore) -> Option<String> {
+    let mut held = lock(&TOKEN);
+    if let Some((a, t)) = held.as_ref()
+        && a == address
+    {
+        return Some(t.clone());
+    }
+    let t = store.get(address)?;
+    *held = Some((address.to_string(), t.clone()));
+    Some(t)
+}
+
+/// The paired worker and its token, when both are there.
+pub fn worker_of(cfg: &Config, store: &dyn TokenStore) -> Option<(String, String)> {
+    let address = worker_address(cfg)?;
+    let token = token_for(&address, store)?;
+    Some((address, token))
+}
+
+/// An import has somewhere to run: this computer's engine is ready, or a worker is paired.
+pub fn can_import(cfg: &Config) -> bool {
+    worker_address(cfg).is_some() || ready(cfg)
+}
+
+pub fn pairing() -> Pairing {
+    lock(&PAIRING).clone()
+}
+
+/// What this computer is called on the worker's list of paired machines.
+fn this_computer() -> String {
+    Command::new("hostname")
+        .output()
+        .ok()
+        .and_then(|o| String::from_utf8(o.stdout).ok())
+        .map(|s| s.trim().trim_end_matches(".local").to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "quickRS".into())
+}
+
+/// Pair with the worker at `typed` ("spark", "192.168.1.20") using the code it shows. The token it gives goes
+/// into `store`; the address is handed to the Settings card (`take_paired`), which writes it into config.json.
+pub fn pair(typed: &str, code: &str, store: impl TokenStore + Send + 'static, ctx: egui::Context) {
+    let address = match qrs_engine::worker::address(typed) {
+        Ok(a) => a,
+        Err(e) => return *lock(&PAIRING) = Pairing::Failed(sentence(&e.to_string())),
+    };
+    let code: String = code.chars().filter(|c| !c.is_whitespace()).collect();
+    if code.is_empty() {
+        return *lock(&PAIRING) = Pairing::Failed("Type the code the worker shows.".into());
+    }
+    *lock(&PAIRING) = Pairing::Asking;
+    std::thread::spawn(move || {
+        let got = qrs_engine::worker::pair(&address, &code, &this_computer())
+            .map_err(|e| match e {
+                qrs_engine::Error::Offline(_) => format!(
+                    "Nothing answered at {address}. On that computer, start it with: songengine serve --lan"
+                ),
+                e => sentence(&e.to_string()),
+            })
+            .and_then(|token| {
+                store.set(&address, &token).map_err(|e| {
+                    format!("Paired, but the token couldn't be kept in the credential store ({e}).")
+                })?;
+                *lock(&TOKEN) = Some((address.clone(), token));
+                Ok(())
+            });
+        *lock(&SEEN) = None;
+        *lock(&PAIRING) = match got {
+            Ok(()) => Pairing::Paired(address),
+            Err(why) => Pairing::Failed(why),
+        };
+        ctx.request_repaint();
+    });
+}
+
+/// The address of a worker just paired, once.
+pub fn take_paired() -> Option<String> {
+    let mut p = lock(&PAIRING);
+    match &*p {
+        Pairing::Paired(a) => {
+            let a = a.clone();
+            *p = Pairing::Idle;
+            Some(a)
+        }
+        _ => None,
+    }
+}
+
+/// Forget the paired worker here: its token leaves the credential store and its address leaves config.json.
+/// (The worker's own list is cleared there: `songengine serve --unpair`.)
+pub fn forget_worker(cfg: &mut Config, store: &dyn TokenStore) {
+    if let Some(address) = worker_address(cfg) {
+        let _ = store.clear(&address);
+    }
+    cfg.remove(KEY_WORKER);
+    let _ = cfg.save();
+    *lock(&TOKEN) = None;
+    *lock(&SEEN) = None;
+    *lock(&PAIRING) = Pairing::Idle;
+}
+
+/// The paired worker as the Settings card shows it: its address, and what it last answered (None: not yet).
+/// With `ask`, it is asked again in the background once the last answer is old.
+pub fn worker_view(
+    cfg: &Config,
+    ask: bool,
+    ctx: &egui::Context,
+) -> Option<(String, Option<Result<Health, String>>)> {
+    if let Some(staged) = lock(&STAGED).clone() {
+        return Some(staged);
+    }
+    let address = worker_address(cfg)?;
+    let seen = lock(&SEEN).clone().filter(|(a, _, _)| *a == address);
+    let stale = seen.as_ref().is_none_or(|(_, at, _)| at.elapsed() > SEEN_FOR);
+    if ask && stale && !ASKING.swap(true, Ordering::AcqRel) {
+        let (address, ctx) = (address.clone(), ctx.clone());
+        std::thread::spawn(move || {
+            let found = match token_for(&address, &tokens()) {
+                Some(token) => Worker::at(&address, &token)
+                    .and_then(|w| w.health())
+                    .map_err(|e| e.to_string()),
+                None => Err("its token isn't in the credential store: pair again".to_string()),
+            };
+            *lock(&SEEN) = Some((address, Instant::now(), found));
+            ASKING.store(false, Ordering::Release);
+            ctx.request_repaint();
+        });
+    }
+    Some((address, seen.map(|(_, _, found)| found)))
+}
+
+/// The worker's line on the card: its words, and how it stands (0 not answering, 1 answering without models,
+/// 2 ready, 3 not asked yet).
+pub fn worker_words(found: &Option<Result<Health, String>>) -> (String, u8) {
+    match found {
+        None => ("Asking it\u{2026}".into(), 3),
+        Some(Ok(h)) if h.missing.is_empty() => (format!("Ready, version {}", h.version), 2),
+        Some(Ok(h)) => (
+            format!(
+                "Answering without its models ({} missing)",
+                h.missing.join(", ").replace('_', " ")
+            ),
+            1,
+        ),
+        Some(Err(why)) if why.contains("pair again") || why.contains("isn't paired") => {
+            ("It no longer knows this computer: pair again".into(), 0)
+        }
+        Some(Err(_)) => (
+            "Not answering: songs are made on this computer meanwhile".into(),
+            0,
+        ),
+    }
 }
 
 // -- the engine process ----------------------------------------------------------------------------------------------
@@ -472,6 +905,10 @@ fn row(ui: &Ui, cfg: &Config, r: Rect, v: &View, time: f64) {
             keys.push(("Undo", "undo", false));
             keys.push(("\u{d7}", "dismiss", false));
         }
+        (Phase::AlreadyThere, Kind::Import { .. }) => {
+            keys.push(("Add as a copy", "copy", true));
+            keys.push(("\u{d7}", "dismiss", false));
+        }
         (p, _) if p.finished() => keys.push(("\u{d7}", "dismiss", false)),
         _ => keys.push(("Cancel", "cancel", false)),
     }
@@ -564,6 +1001,12 @@ fn row(ui: &Ui, cfg: &Config, r: Rect, v: &View, time: f64) {
     match clicked {
         Some("cancel") => cancel(v.id),
         Some("dismiss") => dismiss(v.id),
+        Some("copy") => {
+            if let Kind::Import { file, dir } = &v.kind {
+                dismiss(v.id);
+                import(cfg, file, dir, true, ctx);
+            }
+        }
         Some("undo") => {
             if let Kind::Beats(pack) = &v.kind {
                 dismiss(v.id);
@@ -577,9 +1020,25 @@ fn row(ui: &Ui, cfg: &Config, r: Rect, v: &View, time: f64) {
 /// Screenshots: the jobs a shot shows, by its name ("71e_engine_<what>"); other shots have none.
 pub fn stage_shot(name: &str) {
     jobs().clear();
+    *lock(&STAGED) = None;
     let Some(what) = name.strip_prefix("71e_engine_") else {
         return;
     };
+    // the Settings card with a worker paired: ready, or not answering
+    let address = "http://192.168.1.20:47616".to_string();
+    match what {
+        "settings-paired" => {
+            let ready = Health {
+                version: "0.1.0".into(),
+                installed: vec![],
+                missing: vec![],
+                busy: false,
+            };
+            *lock(&STAGED) = Some((address, Some(Ok(ready))));
+        }
+        "settings-away" => *lock(&STAGED) = Some((address, Some(Err("not answering".into())))),
+        _ => {}
+    }
     let add = |kind: Kind, name: &str, phase: Phase| {
         jobs().push(Tracked {
             id: NEXT.fetch_add(1, Ordering::Relaxed),
@@ -590,31 +1049,51 @@ pub fn stage_shot(name: &str) {
             ended: None,
         });
     };
-    let going = |step: &str, progress: f32, queued: bool| Phase::Going {
+    let going = |step: &str, progress: f32, queued: bool, place: &str| Phase::Going {
         step: step.into(),
         progress,
         queued,
+        place: place.into(),
+    };
+    let import = || Kind::Import {
+        file: PathBuf::from("Kevin MacLeod - Funkorama.mp3"),
+        dir: PathBuf::from("songs"),
     };
     match what.split('-').next().unwrap_or("") {
         "running" => {
             add(
-                Kind::Import,
+                import(),
                 "Kevin MacLeod - Funkorama",
-                going("Separating the instruments", 0.42, false),
+                going("Separating the instruments", 0.42, false, ""),
             );
             add(
                 Kind::Beats(PathBuf::from("x.feedpak")),
                 "Another Song",
-                going("Waiting its turn", 0.0, true),
+                going("Waiting its turn", 0.0, true, ""),
             );
         }
+        "worker" => add(
+            import(),
+            "Kevin MacLeod - Funkorama",
+            going("Separating the instruments", 0.42, false, "on the worker"),
+        ),
+        "fallback" => add(
+            import(),
+            "Kevin MacLeod - Funkorama",
+            going(
+                "Separating the instruments",
+                0.42,
+                false,
+                "on this computer: the worker isn't answering",
+            ),
+        ),
+        "already" => add(import(), "Kevin MacLeod - Funkorama", Phase::AlreadyThere),
         "done" => {
             add(
-                Kind::Import,
+                import(),
                 "Kevin MacLeod - Funkorama",
                 Phase::Done {
                     message: "Added Kevin MacLeod - Funkorama".into(),
-                    pack: None,
                 },
             );
             add(
@@ -622,12 +1101,11 @@ pub fn stage_shot(name: &str) {
                 "Another Song",
                 Phase::Done {
                     message: "Found 830 beats in 207 bars".into(),
-                    pack: None,
                 },
             );
         }
         "failed" => add(
-            Kind::Import,
+            import(),
             "notes",
             Phase::Failed("notes.txt couldn't be read as audio (no audio in it)".into()),
         ),
@@ -638,6 +1116,14 @@ pub fn stage_shot(name: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use qrs_engine::tokens::MemoryTokens;
+
+    fn import() -> Kind {
+        Kind::Import {
+            file: PathBuf::from("/m/A Song.mp3"),
+            dir: PathBuf::from("/songs"),
+        }
+    }
 
     fn view(kind: Kind, phase: Phase) -> View {
         View {
@@ -648,92 +1134,130 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_job_says_where_it_is() {
-        let going = |progress, queued| Phase::Going {
+    fn going(progress: f32, queued: bool, place: &str) -> Phase {
+        Phase::Going {
             step: "Separating the instruments".into(),
             progress,
             queued,
-        };
-        let v = view(Kind::Import, going(0.42, false));
+            place: place.into(),
+        }
+    }
+
+    #[test]
+    fn a_job_says_where_it_is() {
+        let v = view(import(), going(0.42, false, ""));
         assert_eq!(
             (v.stage(), v.line()),
             ("SEPARATING THE INSTRUMENTS".into(), "42%".into())
         );
         assert_eq!(v.bar(), Some(Some(0.42)));
-        let v = view(Kind::Import, going(0.0, true));
+        let v = view(import(), going(0.0, true, ""));
         assert_eq!(v.stage(), "WAITING ITS TURN");
         assert_eq!(v.bar(), None);
-        assert_eq!(view(Kind::Import, Phase::Starting).bar(), Some(None));
+        assert_eq!(view(import(), Phase::Starting).bar(), Some(None));
         let done = Phase::Done {
             message: "Found 830 beats in 207 bars".into(),
-            pack: None,
         };
         assert_eq!(
             view(Kind::Beats(PathBuf::new()), done.clone()).stage(),
             "BEATS FOUND"
         );
-        assert_eq!(view(Kind::Import, done.clone()).stage(), "ADDED TO YOUR LIBRARY");
+        assert_eq!(view(import(), done.clone()).stage(), "ADDED TO YOUR LIBRARY");
         assert_eq!(
             view(Kind::BeatsUndo, done.clone()).line(),
             "Found 830 beats in 207 bars"
         );
-        let failed = view(Kind::Import, Phase::Failed("x couldn't be read as audio".into()));
+        let failed = view(import(), Phase::Failed("x couldn't be read as audio".into()));
         assert_eq!(
             (failed.stage(), failed.line()),
             ("DIDN'T WORK".into(), "x couldn't be read as audio".into())
         );
-        assert!(failed.phase.finished() && !going(0.5, false).finished());
+        assert!(failed.phase.finished() && !going(0.5, false, "").finished());
+    }
+
+    #[test]
+    fn a_job_says_which_machine_is_making_the_song() {
+        // on the worker, and on this computer when the worker is off: both said beside how far along it is
+        assert_eq!(
+            view(import(), going(0.42, false, "on the worker")).line(),
+            "42%  \u{b7}  on the worker"
+        );
+        assert_eq!(
+            view(
+                import(),
+                going(0.1, false, "on this computer: the worker isn't answering")
+            )
+            .line(),
+            "10%  \u{b7}  on this computer: the worker isn't answering"
+        );
+    }
+
+    #[test]
+    fn a_song_that_is_there_already_is_said_plainly_and_not_as_a_failure() {
+        let v = view(import(), Phase::AlreadyThere);
+        assert_eq!(v.stage(), "ALREADY IN YOUR LIBRARY");
+        assert_eq!(v.line(), "Nothing was changed.");
+        assert!(v.phase.finished() && v.bar().is_none());
+        // the engine's own refusal of an import becomes that state; a beats job's failure stays a failure
+        let job = |kind: &str| Job {
+            id: "a".into(),
+            kind: kind.into(),
+            state: State::Failed,
+            step: String::new(),
+            progress: 0.0,
+            message: "A - B is in your songs folder already".into(),
+            result: serde_json::Value::Null,
+        };
+        assert_eq!(phase_of(&job("import"), ""), Phase::AlreadyThere);
+        assert!(matches!(phase_of(&job("beats"), ""), Phase::Failed(_)));
+    }
+
+    #[test]
+    fn a_second_copy_gets_the_next_free_number() {
+        let dir = std::env::temp_dir().join(format!("qrs-copyname-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(copy_name(&dir, "A - B.feedpak"), "A - B (2).feedpak");
+        std::fs::write(dir.join("A - B (2).feedpak"), b"x").unwrap();
+        assert_eq!(copy_name(&dir, "A - B.feedpak"), "A - B (3).feedpak");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn the_engines_job_becomes_what_the_card_shows() {
-        let job = |state, progress, message: &str, result: serde_json::Value| Job {
+        let job = |state, progress, message: &str| Job {
             id: "a".into(),
             kind: "import".into(),
             state,
             step: "Finding the beats".into(),
             progress,
             message: message.into(),
-            result,
+            result: serde_json::Value::Null,
         };
         assert_eq!(
-            phase_of(&job(State::Running, 0.85, "", serde_json::Value::Null)),
+            phase_of(&job(State::Running, 0.85, ""), "on the worker"),
             Phase::Going {
                 step: "Finding the beats".into(),
                 progress: 0.85,
-                queued: false
+                queued: false,
+                place: "on the worker".into(),
             }
         );
         assert!(matches!(
-            phase_of(&job(State::Queued, 0.0, "", serde_json::Value::Null)),
+            phase_of(&job(State::Queued, 0.0, ""), ""),
             Phase::Going { queued: true, .. }
         ));
         assert_eq!(
-            phase_of(&job(
-                State::Done,
-                1.0,
-                "Added A - B",
-                serde_json::json!({"pack": "/s/A - B.feedpak"})
-            )),
+            phase_of(&job(State::Done, 1.0, "Added A - B"), ""),
             Phase::Done {
                 message: "Added A - B".into(),
-                pack: Some("/s/A - B.feedpak".into())
             }
         );
         assert_eq!(
-            phase_of(&job(
-                State::Failed,
-                0.2,
-                "no audio in it",
-                serde_json::Value::Null
-            )),
+            phase_of(&job(State::Failed, 0.2, "no audio in it"), ""),
             Phase::Failed("no audio in it".into())
         );
-        assert_eq!(
-            phase_of(&job(State::Cancelled, 0.2, "", serde_json::Value::Null)),
-            Phase::Cancelled
-        );
+        assert_eq!(phase_of(&job(State::Cancelled, 0.2, ""), ""), Phase::Cancelled);
         assert_eq!(
             sentence("the song engine isn't answering (refused)"),
             "The song engine isn't answering (refused)."
@@ -755,5 +1279,194 @@ mod tests {
         std::fs::write(dir.join("pyproject.toml"), "[project]\nname = \"songengine\"\n").unwrap();
         assert_eq!(engine_dir(&cfg), Some(dir.clone()));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_worker_is_used_only_with_its_address_and_its_token() {
+        let dir = std::env::temp_dir().join(format!("qrs-workercfg-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut cfg = Config::load(dir.join("config.json"));
+        let store = MemoryTokens::default();
+        // none paired
+        assert_eq!(worker_address(&cfg), None);
+        assert_eq!(worker_of(&cfg, &store), None);
+        // an address with no token in the store is not a worker to send a song to
+        cfg.set(KEY_WORKER, "http://192.168.1.20:47616");
+        assert_eq!(worker_address(&cfg).as_deref(), Some("http://192.168.1.20:47616"));
+        assert_eq!(worker_of(&cfg, &store), None);
+        store.set("http://192.168.1.20:47616", "tok").unwrap();
+        assert_eq!(
+            worker_of(&cfg, &store),
+            Some(("http://192.168.1.20:47616".into(), "tok".into()))
+        );
+        // forgotten: the token leaves the store and the address leaves config.json
+        forget_worker(&mut cfg, &store);
+        assert_eq!(worker_address(&cfg), None);
+        assert_eq!(store.get("http://192.168.1.20:47616"), None);
+        assert!(
+            !std::fs::read_to_string(dir.join("config.json"))
+                .unwrap_or_default()
+                .contains("tok")
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Wait for job `id` to end, and give what the card shows for it.
+    fn ended(id: u64, within: Duration) -> View {
+        let t0 = Instant::now();
+        loop {
+            let v = views()
+                .into_iter()
+                .find(|v| v.id == id)
+                .expect("the job is on the card");
+            if v.phase.finished() {
+                return v;
+            }
+            assert!(t0.elapsed() < within, "still going after {within:?}: {v:?}");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    #[test]
+    fn with_the_worker_and_the_engine_both_away_the_song_is_still_added() {
+        let dir = std::env::temp_dir().join(format!("qrs-enginefallback-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (inbox, songs) = (dir.join("inbox"), dir.join("songs"));
+        std::fs::create_dir_all(&inbox).unwrap();
+        std::fs::create_dir_all(&songs).unwrap();
+        let file = inbox.join("Example Artist - Test Tone.wav");
+        std::fs::write(&file, crate::addsong::tests::wav(1.0)).unwrap();
+        // nothing listens at either address: a paired worker that is switched off, and no engine here
+        let mut cfg = Config::load(dir.join("config.json"));
+        cfg.set(KEY_URL, "http://127.0.0.1:9");
+        let worker = || Some(("http://127.0.0.1:9".to_string(), "tok".to_string()));
+        let ctx = egui::Context::default();
+
+        let v = ended(
+            import_with(&cfg, worker(), &file, &songs, false, ctx.clone()),
+            Duration::from_secs(30),
+        );
+        assert!(
+            matches!(&v.phase, Phase::Done { message } if message.contains("plain play-along")),
+            "{v:?}"
+        );
+        assert!(songs.join("Example Artist - Test Tone.feedpak").is_dir());
+        assert!(take_rescan());
+
+        // the same file again: said as it is, with nothing changed and nothing sent
+        let v = ended(
+            import_with(&cfg, worker(), &file, &songs, false, ctx.clone()),
+            Duration::from_secs(30),
+        );
+        assert_eq!(v.phase, Phase::AlreadyThere);
+        assert_eq!(v.stage(), "ALREADY IN YOUR LIBRARY");
+        // a second copy is the engine's to make: with none answering, that is said
+        let v = ended(
+            import_with(&cfg, worker(), &file, &songs, true, ctx),
+            Duration::from_secs(30),
+        );
+        assert!(
+            matches!(&v.phase, Phase::Failed(why) if why.contains("needs the song engine")),
+            "{v:?}"
+        );
+        assert_eq!(std::fs::read_dir(&songs).unwrap().count(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// By hand, against a real worker (`songengine serve --lan` on another machine):
+    /// QRS_WORKER_URL=http://192.168.1.20:47616 QRS_WORKER_CODE=123456 QRS_ENGINE_AUDIO=/path/song.mp3 \
+    ///   cargo test -p qrs-app a_song_is_made_on_a_real_worker -- --ignored --nocapture
+    /// (QRS_WORKER_TOKEN in place of the code, for a machine paired before.)
+    #[test]
+    #[ignore]
+    fn a_song_is_made_on_a_real_worker_and_comes_back() {
+        let url = std::env::var("QRS_WORKER_URL").expect("QRS_WORKER_URL");
+        let audio = PathBuf::from(std::env::var("QRS_ENGINE_AUDIO").expect("QRS_ENGINE_AUDIO"));
+        let address = qrs_engine::worker::address(&url).unwrap();
+        let token = match std::env::var("QRS_WORKER_TOKEN") {
+            Ok(t) => t,
+            Err(_) => qrs_engine::worker::pair(
+                &address,
+                &std::env::var("QRS_WORKER_CODE").expect("QRS_WORKER_CODE"),
+                "quickRS test",
+            )
+            .unwrap(),
+        };
+        let dir = std::env::temp_dir().join(format!("qrs-realworker-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let cfg = Config::load(dir.join("config.json"));
+        let worker = || Some((address.clone(), token.clone()));
+        let ctx = egui::Context::default();
+        let t0 = Instant::now();
+        let v = ended(
+            import_with(&cfg, worker(), &audio, &dir, false, ctx.clone()),
+            Duration::from_secs(900),
+        );
+        println!("{:?} after {:.1} s", v.phase, t0.elapsed().as_secs_f32());
+        assert!(
+            matches!(&v.phase, Phase::Done { message } if message.contains("on the worker")),
+            "{v:?}"
+        );
+        let packs = |dir: &Path| -> Vec<String> {
+            let mut names: Vec<String> = std::fs::read_dir(dir)
+                .unwrap()
+                .flatten()
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .filter(|n| n.ends_with(".feedpak"))
+                .collect();
+            names.sort();
+            names
+        };
+        assert_eq!(packs(&dir).len(), 1, "{:?}", packs(&dir));
+        let pack = dir.join(&packs(&dir)[0]);
+        let entries = qrs_library::scan::read_entries(&pack, &qrs_formats::Keys::default());
+        assert!(entries.len() == 1 && entries[0].playable(), "{entries:?}");
+        // again: it is there, said before a byte is sent
+        let t1 = Instant::now();
+        let v = ended(
+            import_with(&cfg, worker(), &audio, &dir, false, ctx.clone()),
+            Duration::from_secs(60),
+        );
+        assert_eq!(v.phase, Phase::AlreadyThere, "{v:?}");
+        assert!(t1.elapsed() < Duration::from_secs(8));
+        // and as a copy: a second song beside the first
+        let v = ended(
+            import_with(&cfg, worker(), &audio, &dir, true, ctx),
+            Duration::from_secs(900),
+        );
+        assert!(matches!(&v.phase, Phase::Done { .. }), "{v:?}");
+        println!("{:?}", packs(&dir));
+        assert_eq!(packs(&dir).len(), 2);
+        assert!(packs(&dir)[0].ends_with(" (2).feedpak") || packs(&dir)[1].ends_with(" (2).feedpak"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_workers_line_says_how_it_stands() {
+        let h = |missing: &[&str]| Health {
+            version: "0.1.0".into(),
+            installed: vec![],
+            missing: missing.iter().map(|m| m.to_string()).collect(),
+            busy: false,
+        };
+        assert_eq!(worker_words(&None), ("Asking it\u{2026}".into(), 3));
+        assert_eq!(
+            worker_words(&Some(Ok(h(&[])))),
+            ("Ready, version 0.1.0".into(), 2)
+        );
+        assert_eq!(worker_words(&Some(Ok(h(&["demucs"])))).1, 1);
+        assert_eq!(
+            worker_words(&Some(Err("the song engine isn't answering (timeout)".into()))),
+            (
+                "Not answering: songs are made on this computer meanwhile".into(),
+                0
+            )
+        );
+        assert_eq!(
+            worker_words(&Some(Err("this machine isn't paired with the worker".into()))),
+            ("It no longer knows this computer: pair again".into(), 0)
+        );
     }
 }

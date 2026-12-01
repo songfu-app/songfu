@@ -5,6 +5,7 @@
 //! The engine runs on this computer and answers on the loopback address. A job names files by their paths: nothing
 //! is uploaded, and nothing leaves the computer.
 
+pub mod tokens;
 pub mod worker;
 
 use std::fmt;

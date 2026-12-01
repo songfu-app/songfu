@@ -15,12 +15,22 @@ use super::{SettingsView, caption_lines, snap};
 use crate::enginejobs as engine;
 use crate::state::{AppState, AudioMode};
 
-/// What the card last found, and when (asked again every two seconds while the page is up).
+/// What the card last found, and when (asked again every two seconds while the page is up), and what is typed
+/// in the worker's two boxes.
 #[derive(Default)]
 pub struct EngineCard {
     found: Option<(Instant, Result<qrs_engine::Health, String>)>,
     card_h: f32,
+    /// The worker's address as typed, before pairing.
+    address_in: String,
+    /// The pairing code as typed (never kept: cleared once it is sent).
+    code_in: String,
 }
+
+/// The commands the card hands over with Copy. (They aren't printed on it: the app's font draws two hyphens as one
+/// dash, and a command typed from that would be wrong.)
+pub const WORKER_COMMAND: &str = "uv run --extra models songengine serve --lan";
+pub const MODELS_COMMAND: &str = "uv sync --extra models";
 
 /// The status line: its words, and how it stands (0 off, 1 running without models, 2 running).
 pub fn status_words(found: &Result<qrs_engine::Health, String>) -> (String, u8) {
@@ -52,13 +62,27 @@ impl SettingsView {
         let card = Rect::from_min_size(body.min, vec2(wd_all, h));
         paint::card(&p, card, 24.0, false);
         let (x, wd) = (card.min.x + pad, card.width() - 2.0 * pad);
+        let shots = st.audio_mode == AudioMode::Shots;
+        // a worker just paired: its address is written down (the token is in the credential store already)
+        if let Some(address) = engine::take_paired() {
+            st.config.set(engine::KEY_WORKER, address);
+            let _ = st.config.save();
+            self.engine.address_in.clear();
+            self.say("Paired: songs you add are made on the worker");
+        }
+        // (screenshots ask no worker: a shot stages one, `enginejobs::stage_shot`)
+        let worker = engine::worker_view(&st.config, !shots, &ctx);
         let mut y = self.heading(
             &p,
             "SONG ENGINE",
             x,
             card.min.y + pad,
             Some(card.max.x - pad),
-            "runs on this computer; your songs are sent nowhere",
+            if worker.is_some() {
+                "on this computer and the worker you paired; your songs go nowhere else"
+            } else {
+                "runs on this computer; your songs are sent nowhere"
+            },
             "",
         );
         // (screenshots ask nothing: the card as with no engine)
@@ -68,7 +92,7 @@ impl SettingsView {
             .as_ref()
             .is_none_or(|(at, _)| at.elapsed() > Duration::from_secs(2));
         if stale {
-            let found = if st.audio_mode == AudioMode::Shots {
+            let found = if shots {
                 Err("not asked".to_string())
             } else {
                 engine::health(&st.config)
@@ -100,8 +124,12 @@ impl SettingsView {
                   works on any feedpak song."
             }
             1 => {
-                "It answers, but it was installed without its models. In the engine's folder, run: \
-                  uv sync --extra models"
+                "It answers, but it was installed without its models. Copy the install command, and run it in the \
+                  engine's folder."
+            }
+            _ if worker.is_some() => {
+                "Add a song is made on the worker you paired. Find the beats (in the library) needs the engine on \
+                  this computer."
             }
             _ => {
                 "Without it, Add a song makes a plain play-along from the file. With it, the song also gets its \
@@ -138,6 +166,18 @@ impl SettingsView {
                 ..style
             },
         );
+        if level == 1 {
+            let (label, bx) = ("Copy the install command", x + bw + px(10.0));
+            let bw = widgets::button_width(&ctx, label, "", 13.0, false);
+            self.button(
+                ui,
+                Rect::from_min_size(pos2(bx, y), vec2(bw, bh)),
+                label,
+                "",
+                "engine:copy-models",
+                style,
+            );
+        }
         y += bh + px(10.0);
         let where_ = match &dir {
             Some(d) => format!("The engine's folder: {}", d.display()),
@@ -145,9 +185,164 @@ impl SettingsView {
                      holds it (the one with its pyproject.toml). Starting it needs uv installed."
                 .to_string(),
         };
-        y = caption_lines(&p, &where_, x, y, wd, 12.0, 3);
+        y = caption_lines(&p, &where_, x, y, wd, 12.0, 3) + px(18.0);
         if level < 2 || here {
             ctx.request_repaint_after(Duration::from_secs(1));
+        }
+        // -- a worker: the engine on another computer of yours
+        p.hline(x..=x + wd, y, (1.0, th.divider));
+        y += px(16.0);
+        y = text::caps(
+            &p,
+            "A WORKER ON ANOTHER COMPUTER",
+            pos2(x, y),
+            11.0,
+            th.caption,
+            Align2::LEFT_TOP,
+            Some(wd),
+        )
+        .max
+        .y + px(8.0);
+        match &worker {
+            Some((address, found)) => {
+                let (words, level) = engine::worker_words(found);
+                let dot = [th.miss, th.accent_ink, th.hit, th.caption][level as usize];
+                p.circle_filled(pos2(x + px(5.0), y + px(10.0)), px(4.0), dot);
+                y = text::draw(
+                    &p,
+                    &words,
+                    pos2(x + px(18.0), y),
+                    Align2::LEFT_TOP,
+                    Style::new(15.0, 800, th.text),
+                    Some(wd - px(18.0)),
+                )
+                .max
+                .y + px(6.0);
+                let about = match level {
+                    1 => format!(
+                        "Paired with {address}. It was installed without its models: copy the install command, \
+                         and run it on that computer, in the engine's folder."
+                    ),
+                    0 => format!(
+                        "Paired with {address}. Copy its command, and run it on that computer, in the engine's \
+                         folder."
+                    ),
+                    _ => format!(
+                        "Paired with {address}. Add a song sends the audio there, the song comes back, and the \
+                         worker keeps neither."
+                    ),
+                };
+                y = caption_lines(&p, &about, x, y, wd, 13.0, 3) + px(12.0);
+                let mut bx = x;
+                let copy = match level {
+                    0 => Some(("Copy its command", "engine:copy-worker")),
+                    1 => Some(("Copy the install command", "engine:copy-models")),
+                    _ => None,
+                };
+                if let Some((label, action)) = copy {
+                    let bw = widgets::button_width(&ctx, label, "", 13.0, false);
+                    self.button(
+                        ui,
+                        Rect::from_min_size(pos2(bx, y), vec2(bw, bh)),
+                        label,
+                        "",
+                        action,
+                        style,
+                    );
+                    bx += bw + px(10.0);
+                }
+                let label = "Forget this worker";
+                let bw = widgets::button_width(&ctx, label, "", 13.0, false);
+                self.button(
+                    ui,
+                    Rect::from_min_size(pos2(bx, y), vec2(bw, bh)),
+                    label,
+                    "",
+                    "engine:forget",
+                    style,
+                );
+                y += bh;
+                if level != 2 {
+                    ctx.request_repaint_after(Duration::from_secs(1));
+                }
+            }
+            None => {
+                y = caption_lines(
+                    &p,
+                    "A faster computer of yours can make the songs. Copy its command, and run it on that computer, \
+                     in the engine's folder. It shows a six-digit code: type it here once.",
+                    x,
+                    y,
+                    wd,
+                    13.0,
+                    3,
+                ) + px(12.0);
+                let label = "Copy its command";
+                let bw = widgets::button_width(&ctx, label, "", 13.0, false);
+                self.button(
+                    ui,
+                    Rect::from_min_size(pos2(x, y), vec2(bw, bh)),
+                    label,
+                    "",
+                    "engine:copy-worker",
+                    style,
+                );
+                y += bh + px(10.0);
+                let pairing = engine::pairing();
+                let asking = pairing == engine::Pairing::Asking;
+                let label = if asking { "Pairing\u{2026}" } else { "Pair" };
+                let bw = widgets::button_width(&ctx, "Pairing\u{2026}", "", 13.0, false);
+                let cw = px(150.0);
+                let aw = (wd - cw - bw - px(20.0)).max(px(160.0));
+                super::library::text_box(
+                    ui,
+                    Rect::from_min_size(pos2(x, y), vec2(aw, bh)),
+                    "engine-worker",
+                    &mut self.engine.address_in,
+                    "its name or address, like 192.168.1.20",
+                );
+                super::library::text_box(
+                    ui,
+                    Rect::from_min_size(pos2(x + aw + px(10.0), y), vec2(cw, bh)),
+                    "engine-code",
+                    &mut self.engine.code_in,
+                    "the code",
+                );
+                let ready = !asking
+                    && !self.engine.address_in.trim().is_empty()
+                    && !self.engine.code_in.trim().is_empty();
+                self.button(
+                    ui,
+                    Rect::from_min_size(pos2(x + aw + cw + px(20.0), y), vec2(bw, bh)),
+                    label,
+                    "",
+                    "engine:pair",
+                    ButtonStyle {
+                        enabled: ready,
+                        primary: ready,
+                        ..style
+                    },
+                );
+                y += bh;
+                if let engine::Pairing::Failed(why) = &pairing {
+                    y += px(10.0);
+                    for line in text::wrap(&ctx, why, Style::new(13.0, 600, th.miss), wd) {
+                        y = text::draw(
+                            &p,
+                            &line,
+                            pos2(x, y),
+                            Align2::LEFT_TOP,
+                            Style::new(13.0, 600, th.miss),
+                            None,
+                        )
+                        .max
+                        .y;
+                    }
+                }
+                if asking {
+                    ctx.request_repaint_after(Duration::from_millis(200));
+                }
+            }
         }
         let h = y + pad - card.min.y;
         if (h - self.engine.card_h).abs() > 0.5 {
@@ -169,6 +364,28 @@ impl SettingsView {
             "stop" => {
                 engine::stop_engine();
                 self.say("The song engine is stopped");
+            }
+            "copy-worker" => {
+                st.ctx.copy_text(WORKER_COMMAND.to_string());
+                self.say("Copied: paste it in a terminal on the other computer, in the engine's folder");
+            }
+            "copy-models" => {
+                st.ctx.copy_text(MODELS_COMMAND.to_string());
+                self.say("Copied: paste it in a terminal, in the engine's folder");
+            }
+            "pair" => {
+                engine::pair(
+                    &self.engine.address_in,
+                    &self.engine.code_in,
+                    engine::tokens(),
+                    st.ctx.clone(),
+                );
+                // (a code is used once: it isn't left in the box)
+                self.engine.code_in.clear();
+            }
+            "forget" => {
+                engine::forget_worker(&mut st.config, &engine::tokens());
+                self.say("The worker is forgotten here. On the worker: songengine serve --unpair");
             }
             _ => {}
         }

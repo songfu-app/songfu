@@ -445,12 +445,13 @@ impl QuickRs {
     /// on its own thread, and said when it's in the library (`poll_adding`).
     fn add_song(&mut self, file: std::path::PathBuf) {
         match crate::addsong::songs_dir(&mut self.state) {
-            // with the song engine running: stems and a beat grid too (its card says how far along it is)
+            // with a song engine (this computer's, or a paired worker): stems and a beat grid too (its card says
+            // where the song is being made and how far along it is)
             Ok(dir)
                 if qrs_library::audio_pack::audio_ext(&file).is_some()
-                    && crate::enginejobs::ready(&self.state.config) =>
+                    && crate::enginejobs::can_import(&self.state.config) =>
             {
-                crate::enginejobs::import(&self.state.config, &file, &dir, self.state.ctx.clone());
+                crate::enginejobs::import(&self.state.config, &file, &dir, false, self.state.ctx.clone());
             }
             Ok(dir) => {
                 let adding = crate::addsong::start(file, dir, self.state.ctx.clone());
@@ -472,7 +473,7 @@ impl QuickRs {
         }
         match crate::enginejobs::health(&self.state.config) {
             Ok(h) if h.missing.iter().any(|m| m == "beat_this") => self.state.say(
-                "The song engine is running without its models: install them with uv sync --extra models",
+                "The song engine is running without its models: Settings \u{203a} Library has the command",
             ),
             Ok(_) => {
                 crate::enginejobs::find_beats(
