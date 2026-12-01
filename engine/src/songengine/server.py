@@ -4,6 +4,7 @@
     GET    /v1/models            what does each step, with its licence
     POST   /v1/jobs              start a job: {"kind": "import", "source": path, "out_dir": path, "options": {...}}
                                               {"kind": "beats", "pack": path}   {"kind": "beats_undo", "pack": path}
+                                              {"kind": "tags", "pack": path, "source": path of an audio file}
     GET    /v1/jobs              every job this run knows
     GET    /v1/jobs/{id}         one job: state, step, progress, message, result
     POST   /v1/jobs/{id}/cancel  stop it; what it had made is deleted
@@ -146,6 +147,9 @@ class Engine:
         if kind == "beats_undo":
             p = path("pack")
             return self.jobs.submit(kind, lambda j: pipeline.restore_beats(j, p), {"pack": p.name})
+        if kind == "tags":
+            p, source = path("pack"), path("source")
+            return self.jobs.submit(kind, lambda j: pipeline.read_tags_into(j, p, source), {"pack": p.name})
         raise JobError(f"no such kind of job: {kind!r}")
 
 

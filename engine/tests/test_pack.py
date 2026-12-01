@@ -86,5 +86,6 @@ def test_what_is_not_a_pack_is_said_so(tmp_path):
 def test_the_manifest_has_one_play_along_part():
     man = pack.manifest("T", "", 3.0, [])
     assert [a["id"] for a in man["arrangements"]] == ["playalong"]
-    assert man["artist"] == "Unknown Artist"
+    # the format needs an artist: empty when nobody knows, never a made-up name
+    assert man["artist"] == ""
     assert yaml.safe_load(yaml.safe_dump(man))["duration"] == 3.0

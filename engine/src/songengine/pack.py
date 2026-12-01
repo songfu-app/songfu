@@ -33,8 +33,8 @@ def names_from_file(stem: str) -> tuple[str, str]:
     """(title, artist) from a file's name without its ending: "Artist - Title", a leading track number dropped
     ("03 - Title", "03. Title"), underscores as spaces, and a video site's id in square brackets at the end left
     out. No " - ": the whole name is the title and the artist is empty. The same rules as the app's own."""
-    s = stem.replace("_", " ")
-    s = re.sub(r"\s*\[[A-Za-z0-9-]{11}\]\s*$", "", s)
+    # (the id first: it may hold an underscore of its own)
+    s = re.sub(r"\s*\[[A-Za-z0-9_-]{11}\]\s*$", "", stem).replace("_", " ")
     s = " ".join(s.split())
     m = re.match(r"^\d{1,3}\s*(?:- |\. )\s*(.+)$", s)
     if m:
@@ -62,7 +62,8 @@ def manifest(title: str, artist: str, duration: float, stems: list[dict]) -> dic
     return {
         "feedpak_version": "1.19.0",
         "title": title or "Untitled",
-        "artist": artist or "Unknown Artist",
+        # (required by the format, and empty when nobody knows: never a made-up name)
+        "artist": artist or "",
         "duration": round(float(duration), 3),
         "arrangements": [
             {

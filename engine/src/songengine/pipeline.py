@@ -15,7 +15,7 @@ from typing import Any, Callable
 
 import numpy as np
 
-from . import audio, beats, pack
+from . import audio, beats, metadata, pack
 from .jobs import Cancelled, Job, JobError
 
 ORIGINAL_TIMELINE = "song_timeline.original.json"
@@ -64,9 +64,11 @@ def import_song(job: Job, source: Path, out_dir: Path, options: dict[str, Any], 
         raise JobError(f"{source.name} isn't there any more")
     want_stems = bool(options.get("stems", True))
     want_beats = bool(options.get("beats", True))
-    title, artist = pack.names_from_file(source.stem)
-    title = str(options.get("title") or title)
-    artist = str(options.get("artist") or artist)
+    # what the song is called: the file's own tags, its name for what they leave out, and anything the caller gave
+    given = {k: options[k] for k in ("title", "artist", "album") if options.get(k)}
+    values, sources, picture = metadata.describe(source, given)
+    title, artist = str(values.get("title") or "Untitled"), str(values.get("artist") or "")
+    # (tag text reaches a path only through safe_name)
     dest = out_dir / f"{pack.safe_name(artist, title)}.feedpak"
     if dest.exists():
         if options.get("if_exists") != "copy":
@@ -77,6 +79,7 @@ def import_song(job: Job, source: Path, out_dir: Path, options: dict[str, Any], 
         while (out_dir / f"{pack.safe_name(artist, f'{title} ({n})')}.feedpak").exists():
             n += 1
         title = f"{title} ({n})"
+        values["title"] = title
         dest = out_dir / f"{pack.safe_name(artist, title)}.feedpak"
     times: dict[str, float] = {}
 
@@ -130,6 +133,11 @@ def import_song(job: Job, source: Path, out_dir: Path, options: dict[str, Any], 
         stem_list = [{"id": "full", "file": "stems/full.ogg", "default": not stems}]
         stem_list += [{"id": n, "file": f"stems/{n}.ogg", "name": n.capitalize(), "default": True} for n in stems]
         man = pack.manifest(title, artist, duration, stem_list)
+        metadata.apply(man, values, sources)
+        cover = metadata.cover_jpeg(picture)
+        if cover:
+            (part / metadata.COVER_FILE).write_bytes(cover)
+            man["cover"] = metadata.COVER_FILE
         man["preview"] = "preview.ogg"
         if separation:
             man["stem_separation"] = separation
@@ -145,7 +153,10 @@ def import_song(job: Job, source: Path, out_dir: Path, options: dict[str, Any], 
     return {
         "pack": str(dest),
         "title": title,
-        "artist": artist or "Unknown Artist",
+        "artist": artist,
+        "album": values.get("album", ""),
+        "cover": bool(cover),
+        "metadata_sources": {k: sources[k] for k in metadata.FIELDS if k in sources},
         "duration": round(duration, 3),
         "stems": list(stems),
         "beats": beat_info,
@@ -221,4 +232,33 @@ def restore_beats(job: Job, pack_path: Path) -> dict[str, Any]:
     return {"pack": str(p.path), "restored": bool(replaced)}
 
 
-__all__ = ["Steps", "import_song", "find_beats", "restore_beats", "models_installed", "Cancelled"]
+def read_tags_into(job: Job, pack_path: Path, source: Path) -> dict[str, Any]:
+    """Look at an audio file's tags again for a song that exists: its title, artist, album and the rest, and its
+    cover. A stored value is replaced only by one from a source ranked at least as high, so what a person typed
+    (and anything a pack came with from elsewhere) is kept. The pack's folder or file keeps its name."""
+    p = pack.Pack(Path(pack_path))
+    source = Path(source)
+    if not source.is_file():
+        raise JobError(f"{source.name} isn't there any more")
+    job.at("Reading the file's tags", 0.2)
+    values, sources = metadata.stored(p.manifest)
+    before = dict(values)
+    found, found_sources, picture = metadata.describe(source)
+    for origin in ("filename", "tag"):
+        metadata.merge(values, sources, {k: v for k, v in found.items() if found_sources.get(k) == origin}, origin)
+    changed = sorted(k for k in metadata.FIELDS if values.get(k) != before.get(k))
+    files: dict[str, bytes] = {}
+    job.at("Writing them into the song", 0.7)
+    cover = None if p.manifest.get("cover") else metadata.cover_jpeg(picture)
+    if cover:
+        files[metadata.COVER_FILE] = cover
+        p.manifest["cover"] = metadata.COVER_FILE
+    if changed or cover:
+        metadata.apply(p.manifest, values, sources)
+        p.update(files)
+    what = ", ".join(changed) if changed else "nothing new"
+    job.at(message=f"Read the tags: {what}{', and a cover' if cover else ''}")
+    return {"pack": str(p.path), "changed": changed, "cover": bool(cover)}
+
+
+__all__ = ["Steps", "import_song", "find_beats", "restore_beats", "read_tags_into", "models_installed", "Cancelled"]
