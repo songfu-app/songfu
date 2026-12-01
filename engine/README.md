@@ -10,7 +10,7 @@ Everything stays on the machine it runs on. Nothing is sent anywhere.
 
 ```
 uv sync --extra models        # the service and the models (Demucs, Beat This, PyTorch)
-uv run songengine serve       # http://127.0.0.1:8765, this machine only
+uv run songengine serve       # http://127.0.0.1:47616, this machine only
 ```
 
 On an NVIDIA machine, install PyTorch from the index for its CUDA version first, as PyTorch's own instructions
