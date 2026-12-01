@@ -139,3 +139,217 @@ mod tests {
         assert_eq!(held_words(&[]), "");
     }
 }
+
+// -- shortcuts from MIDI keys ----------------------------------------------------------------------------------------
+
+use crate::midikeys::{self, ACTIONS, Learning};
+use qrs_ui::widgets::{self, ButtonStyle};
+
+/// What a clash asks: "C2 on Example Keys already runs Play, pause. Move it to Rewind 5 seconds?"
+pub fn clash_words(l: &Learning) -> Option<String> {
+    match l {
+        Learning::Clash {
+            action,
+            device,
+            trigger,
+            had,
+        } => Some(format!(
+            "{} on {device} already runs {}. Move it to {}?",
+            trigger.words(),
+            midikeys::label(had),
+            midikeys::label(action)
+        )),
+        _ => None,
+    }
+}
+
+impl SettingsView {
+    /// The MIDI SHORTCUTS card: every action a key can run, the key it has, Learn and Clear. Returns its bottom.
+    pub(super) fn draw_midi_shortcuts(&mut self, ui: &mut Ui, st: &mut AppState, body: Rect, y: f32) -> f32 {
+        let th = t();
+        let p = ui.painter().clone();
+        let ctx = ui.ctx().clone();
+        let pad = px(20.0);
+        let cols = if body.width() > px(760.0) { 2 } else { 1 };
+        let rows = ACTIONS.len().div_ceil(cols);
+        let row_h = px(44.0);
+        let asking = clash_words(&st.midi_learning);
+        let head = Self::h_heading(&ctx) + px(44.0);
+        let h = 2.0 * pad + head + rows as f32 * row_h + if asking.is_some() { px(96.0) } else { 0.0 };
+        let card = Rect::from_min_size(pos2(body.min.x, y), vec2(body.width(), h));
+        paint::card(&p, card, 24.0, false);
+        let (x, wd) = (card.min.x + pad, card.width() - 2.0 * pad);
+        let mut yy = self.heading(
+            &p,
+            "MIDI SHORTCUTS",
+            x,
+            card.min.y + pad,
+            Some(card.max.x - pad),
+            "in a song: a key or a pad runs an action, and is not played",
+            "",
+        );
+        let hint = match &st.midi_learning {
+            Learning::Waiting(a) => format!(
+                "Press the key, pad or button for \u{201c}{}\u{201d} on your keyboard now.",
+                midikeys::label(a)
+            ),
+            _ if st.midi.devices().is_empty() => {
+                "Connect a MIDI keyboard to teach it a shortcut. Mappings you made are kept.".into()
+            }
+            _ => "Learn, then press a key or a pad on the keyboard: it runs that action from then on.".into(),
+        };
+        yy = caption_lines(&p, &hint, x, yy, wd, 13.0, 2) + px(10.0);
+        let style = ButtonStyle {
+            size: 12.0,
+            r: Some(10.0),
+            ..Default::default()
+        };
+        // a key that already runs another action: asked before it moves
+        if let Some(q) = &asking {
+            let qs = Style::new(13.0, 700, th.text);
+            let mut qy = yy;
+            for line in text::wrap(&ctx, q, qs, wd) {
+                qy = text::draw(&p, &line, pos2(x, qy), Align2::LEFT_TOP, qs, None)
+                    .max
+                    .y;
+            }
+            qy += px(8.0);
+            let bh = px(36.0);
+            let mw = widgets::button_width(&ctx, "Move it", "", 12.0, false);
+            self.button(
+                ui,
+                Rect::from_min_size(pos2(x, qy), vec2(mw, bh)),
+                "Move it",
+                "",
+                "midikey:move",
+                ButtonStyle {
+                    primary: true,
+                    ..style
+                },
+            );
+            let kw = widgets::button_width(&ctx, "Keep it where it is", "", 12.0, false);
+            self.button(
+                ui,
+                Rect::from_min_size(pos2(x + mw + px(8.0), qy), vec2(kw, bh)),
+                "Keep it where it is",
+                "",
+                "midikey:keep",
+                style,
+            );
+            yy += px(96.0);
+        }
+        let col_w = (wd - (cols as f32 - 1.0) * px(24.0)) / cols as f32;
+        let (lw, cw) = (
+            widgets::button_width(&ctx, "Cancel", "", 12.0, false),
+            widgets::button_width(&ctx, "Clear", "", 12.0, false),
+        );
+        for (i, (action, words)) in ACTIONS.iter().enumerate() {
+            let (c, r) = (i / rows, i % rows);
+            let rx = x + c as f32 * (col_w + px(24.0));
+            let ry = yy + r as f32 * row_h;
+            let mid = ry + row_h / 2.0;
+            if r > 0 {
+                p.hline(rx..=rx + col_w, ry, (1.0, th.divider));
+            }
+            let waiting = matches!(&st.midi_learning, Learning::Waiting(a) if a == action);
+            let bound = st.midi_map.of(action).map(|b| b.words());
+            let keys_x = rx + col_w - lw - cw - px(8.0);
+            let label_w = (keys_x - rx - px(10.0)) * 0.46;
+            text::draw(
+                &p,
+                words,
+                pos2(rx, mid),
+                Align2::LEFT_CENTER,
+                Style::new(14.0, 700, th.text),
+                Some(label_w),
+            );
+            let (what, colour) = match (&bound, waiting) {
+                (_, true) => ("waiting for a key\u{2026}".to_string(), th.accent_ink),
+                (Some(b), _) => (b.clone(), th.text_2),
+                (None, _) => ("none".to_string(), th.caption),
+            };
+            text::draw(
+                &p,
+                &what,
+                pos2(rx + label_w + px(10.0), mid),
+                Align2::LEFT_CENTER,
+                Style::new(13.0, 600, colour),
+                Some(keys_x - rx - label_w - px(20.0)),
+            );
+            let bh = px(32.0);
+            let (l_label, l_act) = if waiting {
+                ("Cancel", "midikey:cancel".to_string())
+            } else {
+                ("Learn", format!("midikey:learn:{action}"))
+            };
+            self.button(
+                ui,
+                Rect::from_min_size(pos2(keys_x, mid - bh / 2.0), vec2(lw, bh)),
+                l_label,
+                "",
+                &l_act,
+                ButtonStyle {
+                    primary: waiting,
+                    ..style
+                },
+            );
+            self.button(
+                ui,
+                Rect::from_min_size(pos2(keys_x + lw + px(8.0), mid - bh / 2.0), vec2(cw, bh)),
+                "Clear",
+                "",
+                &format!("midikey:clear:{action}"),
+                ButtonStyle {
+                    enabled: bound.is_some(),
+                    ..style
+                },
+            );
+        }
+        if st.midi_learning != Learning::Idle {
+            ctx.request_repaint_after(std::time::Duration::from_millis(100));
+        }
+        card.max.y
+    }
+
+    pub(super) fn midikey_act(&mut self, st: &mut AppState, arg: &str) {
+        let (what, action) = arg.split_once(':').unwrap_or((arg, ""));
+        match what {
+            "learn" => st.midi_learning = Learning::Waiting(action.to_string()),
+            "cancel" => st.midi_learning = Learning::Idle,
+            "clear" => {
+                st.midi_map.clear(action);
+                st.midi_map.save(&mut st.config);
+            }
+            "move" | "keep" => {
+                let mut l = std::mem::take(&mut st.midi_learning);
+                if l.answer(&mut st.midi_map, what == "move") {
+                    st.midi_map.save(&mut st.config);
+                    self.say("Moved");
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod shortcut_tests {
+    use super::*;
+    use crate::midikeys::Trigger;
+
+    #[test]
+    fn a_clash_names_the_key_and_both_actions() {
+        let l = Learning::Clash {
+            action: "rewind".into(),
+            device: "Example Keys".into(),
+            trigger: Trigger::Note(36),
+            had: "play".into(),
+        };
+        assert_eq!(
+            clash_words(&l).as_deref(),
+            Some("C2 on Example Keys already runs Play, pause. Move it to Rewind 5 seconds?")
+        );
+        assert_eq!(clash_words(&Learning::Idle), None);
+        assert_eq!(clash_words(&Learning::Waiting("play".into())), None);
+    }
+}

@@ -556,6 +556,7 @@ impl SettingsView {
             }
             "update" => crate::update::act(st, arg),
             "nam" => self.nam_act(st, arg),
+            "midikey" => self.midikey_act(st, arg),
             "set" => {
                 if let Some((k, v)) = arg.split_once(':') {
                     st.config.set(k, v);
