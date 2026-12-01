@@ -9,7 +9,17 @@
     POST   /v1/jobs/{id}/cancel  stop it; what it had made is deleted
     DELETE /v1/jobs/{id}         forget a finished job
 
-Standard library only. Requests from another machine are refused: a worker for other machines is a separate mode.
+As a worker (`serve --lan`), another machine the person owns can use it too, after pairing once:
+
+    POST   /v1/pair              {"code": the code this machine shows, "name": who is asking} -> a token
+    POST   /v1/uploads           a song's audio as the request body (X-File-Name names it) -> an upload id
+    POST   /v1/jobs              {"kind": "import", "upload": id, "options": {...}}
+    GET    /v1/jobs/{id}/result  the finished song, one zipped feedpak; the worker then deletes audio and song
+    DELETE /v1/jobs/{id}         forget the job and delete whatever of it is still here
+
+Every request from another machine carries `Authorization: Bearer <token>`. A job from another machine sends its
+audio; it cannot name files on this one. Standard library only. Without `--lan`, requests from another machine
+never arrive: the engine listens on the loopback address alone.
 """
 
 from __future__ import annotations
@@ -22,6 +32,7 @@ from typing import Any
 
 from . import __version__, pipeline
 from .jobs import Job, JobError, JobStore
+from .worker import Worker
 
 MAX_BODY = 1 << 20
 
@@ -63,9 +74,49 @@ MODELS: list[dict[str, Any]] = [
 class Engine:
     """The job store and what its jobs run with."""
 
-    def __init__(self, steps: pipeline.Steps | None = None) -> None:
+    def __init__(self, steps: pipeline.Steps | None = None, worker: Worker | None = None) -> None:
         self.jobs = JobStore()
         self.steps = steps or pipeline.Steps()
+        # a worker for other machines, when this engine is one: its pairing, and the files of its jobs
+        self.worker = worker
+        self.uploads: dict[str, str] = {}  # job id -> upload id
+
+    def start_upload_job(self, body: dict[str, Any]) -> Job:
+        """An import of audio that was uploaded: made in the upload's own folder, collected with `/result`."""
+        if self.worker is None:
+            raise JobError("this engine takes no uploads: it isn't running as a worker")
+        if body.get("kind") != "import":
+            raise JobError("a job from an upload is an import")
+        uid = str(body.get("upload") or "")
+        source = self.worker.audio_of(uid)
+        options = body.get("options") if isinstance(body.get("options"), dict) else {}
+        worker = self.worker
+
+        def run(job: Job):
+            try:
+                result = pipeline.import_song(job, source, worker.out_dir(uid), options, self.steps)
+            except BaseException:
+                worker.clean(uid)  # cancelled or failed: nothing of it is kept
+                raise
+            # (the song's place on this machine is nobody else's business: its name is enough)
+            result["pack_name"] = Path(result.pop("pack")).name
+            (source.parent / source.name).unlink(missing_ok=True)  # the audio has done its work
+            return result
+
+        job = self.jobs.submit("import", run, {"upload": uid})
+        self.uploads[job.id] = uid
+        return job
+
+    def collect(self, job_id: str) -> tuple[Path, str]:
+        uid = self.uploads.get(job_id)
+        if self.worker is None or uid is None:
+            raise JobError("that job has nothing to collect")
+        return self.worker.zip_result(uid)
+
+    def clean(self, job_id: str) -> None:
+        uid = self.uploads.pop(job_id, None)
+        if self.worker is not None and uid is not None:
+            self.worker.clean(uid)
 
     def models(self) -> list[dict[str, Any]]:
         have = pipeline.models_installed()
@@ -113,12 +164,24 @@ def make_handler(engine: Engine):
             self.end_headers()
             self.wfile.write(data)
 
+        def _is_local(self) -> bool:
+            return self.client_address[0] in ("127.0.0.1", "::1", "::ffff:127.0.0.1")
+
+        def _token(self) -> str | None:
+            auth = self.headers.get("Authorization") or ""
+            return auth[7:].strip() if auth.lower().startswith("bearer ") else None
+
         def _local(self) -> bool:
-            host = self.client_address[0]
-            ok = host in ("127.0.0.1", "::1", "::ffff:127.0.0.1")
-            if not ok:
+            """May this request go on? This machine always; another one only a paired one, of a worker."""
+            if self._is_local():
+                return True
+            if engine.worker is None:
                 self._send(403, {"ok": False, "error": "this engine only answers the machine it runs on"})
-            return ok
+                return False
+            if not engine.worker.allowed(self._token()):
+                self._send(401, {"ok": False, "error": "this machine isn't paired with the worker"})
+                return False
+            return True
 
         def _job(self, job_id: str) -> Job | None:
             job = engine.jobs.get(job_id)
@@ -131,7 +194,44 @@ def make_handler(engine: Engine):
                 return
             parts = [p for p in self.path.split("?")[0].split("/") if p]
             if parts == ["v1", "health"]:
-                self._send(200, {"ok": True, "name": "songengine", "version": __version__, "models": pipeline.models_installed(), "busy": engine.jobs.busy()})
+                self._send(
+                    200,
+                    {
+                        "ok": True,
+                        "name": "songengine",
+                        "version": __version__,
+                        "models": pipeline.models_installed(),
+                        "busy": engine.jobs.busy(),
+                        "worker": engine.worker is not None,
+                    },
+                )
+            elif len(parts) == 4 and parts[:2] == ["v1", "jobs"] and parts[3] == "result":
+                job = self._job(parts[2])
+                if job is None:
+                    return
+                if job.state != "done":
+                    self._send(409, {"ok": False, "error": "that job isn't finished"})
+                    return
+                try:
+                    file, name = engine.collect(job.id)
+                except JobError as e:
+                    self._send(404, {"ok": False, "error": str(e)})
+                    return
+                size = file.stat().st_size
+                self.send_response(200)
+                self.send_header("Content-Type", "application/zip")
+                self.send_header("Content-Length", str(size))
+                self.end_headers()
+                sent = 0
+                try:
+                    with open(file, "rb") as f:
+                        while chunk := f.read(1 << 20):
+                            self.wfile.write(chunk)
+                            sent += len(chunk)
+                except OSError:
+                    return  # (the connection broke: the song stays for another try)
+                if sent == size:
+                    engine.clean(job.id)  # collected whole: nothing of it is kept here
             elif parts == ["v1", "models"]:
                 self._send(200, {"ok": True, "models": engine.models()})
             elif parts == ["v1", "jobs"]:
@@ -143,10 +243,35 @@ def make_handler(engine: Engine):
                 self._send(404, {"ok": False, "error": "not found"})
 
         def do_POST(self) -> None:
+            if self.path.split("?")[0].rstrip("/") == "/v1/pair":
+                # (the one request a machine that isn't paired yet may make)
+                try:
+                    if engine.worker is None:
+                        raise JobError("this engine isn't running as a worker, so there is nothing to pair with")
+                    n = int(self.headers.get("Content-Length") or 0)
+                    if not 0 < n <= 4096:
+                        raise ValueError("pairing is a small JSON body")
+                    body = json.loads(self.rfile.read(n))
+                    token = engine.worker.pair(str(body.get("code", "")), str(body.get("name", "")))
+                except (ValueError, JobError, AttributeError) as e:
+                    self._send(403, {"ok": False, "error": str(e)})
+                    return
+                self._send(200, {"ok": True, "token": token, "version": __version__})
+                return
             if not self._local():
                 return
             parts = [p for p in self.path.split("?")[0].split("/") if p]
-            if parts == ["v1", "jobs"]:
+            if parts == ["v1", "uploads"]:
+                try:
+                    if engine.worker is None:
+                        raise JobError("this engine takes no uploads: it isn't running as a worker")
+                    n = int(self.headers.get("Content-Length") or 0)
+                    uid = engine.worker.new_upload(self.headers.get("X-File-Name") or "song", self.rfile, n)
+                except (ValueError, JobError) as e:
+                    self._send(400, {"ok": False, "error": str(e)})
+                    return
+                self._send(201, {"ok": True, "upload": uid, "bytes": n})
+            elif parts == ["v1", "jobs"]:
                 try:
                     n = int(self.headers.get("Content-Length") or 0)
                     if not 0 < n <= MAX_BODY:
@@ -154,7 +279,12 @@ def make_handler(engine: Engine):
                     body = json.loads(self.rfile.read(n))
                     if not isinstance(body, dict):
                         raise ValueError("a job is a JSON object")
-                    job = engine.start(body)
+                    if "upload" in body:
+                        job = engine.start_upload_job(body)
+                    elif not self._is_local():
+                        raise JobError("a job from another machine sends its audio: it can't name files on this one")
+                    else:
+                        job = engine.start(body)
                 except (ValueError, JobError) as e:
                     self._send(400, {"ok": False, "error": str(e)})
                     return
@@ -173,6 +303,8 @@ def make_handler(engine: Engine):
             if len(parts) == 3 and parts[:2] == ["v1", "jobs"]:
                 if self._job(parts[2]):
                     gone = engine.jobs.forget(parts[2])
+                    if gone:
+                        engine.clean(parts[2])
                     self._send(200, {"ok": True, "forgotten": gone})
             else:
                 self._send(404, {"ok": False, "error": "not found"})
@@ -183,10 +315,13 @@ def make_handler(engine: Engine):
 PORT = 47616
 
 
-def serve(port: int = PORT, engine: Engine | None = None) -> ThreadingHTTPServer:
-    """A server on the loopback address (port 0: any free port). The caller runs `serve_forever`."""
+def serve(port: int = PORT, engine: Engine | None = None, lan: bool = False) -> ThreadingHTTPServer:
+    """A server on the loopback address (port 0: any free port), or on every address of this machine for a
+    worker (`lan`, which needs an engine that has a `Worker`). The caller runs `serve_forever`."""
     engine = engine or Engine()
-    httpd = ThreadingHTTPServer(("127.0.0.1", port), make_handler(engine))
+    if lan and engine.worker is None:
+        raise ValueError("an engine that answers other machines needs a Worker")
+    httpd = ThreadingHTTPServer(("0.0.0.0" if lan else "127.0.0.1", port), make_handler(engine))
     httpd.daemon_threads = True
     httpd.engine = engine  # type: ignore[attr-defined]
     return httpd

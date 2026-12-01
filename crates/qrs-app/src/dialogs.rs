@@ -59,16 +59,22 @@ pub fn pick_capture_file() -> Option<PathBuf> {
     noted(|| d.pick_file())
 }
 
-/// An audio file to make a song from (Add a song).
-pub fn pick_audio_file() -> Option<PathBuf> {
+/// The audio files to make songs from (Add a song): one, or several picked together. Empty when none was picked.
+pub fn pick_audio_files() -> Vec<PathBuf> {
     if let Some(got) = crate::drive::pick("Add a song from an audio file") {
-        return got;
+        return got.into_iter().collect();
     }
     let d = rfd::FileDialog::new()
-        .set_title("Add a song from an audio file")
+        .set_title("Add songs from audio files")
         .add_filter("Audio", &qrs_library::audio_pack::AUDIO_EXTS)
         .add_filter("All files", &["*"]);
-    noted(|| d.pick_file())
+    let mut all = Vec::new();
+    // (`noted` wants one file: the first stands for the pick, and the rest are kept beside it)
+    noted(|| {
+        all = d.pick_files().unwrap_or_default();
+        all.first().cloned()
+    });
+    all
 }
 
 /// A keys file (keys.json, or Notepad's keys.json.txt).

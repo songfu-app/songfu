@@ -3593,9 +3593,11 @@ dependencies = [
 name = "qrs-engine"
 version = "0.5.6"
 dependencies = [
+ "keyring",
  "serde",
  "serde_json",
  "ureq",
+ "zip",
 ]
 
 [[package]]

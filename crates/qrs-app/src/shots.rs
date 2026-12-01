@@ -806,7 +806,12 @@ impl Shots {
             ("71e_engine_running", Page::Library),
             ("71e_engine_done", Page::Library),
             ("71e_engine_failed", Page::Library),
+            ("71e_engine_worker", Page::Library),
+            ("71e_engine_fallback", Page::Library),
+            ("71e_engine_already", Page::Library),
             ("71e_engine_settings", Page::Settings("library_rec")),
+            ("71e_engine_settings-paired", Page::Settings("library_rec")),
+            ("71e_engine_settings-away", Page::Settings("library_rec")),
         ] {
             plan.push(Shot {
                 name: name.to_string(),

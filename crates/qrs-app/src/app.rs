@@ -350,8 +350,11 @@ impl QuickRs {
                 }
                 Req::Settings(section) => self.open_settings(section),
                 Req::AddSong => {
-                    if let Some(file) = crate::dialogs::pick_audio_file() {
-                        self.add_song(file);
+                    let files = crate::dialogs::pick_audio_files();
+                    if !files.is_empty() {
+                        for file in files {
+                            self.add_song(file);
+                        }
                     } else if crate::dialogs::unavailable() {
                         self.state.say(crate::dialogs::NO_PICKER);
                     }
@@ -447,12 +450,13 @@ impl QuickRs {
     /// on its own thread, and said when it's in the library (`poll_adding`).
     fn add_song(&mut self, file: std::path::PathBuf) {
         match crate::addsong::songs_dir(&mut self.state) {
-            // with the song engine running: stems and a beat grid too (its card says how far along it is)
+            // with a song engine (this computer's, or a paired worker): stems and a beat grid too (its card says
+            // where the song is being made and how far along it is)
             Ok(dir)
                 if qrs_library::audio_pack::audio_ext(&file).is_some()
-                    && crate::enginejobs::ready(&self.state.config) =>
+                    && crate::enginejobs::can_import(&self.state.config) =>
             {
-                crate::enginejobs::import(&self.state.config, &file, &dir, self.state.ctx.clone());
+                crate::enginejobs::import(&self.state.config, &file, &dir, false, self.state.ctx.clone());
             }
             Ok(dir) => {
                 let adding = crate::addsong::start(file, dir, self.state.ctx.clone());
@@ -474,7 +478,7 @@ impl QuickRs {
         }
         match crate::enginejobs::health(&self.state.config) {
             Ok(h) if h.missing.iter().any(|m| m == "beat_this") => self.state.say(
-                "The song engine is running without its models: install them with uv sync --extra models",
+                "The song engine is running without its models: Settings \u{203a} Library has the command",
             ),
             Ok(_) => {
                 crate::enginejobs::find_beats(
@@ -1593,16 +1597,13 @@ impl eframe::App for QuickRs {
                 }
             }
         } else if self.shots.is_none() && self.loading.is_none() {
-            for path in dropped {
-                let ext = path
-                    .extension()
-                    .map(|e| e.to_string_lossy().to_lowercase())
-                    .unwrap_or_default();
-                // a song (file or folder pack), or a folder of songs
-                if matches!(ext.as_str(), "psarc" | "feedpak" | "sloppak") || path.is_dir() {
-                    self.open_dropped(path);
-                    break;
-                }
+            // every audio file becomes a song (new in this fork); then the first song or folder of songs opens
+            let (audio, open) = dropped_plan(dropped);
+            for file in audio {
+                self.add_song(file);
+            }
+            if let Some(path) = open {
+                self.open_dropped(path);
             }
         }
         // F2: the settings panel, over whatever page is showing (not while a song is loading, nor the first-time
@@ -1934,5 +1935,48 @@ impl eframe::App for QuickRs {
             r.leave(&mut self.state); // the room's rig and scenes kept
         }
         self.state.save_config();
+    }
+}
+
+/// What to do with the files dropped on the window: every audio file is made into a song, and the first song
+/// (a psarc, a feedpak, a sloppak, or a folder) is opened. Anything else is left alone.
+fn dropped_plan(dropped: Vec<std::path::PathBuf>) -> (Vec<std::path::PathBuf>, Option<std::path::PathBuf>) {
+    let (mut audio, mut open) = (Vec::new(), None);
+    for path in dropped {
+        let ext = path
+            .extension()
+            .map(|e| e.to_string_lossy().to_lowercase())
+            .unwrap_or_default();
+        if matches!(ext.as_str(), "psarc" | "feedpak" | "sloppak") || path.is_dir() {
+            open.get_or_insert(path);
+        } else if qrs_library::audio_pack::audio_ext(&path).is_some() {
+            audio.push(path);
+        }
+    }
+    (audio, open)
+}
+
+#[cfg(test)]
+mod dropped_tests {
+    use super::dropped_plan;
+    use std::path::PathBuf;
+
+    #[test]
+    fn every_dropped_audio_file_becomes_a_song_and_the_first_song_opens() {
+        let p = |s: &str| PathBuf::from(s);
+        // several audio files at once: each one is added
+        let (audio, open) = dropped_plan(vec![p("/m/One.mp3"), p("/m/Two.FLAC"), p("/m/Three.wav")]);
+        assert_eq!(audio, [p("/m/One.mp3"), p("/m/Two.FLAC"), p("/m/Three.wav")]);
+        assert_eq!(open, None);
+        // a song among them opens (only the first), and the audio is still added; other files are left alone
+        let (audio, open) = dropped_plan(vec![
+            p("/m/notes.txt"),
+            p("/m/a_p.psarc"),
+            p("/m/One.ogg"),
+            p("/m/b.feedpak"),
+        ]);
+        assert_eq!(audio, [p("/m/One.ogg")]);
+        assert_eq!(open, Some(p("/m/a_p.psarc")));
+        assert_eq!(dropped_plan(vec![p("/m/cover.png")]), (vec![], None));
     }
 }

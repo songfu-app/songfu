@@ -93,11 +93,11 @@ pub fn start(file: PathBuf, songs_dir: PathBuf, ctx: eframe::egui::Context) -> A
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
-    /// One second of a 440 Hz tone as a 16-bit mono WAV.
-    fn wav(seconds: f64) -> Vec<u8> {
+    /// A 440 Hz tone as a 16-bit mono WAV.
+    pub(crate) fn wav(seconds: f64) -> Vec<u8> {
         let rate = 22_050u32;
         let n = (seconds * rate as f64) as u32;
         let mut out = Vec::new();

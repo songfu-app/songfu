@@ -9,7 +9,17 @@ rust-version.workspace = true
 [lints]
 workspace = true
 
+[features]
+# A worker's token in the system's credential store.
+keychain = ["dep:keyring"]
+
 [dependencies]
+# MIT OR Apache-2.0 at 4.2.0 (checked 2026-12-01)
+keyring = { version = "4.2.0", optional = true }
 ureq.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+zip.workspace = true
+
+[dev-dependencies]
+zip.workspace = true

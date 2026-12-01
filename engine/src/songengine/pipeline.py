@@ -69,7 +69,15 @@ def import_song(job: Job, source: Path, out_dir: Path, options: dict[str, Any], 
     artist = str(options.get("artist") or artist)
     dest = out_dir / f"{pack.safe_name(artist, title)}.feedpak"
     if dest.exists():
-        raise JobError(f"{dest.stem} is in your songs folder already")
+        if options.get("if_exists") != "copy":
+            # (said in these words: the app offers Add as a copy when it reads "already")
+            raise JobError(f"{dest.stem} is in your songs folder already")
+        # a second copy beside the one that is there, which is never touched: "Title (2)"
+        n = 2
+        while (out_dir / f"{pack.safe_name(artist, f'{title} ({n})')}.feedpak").exists():
+            n += 1
+        title = f"{title} ({n})"
+        dest = out_dir / f"{pack.safe_name(artist, title)}.feedpak"
     times: dict[str, float] = {}
 
     job.at("Reading the audio", 0.02)
