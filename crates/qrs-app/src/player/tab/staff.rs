@@ -77,6 +77,8 @@ impl Score {
 }
 
 // SMuFL code points
+/// (A plain treble clef: a keys part, written where it sounds.)
+const G_CLEF: char = '\u{E050}';
 const G_CLEF_8VB: char = '\u{E052}';
 const F_CLEF: char = '\u{E062}';
 const HEAD_WHOLE: char = '\u{E0A2}';
@@ -284,7 +286,8 @@ pub fn sounding(chart: &Chart, string: i32, fret: i32, tech: Techs) -> i32 {
 
 /// The pitch a tab note is written at (MIDI): an octave above sounding, and as fingered (P49.1).
 pub fn written(chart: &Chart, string: i32, fret: i32, tech: Techs) -> i32 {
-    sounding(chart, string, fret, tech) + 12 + chart.written_shift
+    // (a keys part is written where it sounds; a guitar or a bass an octave above)
+    sounding(chart, string, fret, tech) + if chart.at_pitch { 0 } else { 12 } + chart.written_shift
 }
 
 /// The speller for a chart: the song's key as written (the sounding key moved by the written shift).
@@ -400,11 +403,52 @@ fn words(p: &Painter, s: &str, x: f64, y: f64, size: f64, anchor: Align2, col: C
     );
 }
 
+/// The room over a staff's top line kept for its marks' levels, in staff spaces.
+const MARKS_ROOM: f64 = 6.0;
+
+/// A staff's room for a chart: over its top line (ledger lines and stems, then the marks' levels: P.M., 8va, let
+/// ring, bends, the tuning note; P49.5), under its bottom line, and how many sharps or flats its key signature has.
+fn stave_room(chart: &Chart, sp: f64) -> (f64, f64, f64) {
+    let speller = speller(chart);
+    let b = bottom_line(chart.arr.is_bass);
+    let (lo, hi) = range(chart, &speller).unwrap_or((b, b + 8));
+    let above = ((hi - (b + 8)).max(0) as f64 / 2.0 + 1.5) * sp + MARKS_ROOM * sp;
+    let below = ((b - lo).max(0) as f64 / 2.0 + 1.5) * sp;
+    (
+        above.max(4.5 * sp),
+        below.max(2.5 * sp),
+        speller.fifths.unsigned_abs() as f64,
+    )
+}
+
+/// A grand staff's brace: from `y0` to `y1`, its point `w` to the left of `x`.
+fn brace(p: &Painter, x: f64, y0: f64, y1: f64, w: f64, col: Color32) {
+    let mid = (y0 + y1) / 2.0;
+    let h = (y1 - y0) / 2.0;
+    let at = |x: f64, y: f64| pos2(pt(x), pt(y));
+    let stroke = Stroke::new(pt(w * 0.28).max(1.2), col);
+    for (from, dir) in [(y0, 1.0), (y1, -1.0)] {
+        p.add(egui::epaint::CubicBezierShape::from_points_stroke(
+            [
+                at(x, from),
+                at(x - 1.5 * w, from + dir * 0.18 * h),
+                at(x + 0.5 * w, mid - dir * 0.12 * h),
+                at(x - w, mid),
+            ],
+            false,
+            Color32::TRANSPARENT,
+            stroke,
+        ));
+    }
+}
+
 impl TabView {
     /// The staff's room in the layout: staff space, room above the top line and below the bottom line, and the clef
     /// and key signature's width (pixels).
     pub(super) fn staff_layout(&mut self, c: &TabCtx) {
         let chart = c.chart;
+        self.other_stave = None;
+        self.brace_w = 0.0;
         if !c.score.staff() {
             self.stave_h = 0.0;
             self.clef_w = 0.0;
@@ -415,35 +459,103 @@ impl TabView {
         let k = if c.score.tab() { 0.42 } else { 0.55 };
         let sp = (self.line_gap * k).max(7.0 * s);
         self.sp = sp;
-        let speller = speller(chart);
-        let b = bottom_line(chart.arr.is_bass);
-        let (lo, hi) = range(chart, &speller).unwrap_or((b, b + 8));
-        // ledger lines and stems need room, and over the staff the marks (P.M., 8va, let ring, bends, the tuning note)
-        // (P49.5: the first row's header, then the 8va line, then P.M. / let ring, each on a level of its own)
-        let above = ((hi - (b + 8)).max(0) as f64 / 2.0 + 1.5) * sp + 6.0 * sp;
-        let below = ((b - lo).max(0) as f64 / 2.0 + 1.5) * sp;
-        self.stave_above = above.max(4.5 * sp);
+        let (above, below, n_acc) = stave_room(chart, sp);
         let gap = if c.score.tab() { ipx(14.0) } else { 0.0 };
-        self.stave_h = self.stave_above + 4.0 * sp + below.max(2.5 * sp) + gap;
-        let n_acc = speller.fifths.unsigned_abs() as f64;
-        // clef, key signature, time signature
-        self.clef_w = (3.4 + n_acc * 1.0 + 3.4) * sp;
+        self.stave_marks = above;
+        match c.other {
+            None => {
+                self.stave_above = above;
+                self.stave_h = above + 4.0 * sp + below + gap;
+                // clef, key signature, time signature
+                self.clef_w = (3.4 + n_acc * 1.0 + 3.4) * sp;
+            }
+            // a grand staff: the upper staff, then the lower one, the room between them shared
+            Some((other, other_upper)) => {
+                let (o_above, o_below, o_acc) = stave_room(other, sp);
+                let (up, low) = if other_upper {
+                    ((o_above, o_below), (above, below))
+                } else {
+                    ((above, below), (o_above, o_below))
+                };
+                // (the lower staff's room above is its ledger lines' only: its marks' levels are the gap's)
+                let between = up.1 + (low.0 - MARKS_ROOM * sp).max(2.0 * sp);
+                let (upper_line, lower_line) = (up.0, up.0 + 4.0 * sp + between);
+                let (mine, others) = if other_upper {
+                    (lower_line, upper_line)
+                } else {
+                    (upper_line, lower_line)
+                };
+                self.stave_above = mine;
+                self.other_stave = Some((others, o_above));
+                self.stave_h = lower_line + 4.0 * sp + low.1 + gap;
+                self.brace_w = 1.6 * sp;
+                self.clef_w = (3.4 + n_acc.max(o_acc) * 1.0 + 3.4) * sp + self.brace_w;
+            }
+        }
+    }
+
+    /// The staff of one row, or both staves of a grand staff: the part played, then (a piano's two hands) the
+    /// other hand on its own staff, the bar lines through both, and the brace. `top` is the stave band's top.
+    pub(super) fn draw_staff(&self, p: &Painter, c: &TabCtx, top: f64, row: &[usize], first_row: bool) {
+        self.draw_stave(p, c, top, row, first_row, self.stave_above, self.stave_marks);
+        let (Some((other, _)), Some((other_line, marks))) = (c.other, self.other_stave) else {
+            return;
+        };
+        // (the other hand is shown, not played: no judging, nothing hidden, nothing waited at)
+        let oc = TabCtx {
+            chart: other,
+            other: None,
+            states: &[],
+            ear: None,
+            held: None,
+            ..*c
+        };
+        self.draw_stave(p, &oc, top, row, false, other_line, marks);
+        let th = t();
+        let sp = self.sp;
+        let lw = (0.13 * sp).max(1.0);
+        let (y0, y1) = (
+            top + self.stave_above.min(other_line),
+            top + self.stave_above.max(other_line) + 4.0 * sp,
+        );
+        let x_start = self.left - self.clef_w + self.brace_w;
+        let last = &self.measures[*row.last().unwrap()];
+        // the bar lines, and the line that joins the staves at the system's start
+        for x in row
+            .iter()
+            .map(|&mi| self.measures[mi].x)
+            .chain([last.x + last.w, x_start])
+        {
+            line(p, (x, y0), (x, y1), lw * 1.2, th.bar_line);
+        }
+        brace(p, x_start - 0.35 * sp, y0, y1, 1.0 * sp, th.text_2);
     }
 
     /// The staff of one row: lines, clef and key signature, bar lines, notes, rests, beams, ties and the marks over
     /// the notes. `top` is the stave band's top (pixels).
-    pub(super) fn draw_staff(&self, p: &Painter, c: &TabCtx, top: f64, row: &[usize], first_row: bool) {
+    /// `line`: the top line under the band's top; `marks`: the room over it for the marks' levels.
+    #[allow(clippy::too_many_arguments)]
+    fn draw_stave(
+        &self,
+        p: &Painter,
+        c: &TabCtx,
+        top: f64,
+        row: &[usize],
+        first_row: bool,
+        line_at: f64,
+        marks: f64,
+    ) {
         let chart = c.chart;
         let th = t();
         let sp = self.sp;
         let bass = chart.arr.is_bass;
         let b = bottom_line(bass);
         let speller = speller(chart);
-        let line_y = top + self.stave_above; // the top line
+        let line_y = top + line_at; // the top line
         let y_of = |d: i32| line_y + 4.0 * sp - (d - b) as f64 * sp / 2.0;
         let font = text::music(pt(4.0 * sp));
         let lw = (0.13 * sp).max(1.0);
-        let x_start = self.left - self.clef_w;
+        let x_start = self.left - self.clef_w + self.brace_w;
         let last = &self.measures[*row.last().unwrap()];
         let x_end = last.x + last.w;
         for k in 0..5 {
@@ -455,6 +567,8 @@ impl TabView {
         let mut x = x_start + 0.6 * sp;
         if bass {
             sym(p, F_CLEF, x, y_of(b + 6), &font, ink);
+        } else if chart.at_pitch {
+            sym(p, G_CLEF, x, y_of(b + 2), &font, ink);
         } else {
             sym(p, G_CLEF_8VB, x, y_of(b + 2), &font, ink);
         }
@@ -501,7 +615,7 @@ impl TabView {
         // over the first row: the tuning ("Tune down ½ step", "6 = D") and a shuffle's mark
         let rh = chart.rhythm.as_ref();
         if first_row {
-            let ty = line_y - self.stave_above + 0.9 * sp;
+            let ty = line_y - marks + 0.9 * sp;
             let mut tx = x_start;
             if !chart.tune_note.is_empty() {
                 words(p, &chart.tune_note, tx, ty, 1.5 * sp, Align2::LEFT_TOP, ink);
@@ -1280,7 +1394,7 @@ impl TabView {
         }
         // lines over the staff: runs of palm-muted notes (P.M.) and the let-ring of picked chords on one level, 8va
         // on the level above it
-        let lvl0 = line_y - self.stave_above + 5.6 * sp;
+        let lvl0 = line_y - marks + 5.6 * sp;
         let lvl1 = lvl0 - 1.5 * sp;
         let mut run_start: Option<usize> = None;
         let pm = |k: usize| events[k].tech.has(Techs::PALM_MUTE);

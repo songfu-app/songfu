@@ -41,6 +41,17 @@ after a few seconds of playing. Click anywhere to jump there.
   alone, then back to tab (also the staff key on the toolbar). Guitar is
   written on a treble clef an octave up, as guitar music is; bass on a bass
   clef.
+
+  A piano written as two parts, a right hand and a left hand (named with
+  "RH" and "LH", or "right hand" and "left hand"), is drawn as one grand
+  staff: the right hand on a treble clef over the left hand on a bass clef,
+  joined by a brace, with the bar lines and the cursor through both. Both are
+  written where they sound. The hand you picked as your part is the one that
+  is scored and that a loop or a selection works on; the other hand is shown
+  with it.
+
+  ![A piano's two hands as one grand staff](../screenshots/grand-staff.png)
+
 * `A` / `Shift+A` next or previous part; `1`-`6` pick one.
 * `Ctrl+↑` / `Ctrl+↓` harder or easier, like Rocksmith's difficulty.
 
