@@ -9,6 +9,7 @@
 //! says to slow down, the wait it names is kept, once, and then the sync stops until the caller tries again.
 
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::catalog::Catalog;
@@ -69,6 +70,9 @@ pub struct Pace {
     pub gap: Duration,
     /// Catalog requests a day, at most.
     pub daily_budget: u32,
+    /// Set from outside to stop early (the account was disconnected, FeedForge was turned off): the sync ends at
+    /// its next request as it does when the day's budget runs out, and the next one carries on from there.
+    pub stop: Option<&'static AtomicBool>,
 }
 
 impl Default for Pace {
@@ -76,6 +80,7 @@ impl Default for Pace {
         Pace {
             gap: Duration::from_millis(1500),
             daily_budget: 1500,
+            stop: None,
         }
     }
 }
@@ -129,7 +134,9 @@ fn run(
             catalog.sync.day = today;
             catalog.sync.requests_today = 0;
         }
-        if catalog.sync.requests_today >= pace.daily_budget {
+        if catalog.sync.requests_today >= pace.daily_budget
+            || pace.stop.is_some_and(|s| s.load(Ordering::Relaxed))
+        {
             return false;
         }
         catalog.sync.requests_today += 1;

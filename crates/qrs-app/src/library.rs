@@ -21,6 +21,7 @@ use qrs_ui::widgets::{self, ButtonStyle, RoundKind, button, button_width, intera
 
 use crate::state::AppState;
 
+mod feedforge;
 mod lessons;
 pub mod levels;
 mod licks;
@@ -129,6 +130,8 @@ pub enum View {
     Licks,
     /// Lessons (P13.4): each lesson's notes beside its riffs.
     Lessons,
+    /// feedforge.org's catalog (new in this fork): listed once FeedForge is on and a key is stored.
+    FeedForge,
     All,
     Fav,
     Recent,
@@ -266,6 +269,7 @@ impl View {
             View::Home => "Home".into(),
             View::Licks => "Saved licks".into(),
             View::Lessons => "Lessons".into(),
+            View::FeedForge => "FeedForge".into(),
             View::All => "All songs".into(),
             View::Fav => "Favourites".into(),
             View::Recent => "Recently played".into(),
@@ -569,6 +573,10 @@ pub struct LibView {
     /// The Saved licks page: indices into `userdata.licks` (newest first, searched), and each one's row.
     pub lick_items: Vec<usize>,
     lick_rows: Vec<Option<usize>>,
+    /// The FeedForge page: the catalog copy's rows (searched, sorted), what they were made from, and the sort.
+    pub ff_items: Vec<feedforge::Row>,
+    ff_key: Option<(u64, u64, String, usize)>,
+    pub ff_sort: usize,
     /// The Lessons page: (lesson, riff) of each riff listed, its song's row, and how far each list is scrolled
     /// (the riffs, the lesson's notes beside them; points), with their most.
     pub lesson_items: Vec<(usize, usize)>,
@@ -637,6 +645,9 @@ impl Default for LibView {
             tunings: None,
             lick_items: Vec::new(),
             lick_rows: Vec::new(),
+            ff_items: Vec::new(),
+            ff_key: None,
+            ff_sort: 0,
             lesson_items: Vec::new(),
             lesson_rows: Vec::new(),
             lesson_scroll: 0.0,
@@ -751,6 +762,16 @@ impl LibView {
             self.menu = follow(self.menu);
             self.sel_song = follow(self.sel_song);
             self.rows_of = st.regroups;
+        }
+        if self.view == View::FeedForge {
+            if crate::feedforge::listed(&st.config) {
+                // (its own rows, made again when the catalog copy changes; the song list's are made again after)
+                self.key = None;
+                self.refresh_feedforge(st);
+                return;
+            }
+            // (turned off or disconnected while its page was up)
+            self.view = View::All;
         }
         let key = (
             st.version.wrapping_mul(1_000_003)
@@ -1119,6 +1140,22 @@ impl LibView {
             "fullscreen" => self.reqs.push(Req::Fullscreen),
             "lick_open" => self.open_lick(st),
             "lick_delete" => self.delete_lick(st),
+            "ff_get" => self.ff_get(st),
+            "ff_sort" => {
+                self.ff_sort = (self.ff_sort + 1) % feedforge::SORTS.len();
+                self.sel = 0;
+                self.top = 0;
+            }
+            "ff_sync" => {
+                if crate::feedforge::syncing() {
+                    st.say("Already reading the catalog from FeedForge");
+                } else if crate::feedforge::link() == crate::feedforge::Link::Rejected {
+                    st.say("The access key ended: add a new one in Settings \u{203a} Library");
+                } else {
+                    crate::feedforge::sync_now();
+                    st.say("Asking FeedForge what changed\u{2026}");
+                }
+            }
             "lesson_open" => self.open_riff(st),
             "lesson_restart" => self.restart_riff(st),
             _ => {}
@@ -1269,6 +1306,9 @@ impl LibView {
                 if self.view == View::Licks {
                     return self.handle_licks_key(st, area, *key, *modifiers);
                 }
+                if self.view == View::FeedForge {
+                    return self.handle_feedforge_key(st, area, *key, *modifiers);
+                }
                 if self.view == View::Lessons {
                     return self.handle_lessons_key(st, area, *key, *modifiers);
                 }
@@ -1330,6 +1370,8 @@ impl LibView {
                 } else {
                     let n = if self.view == View::Licks {
                         self.lick_items.len()
+                    } else if self.view == View::FeedForge {
+                        self.ff_items.len()
                     } else {
                         self.items.len()
                     };
@@ -1533,8 +1575,11 @@ impl LibView {
         );
         let licks = self.view == View::Licks;
         let lessons = self.view == View::Lessons;
+        let forge = self.view == View::FeedForge;
         let total = if licks {
             st.userdata.licks.len()
+        } else if forge {
+            crate::feedforge::catalog().songs.len()
         } else {
             self.counts(st).all
         };
@@ -1546,6 +1591,8 @@ impl LibView {
         let noun = if licks { "licks" } else { "songs" };
         let mut count = if lessons {
             self.lessons_count(st)
+        } else if forge {
+            self.ff_count(st)
         } else if shown != total {
             format!("{} of {}", fmt_int(shown as i64), fmt_int(total as i64))
         } else if licks && total == 1 {
@@ -1563,7 +1610,14 @@ impl LibView {
             st.ctx
                 .request_repaint_after(std::time::Duration::from_millis(200));
         }
-        let sort_label = format!("Sort: {}", SORTS[self.sort]);
+        let sort_label = if forge {
+            format!(
+                "Sort: {}",
+                feedforge::SORTS[self.ff_sort.min(feedforge::SORTS.len() - 1)].0
+            )
+        } else {
+            format!("Sort: {}", SORTS[self.sort])
+        };
         let sw = button_width(&st.ctx, &sort_label, "Tab", 14.0, false);
         let sort = Rect::from_min_size(pos2(main.max.x - sw, hy - px(24.0)), vec2(sw, px(48.0)));
         if !licks
@@ -1582,7 +1636,7 @@ impl LibView {
             )
             .clicked()
         {
-            self.act(st, area, "sort");
+            self.act(st, area, if forge { "ff_sort" } else { "sort" });
         }
         let bw = trunc_px((380.0 * scale()).min(ipx(main.width()) * 0.34));
         let box_right = if licks || lessons {
@@ -1636,6 +1690,8 @@ impl LibView {
         let well = Rect::from_min_max(pos2(main.min.x, top), pos2(main.max.x, bar.min.y - px(20.0)));
         if licks {
             self.draw_licks(ui, st, area, well);
+        } else if forge {
+            self.draw_feedforge(ui, st, area, well);
         } else if lessons {
             self.draw_lessons(ui, st, area, well);
         } else {
@@ -1686,6 +1742,11 @@ impl LibView {
                 (lesson_verb, vec!["Enter"], "lesson_open", ""),
                 ("Start the riff over", vec![], "lesson_restart", ""),
             ]
+        } else if self.view == View::FeedForge {
+            vec![
+                ("Download or play", vec!["Enter"], "ff_get", ""),
+                ("Sync now", vec!["F5"], "ff_sync", ""),
+            ]
         } else {
             vec![
                 (
@@ -1702,7 +1763,7 @@ impl LibView {
             left.push(("Rename", vec![], "rename_pl", ""));
             left.push(("Delete playlist", vec![], "delete_pl", "danger"));
         }
-        if self.view != View::Licks && self.view != View::Lessons {
+        if self.view != View::Licks && self.view != View::Lessons && self.view != View::FeedForge {
             left.push(("Preview the selected song", vec![], "select_preview", "switch"));
         }
         let mut right: Vec<(&str, Vec<&str>, &str, &str)> = vec![
@@ -1712,7 +1773,12 @@ impl LibView {
                 } else {
                     "Rescan"
                 },
-                vec!["F5"],
+                // (F5 on the FeedForge page is its Sync now)
+                if self.view == View::FeedForge {
+                    vec![]
+                } else {
+                    vec!["F5"]
+                },
                 "rescan",
                 "dim",
             ),
@@ -2930,6 +2996,17 @@ impl LibView {
                 36.0,
             );
         }
+        // FeedForge's catalog (new in this fork): a source beside your own songs, once it's on and a key is stored
+        if crate::feedforge::listed(&st.config) {
+            item(
+                &mut y,
+                "FeedForge",
+                Some(View::FeedForge),
+                Some(crate::feedforge::catalog().songs.len()),
+                Some(Icon::Music),
+                36.0,
+            );
+        }
         y += px(6.0);
         header(&mut y, "LIBRARY");
         item(&mut y, "All songs", Some(View::All), Some(counts.all), None, 36.0);
@@ -3607,6 +3684,8 @@ fn static_str(s: &str) -> &'static str {
         "settings" => "settings",
         "lick_open" => "lick_open",
         "lick_delete" => "lick_delete",
+        "ff_get" => "ff_get",
+        "ff_sync" => "ff_sync",
         "lesson_open" => "lesson_open",
         "lesson_restart" => "lesson_restart",
         _ => "",

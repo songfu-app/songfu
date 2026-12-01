@@ -8,6 +8,9 @@
 //!     RECORDINGS       where R's recordings of what you hear and Ctrl R's song takes go: each folder with Change,
 //!                      Open and Default (config.json `recordings_dir`, `takes_dir`; P23.9)
 //!
+//!     FEEDFORGE        (new in this fork) the switch that lists feedforge.org's catalog in the library, off by
+//!                      default, and the account: `super::feedforge`
+//!
 //! A folder dropped on the window is still added too.
 
 use std::path::{Path, PathBuf};
@@ -110,7 +113,13 @@ impl SettingsView {
             pos2(body.min.x, bottom + px(24.0)),
             vec2(body.width(), body.height()),
         );
-        self.draw_rec_folders(ui, st, rec)
+        let bottom = self.draw_rec_folders(ui, st, rec);
+        // FeedForge (new in this fork): its switch, off by default, and the account
+        let ff = Rect::from_min_size(
+            pos2(body.min.x, bottom + px(24.0)),
+            vec2(body.width(), body.height()),
+        );
+        self.draw_feedforge(ui, st, ff)
     }
 
     /// RECORDINGS: the two folders, each with Change, Open and Default.

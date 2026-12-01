@@ -8,9 +8,13 @@
 //! progress bar or any confirmation or completion, nothing."
 //!
 //! The jobs are read and changed on the UI thread only; each pick's thread writes its own phase and byte counts.
+//!
+//! FeedForge song downloads (`crate::feedforge`, new in this fork) are on the same card: waiting their turn, asking
+//! FeedForge for the link, the file coming in, Downloaded, or why not (Retry, or Open in browser for a host quickRS
+//! can't fetch from).
 
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use eframe::egui;
@@ -24,6 +28,7 @@ use qrs_ui::widgets::{self, ButtonStyle, interact};
 use crate::captures::suggest::Unit;
 use crate::captures::tone3000::{self, Phase, Pick, Progress, Why};
 use crate::captures::{Item, Kind};
+use crate::feedforge::{SongJob, SongPhase};
 
 /// How long a finished download stays on the card (the suggestion row keeps saying it after).
 const DONE_FOR: Duration = Duration::from_secs(25);
@@ -41,8 +46,30 @@ struct Job {
     unit: Option<&'static Unit>,
     /// The publishable key (for Retry; in memory only).
     key: String,
-    pick: Pick,
+    from: From,
     ended: Option<Instant>,
+}
+
+/// What a job is: a TONE3000 pick, or a FeedForge song.
+enum From {
+    Pick(Pick),
+    Song(Arc<SongJob>),
+}
+
+impl Job {
+    fn pick(&self) -> Option<&Pick> {
+        match &self.from {
+            From::Pick(p) => Some(p),
+            From::Song(_) => None,
+        }
+    }
+
+    fn cancel(&self) {
+        match &self.from {
+            From::Pick(p) => p.cancel(),
+            From::Song(s) => s.cancel(),
+        }
+    }
 }
 
 static JOBS: Mutex<Vec<Job>> = Mutex::new(Vec::new());
@@ -65,15 +92,30 @@ pub struct View {
     pub title: Option<String>,
     pub progress: Progress,
     pub wait_left: Duration,
+    /// A FeedForge song's download (`kind` and `phase` say nothing then).
+    pub song: Option<SongView>,
+}
+
+/// A FeedForge song's download as it is now.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SongView {
+    pub phase: SongPhase,
+    pub name: String,
 }
 
 impl View {
     pub fn busy(&self) -> bool {
-        !self.phase.finished()
+        match &self.song {
+            Some(s) => !s.phase.finished(),
+            None => !self.phase.finished(),
+        }
     }
 
     /// The name to show: the capture's, the tone's once read, else what was asked for.
     pub fn name(&self) -> String {
+        if let Some(s) = &self.song {
+            return s.name.clone();
+        }
         if let Some(it) = self.phase.item() {
             return it.name.clone();
         }
@@ -85,6 +127,17 @@ impl View {
 
     /// The small caps over the name.
     pub fn stage(&self) -> String {
+        if let Some(s) = &self.song {
+            return match &s.phase {
+                SongPhase::Queued => "FEEDFORGE \u{b7} WAITING ITS TURN",
+                SongPhase::Asking => "FEEDFORGE \u{b7} FINDING THE FILE",
+                SongPhase::Downloading => "DOWNLOADING",
+                SongPhase::Done(_) => "DOWNLOADED",
+                SongPhase::Failed { .. } => "DIDN'T DOWNLOAD",
+                SongPhase::Cancelled => "CANCELLED",
+            }
+            .into();
+        }
         match &self.phase {
             Phase::InBrowser => {
                 let left = self.wait_left.as_secs();
@@ -106,6 +159,16 @@ impl View {
 
     /// The line under the name.
     pub fn line(&self) -> String {
+        if let Some(s) = &self.song {
+            return match &s.phase {
+                SongPhase::Queued => "One song at a time, inside FeedForge's limits.".into(),
+                SongPhase::Asking => "Asking FeedForge where the file is\u{2026}".into(),
+                SongPhase::Downloading => self.progress.words(),
+                SongPhase::Done(_) => "In your songs folder, and the library.".into(),
+                SongPhase::Failed { why, .. } => why.clone(),
+                SongPhase::Cancelled => "Cancelled: nothing downloaded.".into(),
+            };
+        }
         match &self.phase {
             Phase::InBrowser => "Pick the tone on the TONE3000 page; quickRS downloads it here.".into(),
             Phase::SigningIn => "Signing in to your TONE3000 account\u{2026}".into(),
@@ -128,6 +191,13 @@ impl View {
 
     /// The bar: None for none, Some(None) for one that moves without a size, Some(Some(f)) for f of the way.
     pub fn bar(&self) -> Option<Option<f32>> {
+        if let Some(s) = &self.song {
+            return match &s.phase {
+                SongPhase::Downloading => Some(self.progress.fraction()),
+                SongPhase::Asking => Some(None),
+                _ => None,
+            };
+        }
         match &self.phase {
             Phase::Downloading { .. } => Some(self.progress.fraction()),
             Phase::SigningIn | Phase::Reading | Phase::Measuring(_) => Some(None),
@@ -137,6 +207,9 @@ impl View {
 
     /// Retry is offered (it didn't come, and not because you cancelled it here).
     pub fn can_retry(&self) -> bool {
+        if let Some(s) = &self.song {
+            return matches!(s.phase, SongPhase::Failed { again: true, .. });
+        }
         matches!(
             self.phase,
             Phase::Failed(..) | Phase::Cancelled { in_browser: true }
@@ -145,6 +218,19 @@ impl View {
 
     /// A short word for the badge ("42%", "waiting", "done").
     pub fn short(&self) -> String {
+        if let Some(s) = &self.song {
+            return match &s.phase {
+                SongPhase::Queued => "waiting its turn".into(),
+                SongPhase::Asking => "starting".into(),
+                SongPhase::Downloading => match self.progress.fraction() {
+                    Some(f) => format!("{}%", (f * 100.0).round() as u32),
+                    None => self.progress.words(),
+                },
+                SongPhase::Done(_) => "downloaded \u{2713}".into(),
+                SongPhase::Failed { .. } => "didn't download".into(),
+                SongPhase::Cancelled => "cancelled".into(),
+            };
+        }
         match &self.phase {
             Phase::InBrowser => "waiting for your pick".into(),
             Phase::Downloading { .. } => match self.progress.fraction() {
@@ -158,18 +244,82 @@ impl View {
             Phase::Cancelled { .. } => "cancelled".into(),
         }
     }
+
+    /// How it stands, for its colour.
+    fn tone(&self) -> Tone {
+        match &self.song {
+            Some(s) => match s.phase {
+                SongPhase::Done(_) => Tone::Done,
+                SongPhase::Failed { .. } => Tone::Failed,
+                SongPhase::Cancelled => Tone::Cancelled,
+                _ => Tone::Busy,
+            },
+            None => match self.phase {
+                Phase::Done(_) => Tone::Done,
+                Phase::Failed(..) => Tone::Failed,
+                Phase::Cancelled { .. } => Tone::Cancelled,
+                _ => Tone::Busy,
+            },
+        }
+    }
+
+    /// Where it comes from, for the card's small caps.
+    fn source(&self) -> &'static str {
+        if self.song.is_some() {
+            "FEEDFORGE"
+        } else {
+            "TONE3000"
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Tone {
+    Busy,
+    Done,
+    Failed,
+    Cancelled,
+}
+
+/// The card's small caps: where its downloads come from ("DOWNLOADS" for both at once).
+fn source_of(list: &[View]) -> &'static str {
+    match list.split_first() {
+        Some((first, rest)) if rest.iter().all(|v| v.source() == first.source()) => first.source(),
+        _ => "DOWNLOADS",
+    }
 }
 
 fn view_of(j: &Job) -> View {
-    View {
-        id: j.id,
-        kind: j.kind,
-        what: j.what.clone(),
-        unit: j.unit.map(|u| u.name),
-        phase: j.pick.phase(),
-        title: j.pick.title(),
-        progress: j.pick.progress(),
-        wait_left: j.pick.wait_left(),
+    match &j.from {
+        From::Pick(pick) => View {
+            id: j.id,
+            kind: j.kind,
+            what: j.what.clone(),
+            unit: j.unit.map(|u| u.name),
+            phase: pick.phase(),
+            title: pick.title(),
+            progress: pick.progress(),
+            wait_left: pick.wait_left(),
+            song: None,
+        },
+        From::Song(s) => {
+            let (got, total) = s.bytes();
+            View {
+                id: j.id,
+                kind: j.kind,
+                what: j.what.clone(),
+                unit: None,
+                // (a song has no pick: its own phase is in `song`)
+                phase: Phase::Reading,
+                title: None,
+                progress: Progress { got, total },
+                wait_left: Duration::ZERO,
+                song: Some(SongView {
+                    phase: s.phase(),
+                    name: s.name(),
+                }),
+            }
+        }
     }
 }
 
@@ -193,9 +343,9 @@ fn push(key: String, kind: Kind, unit: Option<&'static Unit>, pick: Pick) -> u64
     let id = NEXT.fetch_add(1, Ordering::Relaxed);
     let mut js = jobs();
     js.retain(|j| {
-        let waiting = j.pick.phase() == Phase::InBrowser;
+        let waiting = j.pick().is_some_and(|p| p.phase() == Phase::InBrowser);
         if waiting {
-            j.pick.cancel();
+            j.cancel();
         }
         !waiting
     });
@@ -207,7 +357,25 @@ fn push(key: String, kind: Kind, unit: Option<&'static Unit>, pick: Pick) -> u64
             .unwrap_or_else(|| what_of(kind).into()),
         unit,
         key,
-        pick,
+        from: From::Pick(pick),
+        ended: None,
+    });
+    id
+}
+
+/// A FeedForge song's download on the card (`crate::feedforge::download` started it). Returns the job's id.
+pub fn start_song(song: Arc<SongJob>) -> u64 {
+    let id = NEXT.fetch_add(1, Ordering::Relaxed);
+    let mut js = jobs();
+    // (the same song again, a Retry: its old row goes)
+    js.retain(|j| !matches!(&j.from, From::Song(s) if s.song.id == song.song.id));
+    js.push(Job {
+        id,
+        kind: Kind::Nam,
+        what: song.name(),
+        unit: None,
+        key: String::new(),
+        from: From::Song(song),
         ended: None,
     });
     id
@@ -225,7 +393,10 @@ fn stage(list: Vec<(Kind, Option<&'static Unit>, Phase, Option<&str>, Progress)>
 /// Every download forgotten (the ones under way cancelled).
 pub fn clear() {
     for j in jobs().drain(..) {
-        j.pick.cancel();
+        // (a song's download belongs to `crate::feedforge`: it carries on, off the card)
+        if j.pick().is_some() {
+            j.cancel();
+        }
     }
     OPEN.store(false, Ordering::Relaxed);
 }
@@ -329,7 +500,7 @@ pub fn stage_shot(name: &str) {
 
 pub fn cancel(id: u64) {
     if let Some(j) = jobs().iter().find(|j| j.id == id) {
-        j.pick.cancel();
+        j.cancel();
     }
 }
 
@@ -341,6 +512,14 @@ pub fn retry(id: u64) {
             return;
         };
         let j = js.remove(i);
+        if let From::Song(s) = &j.from {
+            let s = s.clone();
+            drop(js);
+            if let Some(next) = crate::feedforge::again(&s) {
+                start_song(next);
+            }
+            return;
+        }
         (j.key, j.kind, j.unit)
     };
     if !again.0.is_empty() {
@@ -357,7 +536,24 @@ pub fn views() -> Vec<View> {
     let now = Instant::now();
     let mut js = jobs();
     js.retain_mut(|j| {
-        let ph = j.pick.phase();
+        let pick = match &j.from {
+            From::Pick(p) => p,
+            From::Song(s) => {
+                let ph = s.phase();
+                if !ph.finished() {
+                    j.ended = None;
+                    return true;
+                }
+                let ended = *j.ended.get_or_insert(now);
+                return match ph {
+                    SongPhase::Done(_) => now.duration_since(ended) < DONE_FOR,
+                    SongPhase::Cancelled => now.duration_since(ended) < CANCELLED_FOR,
+                    // (a failure stays until it's dismissed or tried again)
+                    _ => true,
+                };
+            }
+        };
+        let ph = pick.phase();
         if !ph.finished() {
             j.ended = None;
             return true;
@@ -429,11 +625,11 @@ pub fn bar(p: &egui::Painter, r: Rect, f: Option<f32>, time: f64) {
 
 fn stage_colour(v: &View) -> Color32 {
     let th = t();
-    match v.phase {
-        Phase::Done(_) => th.hit,
-        Phase::Failed(..) => th.miss,
-        Phase::Cancelled { .. } => th.caption,
-        _ => th.accent_ink,
+    match v.tone() {
+        Tone::Done => th.hit,
+        Tone::Failed => th.miss,
+        Tone::Cancelled => th.caption,
+        Tone::Busy => th.accent_ink,
     }
 }
 
@@ -481,7 +677,7 @@ fn badge(ui: &Ui, list: &[View], left: f32, bottom: f32) {
         }
     );
     let st = Style::new(13.0, 700, th.text);
-    let cap = "TONE3000";
+    let cap = source_of(list);
     let cw = text::width(&ctx, cap, Style::caps(10.5, th.caption));
     let w = px(18.0) + px(10.0) + cw + px(10.0) + text::width(&ctx, &words, st) + px(18.0);
     let h = px(36.0);
@@ -559,9 +755,9 @@ fn card(
     text::caps(
         &p,
         &if busy > 0 {
-            format!("TONE3000 \u{b7} {busy} UNDER WAY")
+            format!("{} \u{b7} {busy} UNDER WAY", source_of(list))
         } else {
-            "TONE3000".into()
+            source_of(list).into()
         },
         pos2(x, card.min.y + pad),
         11.0,
@@ -624,7 +820,20 @@ fn row(ui: &Ui, r: Rect, v: &View, can_open: bool, time: f64) -> Option<Act> {
     let ctx = ui.ctx().clone();
     // the keys, from the right
     let mut keys: Vec<(&str, &str, bool)> = Vec::new();
+    if let Some(s) = &v.song {
+        match &s.phase {
+            SongPhase::Failed { again: true, .. } => keys.push(("Retry", "retry", true)),
+            SongPhase::Failed { link: Some(_), .. } => keys.push(("Open in browser", "browser", true)),
+            _ => {}
+        }
+        keys.push(if v.busy() {
+            ("Cancel", "cancel", false)
+        } else {
+            ("\u{d7}", "dismiss", false)
+        });
+    }
     match &v.phase {
+        _ if v.song.is_some() => {}
         Phase::Done(_) => {
             if can_open {
                 keys.push(("Open in the amp room", "open", true));
@@ -694,6 +903,8 @@ fn row(ui: &Ui, r: Rect, v: &View, can_open: bool, time: f64) -> Option<Act> {
     match v.bar() {
         Some(f) => {
             let words = match v.phase {
+                _ if v.song.is_some() && f.is_none() => "finding the file".into(),
+                _ if v.song.is_some() => v.line(),
                 Phase::Downloading { .. } => v.line(),
                 Phase::Measuring(_) => "matching its level".into(),
                 Phase::SigningIn => "signing in".into(),
@@ -716,7 +927,7 @@ fn row(ui: &Ui, r: Rect, v: &View, can_open: bool, time: f64) -> Option<Act> {
             );
         }
         None => {
-            text::draw(
+            let lr = text::draw(
                 &p,
                 &v.line(),
                 pos2(r.min.x, ly),
@@ -724,7 +935,7 @@ fn row(ui: &Ui, r: Rect, v: &View, can_open: bool, time: f64) -> Option<Act> {
                 Style::new(
                     12.0,
                     500,
-                    if matches!(v.phase, Phase::Failed(..)) {
+                    if v.tone() == Tone::Failed {
                         th.text
                     } else {
                         th.caption
@@ -732,12 +943,25 @@ fn row(ui: &Ui, r: Rect, v: &View, can_open: bool, time: f64) -> Option<Act> {
                 ),
                 Some(tw),
             );
+            // (why it didn't download, in full when the line was cut short)
+            if v.tone() == Tone::Failed {
+                interact(ui, lr, ("t3k-why", v.id), Sense::hover()).on_hover_text(v.line());
+            }
         }
     }
     match clicked {
         Some("cancel") => cancel(v.id),
         Some("retry") => retry(v.id),
         Some("dismiss") => dismiss(v.id),
+        Some("browser") => {
+            if let Some(SongView {
+                phase: SongPhase::Failed { link: Some(l), .. },
+                ..
+            }) = &v.song
+            {
+                crate::update::open_url(l);
+            }
+        }
         Some("open") => {
             dismiss(v.id);
             OPEN.store(false, Ordering::Relaxed);
@@ -985,5 +1209,79 @@ mod tests {
         assert_eq!(views().len(), 2);
         clear();
         assert!(views().is_empty());
+
+        // FeedForge songs on the same card: waiting, the file coming in, done, and why not
+        let song = |title: &str| qrs_feedforge::Song {
+            id: title.to_lowercase(),
+            title: title.into(),
+            artist: "Nine Lanterns".into(),
+            file_size_bytes: Some(20_000_000),
+            ..Default::default()
+        };
+        start_song(SongJob::staged(song("Kestrel"), SongPhase::Queued, 0));
+        let coming = start_song(SongJob::staged(
+            song("Glass Orchard"),
+            SongPhase::Downloading,
+            5_000_000,
+        ));
+        let vs = views();
+        assert_eq!(vs.len(), 2);
+        assert_eq!(source_of(&vs), "FEEDFORGE");
+        assert_eq!(vs[0].stage(), "FEEDFORGE \u{b7} WAITING ITS TURN");
+        assert_eq!(vs[0].name(), "Kestrel \u{b7} Nine Lanterns");
+        assert!(vs[0].busy() && vs[0].bar().is_none() && !vs[0].can_retry());
+        let d = view(coming).unwrap();
+        assert_eq!((d.stage(), d.short()), ("DOWNLOADING".into(), "25%".into()));
+        assert_eq!(d.line(), "5.0 of 20.0 MB");
+        assert_eq!(d.bar(), Some(Some(0.25)));
+        // Cancel reaches the song's own download
+        cancel(coming);
+        assert_eq!(view(coming).unwrap().stage(), "CANCELLED");
+        // with a TONE3000 pick beside them the card says DOWNLOADS
+        push(
+            String::new(),
+            Kind::Nam,
+            None,
+            Pick::staged(Phase::InBrowser, None, none),
+        );
+        assert_eq!(source_of(&views()), "DOWNLOADS");
+        clear();
+        let done = start_song(SongJob::staged(
+            song("Lowlands"),
+            SongPhase::Done(std::path::PathBuf::from("Lowlands.feedpak")),
+            20_000_000,
+        ));
+        let v = view(done).unwrap();
+        assert_eq!(v.stage(), "DOWNLOADED");
+        assert!(!v.busy() && v.line().starts_with("In your songs folder"));
+        // a host quickRS can't fetch from: no Retry (Open in browser instead); a broken download: Retry
+        let host = start_song(SongJob::staged(
+            song("Ninth Wave"),
+            SongPhase::Failed {
+                why: "quickRS can't fetch from www.mediafire.com.".into(),
+                link: Some("https://www.mediafire.com/x".into()),
+                again: false,
+            },
+            0,
+        ));
+        let broke = start_song(SongJob::staged(
+            song("Static Bloom"),
+            SongPhase::Failed {
+                why: "The download broke off: timed out.".into(),
+                link: None,
+                again: true,
+            },
+            0,
+        ));
+        assert!(!view(host).unwrap().can_retry() && view(broke).unwrap().can_retry());
+        assert_eq!(
+            view(host).unwrap().line(),
+            "quickRS can't fetch from www.mediafire.com."
+        );
+        assert_eq!(view(broke).unwrap().stage(), "DIDN'T DOWNLOAD");
+        // the same song started again takes its old row's place
+        start_song(SongJob::staged(song("Static Bloom"), SongPhase::Queued, 0));
+        assert_eq!(views().len(), 3);
+        clear();
     }
 }

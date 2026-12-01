@@ -230,6 +230,8 @@ impl QuickRs {
         };
         let mut state = AppState::new(&cc.egui_ctx, mode);
         crate::captures::init(&state.data.root, &state.config);
+        // (screenshots and silent runs ask FeedForge nothing, whatever the config says)
+        crate::feedforge::start(&state.config, &state.data.root, shots.is_none() && !args.silent);
         if shots.is_none() {
             // a recording a crash left in the airlock goes to the recordings folder (P23.13)
             crate::recording::recover_on_start(&mut state);
@@ -870,6 +872,7 @@ impl QuickRs {
             .map(|s| s.name.clone())
         {
             crate::downloads::stage_shot(&name);
+            crate::feedforge::stage_shot(&name);
         }
         theme::set_theme(shot_theme);
         self.setup = match page {
@@ -1080,6 +1083,16 @@ impl QuickRs {
                 self.lib.sel = 0;
                 // (from the top: a player shot before this one leaves the list scrolled to its song's row, past
                 // the end of the search's few rows, and the list drew empty)
+                self.lib.top = 0;
+                self.lib.refresh(&self.state);
+            }
+            shots::Page::Lib(what @ ("feedforge" | "feedforge_search")) => {
+                // (the made-up catalog: `crate::feedforge::stage_shot`; "search": searched, by artist)
+                self.lib.view = View::FeedForge;
+                let search = what == "feedforge_search";
+                self.lib.query = if search { "the paper".into() } else { String::new() };
+                self.lib.ff_sort = if search { 3 } else { 0 };
+                self.lib.sel = if search { 1 } else { 3 };
                 self.lib.top = 0;
                 self.lib.refresh(&self.state);
             }
@@ -1517,6 +1530,10 @@ impl eframe::App for QuickRs {
             } else {
                 self.open_settings("audio");
             }
+        }
+        // a FeedForge song arrived: its folder is read
+        if crate::feedforge::take_rescan() {
+            self.state.scan_soon();
         }
         self.state.refresh();
         self.check_setup();

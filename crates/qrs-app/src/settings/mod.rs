@@ -29,6 +29,7 @@
 
 mod audio;
 pub mod fastout;
+mod feedforge;
 mod guide;
 mod library;
 mod nam;
@@ -197,6 +198,8 @@ pub struct SettingsView {
     outputs_all: Vec<Choice>,
     /// The Neural Amp Modeler page's state (its guided setup's step, a TONE3000 pick, the key being typed).
     nam: nam::NamPage,
+    /// The Library page's FeedForge card (the key being typed, Replace key).
+    ff: feedforge::FeedForgeCard,
 }
 
 impl SettingsView {
@@ -238,6 +241,7 @@ impl SettingsView {
             inputs_all: Vec::new(),
             outputs_all: Vec::new(),
             nam: nam::NamPage::default(),
+            ff: feedforge::FeedForgeCard::default(),
         };
         v.show(section);
         v
@@ -356,6 +360,11 @@ impl SettingsView {
             self.scroll = 2000.0;
             return;
         }
+        if let Some(rest) = section.strip_prefix("feedforge") {
+            // (the screenshots: the Library page's FeedForge card, at its end)
+            self.show_feedforge(rest.trim_start_matches('_'));
+            return;
+        }
         // Neural Amp Modeler ("nam"; "nam_<state>": a screenshot of its setup's step or its management page)
         if let Some(rest) = section.strip_prefix("nam")
             && (rest.is_empty() || rest.starts_with('_'))
@@ -398,7 +407,7 @@ impl SettingsView {
         // typing a key: the box has the keys (Esc leaves it)
         let typing = st.ctx.memory(|m| {
             m.focused().is_some_and(|id| {
-                ["psarc", "sng", "t3k"]
+                ["psarc", "sng", "t3k", "ffp"]
                     .iter()
                     .any(|k| id == library::key_box_id(k))
             })
@@ -545,6 +554,7 @@ impl SettingsView {
             }
             "update" => crate::update::act(st, arg),
             "nam" => self.nam_act(st, arg),
+            "ff" => self.ff_act(st, arg),
             "set" => {
                 if let Some((k, v)) = arg.split_once(':') {
                     st.config.set(k, v);

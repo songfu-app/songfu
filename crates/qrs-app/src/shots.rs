@@ -770,6 +770,36 @@ impl Shots {
                 });
             }
         }
+        // FeedForge (new in this fork): Settings > Library's card in each state, its page in the library, and its
+        // downloads on the card; all made up (`crate::feedforge::stage_shot`), nothing is asked of FeedForge
+        let forge: [(&str, Page); 12] = [
+            ("70f_feedforge_off", Page::Settings("feedforge")),
+            ("70f_feedforge_notice", Page::Settings("feedforge")),
+            ("70f_feedforge_wrong", Page::Settings("feedforge")),
+            ("70f_feedforge_connected", Page::Settings("feedforge")),
+            ("70f_feedforge_expiring", Page::Settings("feedforge")),
+            ("70f_feedforge_expired", Page::Settings("feedforge")),
+            ("70f_feedforge_syncing", Page::Settings("feedforge")),
+            ("70f_feedforge_library", Page::Lib("feedforge")),
+            ("70f_feedforge_search", Page::Lib("feedforge_search")),
+            ("70f_feedforge_downloads", Page::Lib("feedforge")),
+            ("70f_feedforge_downloads_failed", Page::Lib("feedforge")),
+            ("70f_feedforge_downloads_done", Page::Lib("feedforge")),
+        ];
+        for th in [mid, ThemeName::Daylight] {
+            for (name, page) in forge {
+                plan.push(Shot {
+                    name: if th == mid {
+                        name.to_string()
+                    } else {
+                        format!("{name}-{}", th.key())
+                    },
+                    theme: th,
+                    page,
+                    pointer: None,
+                });
+            }
+        }
         // without the `lessons` feature (the shared build, D50) there's no Lessons page, lesson or coach to shoot
         if !cfg!(feature = "lessons") {
             plan.retain(|s| {

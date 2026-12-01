@@ -28,6 +28,7 @@ mod devswap;
 mod dialogs;
 mod downloads;
 mod drive;
+mod feedforge;
 mod gallery;
 mod gearindex;
 mod gpu;

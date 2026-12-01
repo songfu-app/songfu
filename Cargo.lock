@@ -3518,6 +3518,7 @@ dependencies = [
  "image",
  "qrs-analysis",
  "qrs-audio",
+ "qrs-feedforge",
  "qrs-formats",
  "qrs-library",
  "qrs-ui",

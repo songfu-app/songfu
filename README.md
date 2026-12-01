@@ -67,6 +67,9 @@ carry over. From 0.3.0 on, quickRS updates itself. See
   and the amp room.
 * [Playing](docs/PLAYING.md): tab, highway, loops, slow-down, note by note, ear
   mode, takes, recording, scoring, pitch and stems.
+* [FeedForge in the library](docs/FEEDFORGE.md) (experimental, off unless you
+  turn it on): feedforge.org's catalog listed next to your songs, and a song
+  downloaded with one click, with your own access key.
 * [Updating](docs/UPDATING.md), including coming from 0.1.0.
 * [Troubleshooting](docs/TROUBLESHOOTING.md), and how to report a bug.
 

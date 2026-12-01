@@ -206,6 +206,26 @@ fn a_download_link_is_asked_by_post_and_a_gone_song_says_so() {
 }
 
 #[test]
+fn a_sync_told_to_stop_asks_nothing_more_and_the_next_one_carries_on() {
+    static STOP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+    let s = serve(|req, _| five_pages(req));
+    let (c, path, clock) = (s.client(), temp("stop"), FakeClock::new());
+    let mut cat = Catalog::load(&path);
+    let pace = Pace {
+        stop: Some(&STOP),
+        ..Pace::default()
+    };
+    let out = sync(&c, &mut cat, &path, &clock, pace, &mut |_| {}).unwrap();
+    assert!(!out.finished);
+    assert_eq!((out.requests, s.seen().len()), (0, 0));
+
+    STOP.store(false, std::sync::atomic::Ordering::Relaxed);
+    let out = sync(&c, &mut cat, &path, &clock, pace, &mut |_| {}).unwrap();
+    assert!(out.finished);
+    assert_eq!(cat.songs.len(), 50);
+}
+
+#[test]
 fn a_walk_cut_off_after_two_pages_carries_on_and_asks_for_each_page_once() {
     let s = serve(|req, _| five_pages(req));
     let (c, path, clock) = (s.client(), temp("walk"), FakeClock::new());
