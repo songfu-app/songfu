@@ -3922,7 +3922,12 @@ impl PlayerView {
         } else {
             String::new()
         };
-        let more = format!("  ·  {}{capo}", self.chart.arr.tuning_name());
+        // (a part with nothing charted has no tuning to name: only what was written for it would be tuned to)
+        let more = if self.chart.playalong() {
+            String::new()
+        } else {
+            format!("  ·  {}{capo}", self.chart.arr.tuning_name())
+        };
         // the tuning is cut short before the transpose keys are (P37.9): room kept for "− +12 +" after it
         let keep = snap(
             px(10.0) + 2.0 * px(22.0) + text::width(&ctx, "+12", Style::new(13.0, 800, th.text)) + px(4.0),

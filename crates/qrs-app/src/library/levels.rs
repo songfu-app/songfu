@@ -16,6 +16,16 @@ pub const PLAYALONG: &str = "play-along";
 pub const PLAYALONG_TIP: &str = "Play-along: nothing is charted for this song. Its audio plays with bars, loops and speed, and \
                                  there is no level and no score";
 
+/// What a play-along part says under its name, where a charted part has its tuning: what the song has to play
+/// along with. ("E Standard" would mean nothing: no tab is written for it.)
+pub fn playalong_line(e: &SongEntry) -> String {
+    match e.stems {
+        0 => "no tab yet".into(),
+        1 => "1 stem, no tab yet".into(),
+        n => format!("{n} stems, no tab yet"),
+    }
+}
+
 /// The key that plays a part: "Play Lead", or "Play along" for a part with nothing charted.
 pub fn play_label(part: Option<&PartEntry>) -> String {
     match part {
@@ -184,6 +194,11 @@ mod tests {
         assert_eq!(play_label(Some(&along)), "Play along");
         assert_eq!(play_label(Some(&part("Lead", false, Some(4)))), "Play Lead");
         assert_eq!(play_label(None), "Play");
+        // under its name: what there is to play along with, not a tuning
+        assert_eq!(playalong_line(&e), "no tab yet");
+        let stems = |stems| SongEntry { stems, ..e.clone() };
+        assert_eq!(playalong_line(&stems(1)), "1 stem, no tab yet");
+        assert_eq!(playalong_line(&stems(6)), "6 stems, no tab yet");
         // beside a charted part the song has that part's level, and the tip names both
         let e = SongEntry {
             arrangements: vec![along, part("Lead", false, Some(4))],

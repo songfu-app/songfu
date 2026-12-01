@@ -317,6 +317,9 @@ quickRS treats any such part as a **play-along**.
 
 * In the library the song says *play-along* where others have their level. It
   is in no difficulty band, and its key reads *Play along*.
+* Where a charted part shows its tuning, a play-along part says what there is
+  to play along with: *6 stems, no tab yet* for a song whose instruments are on
+  separate faders, *no tab yet* for one mixed track.
 * In the song, everything that does not need notes works as ever: the stems,
   loops (`[` and `]`), slowing down, the bar numbers, sections, lyrics, the
   tuner and recording.

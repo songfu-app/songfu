@@ -56,8 +56,48 @@ Jobs:
 - `{"kind": "beats", "pack": "/full/path/Song.feedpak"}` for a folder pack or a zipped one. A timeline the
   pack came with is kept inside it.
 - `{"kind": "beats_undo", "pack": "..."}` puts the pack's own beats back.
+- `{"kind": "tags", "pack": "...", "source": "/full/path/song.mp3"}` reads an audio file's tags and cover into a
+  song that exists (below).
 
 Jobs run one at a time, in order: the models want the whole GPU. Requests from another machine are refused.
+
+## What a song is called
+
+An import reads the audio file's own tags and uses the file's name only for what the tags leave out. No model
+and no network.
+
+| Manifest key | From | Rule |
+|---|---|---|
+| `title`, `artist`, `album` | the tag | one line, control characters out, at most 300 characters |
+| `album_artist` | the tag | only when it differs from the artist |
+| `year` | the tag's year or date | the first four digits that make a year from 1000 to 2999 |
+| `track`, `disc` | the tag ("3", "3/12") | a number, 1 or more |
+| `genres` | every genre value | split on ";" and "/", no repeats, at most 20 of 100 characters each |
+| `isrc` | the tag | 12 characters, hyphens removed, only when it has an ISRC's shape |
+| `cover` | the front cover, else any picture | its middle square at 600 by 600, written as `cover.jpg` |
+
+From the file's name: underscores become spaces; a video site's id in square brackets at the end is dropped; so
+are the words such sites add ("Official Video", "(Remastered 2011)", "[HD]"); a leading "03 - " or "03. " is the
+track number; with " - " in what is left, the part before the first one is the artist.
+
+The manifest records where each value came from, in a key other readers ignore:
+
+```yaml
+metadata_sources:
+  title: tag
+  artist: filename
+```
+
+A new value replaces a stored one only when its source ranks at least as high: `user` (the person typed it),
+then `tag`, `lookup`, `filename`. A value with no recorded source is kept as it is. So the `tags` job, or
+`songengine tags PACK FILE`, can be run on any song without undoing an edit or changing a pack someone else made.
+
+Reading never fails a job. A file tinytag cannot read, a damaged tag, a picture over 20 MB or one FFmpeg cannot
+decode gives fewer values, with one line in the log. `artist` is empty when nobody knows it. The folder is still
+named "Unknown Artist - Title", as quickRS names its own, and tag text reaches a path only through that name's
+sanitiser.
+
+A worker reads the tags from the audio it is sent, so a song comes out the same wherever it is made.
 
 ## A worker for another machine
 
@@ -97,3 +137,6 @@ install.
 
 MIT, as quickRS. Defaults are only models whose licence allows commercial use: Demucs (MIT, with its MIT
 `htdemucs` weights) and Beat This (MIT). `GET /v1/models` lists each one's licence.
+
+Tags are read with [tinytag](https://github.com/tinytag/tinytag) (MIT, pure Python, no dependencies of its
+own), pinned in `uv.lock`.

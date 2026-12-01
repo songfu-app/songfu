@@ -237,6 +237,11 @@ song* still works and makes a plain play-along.
 
 ![A job on the song engine's card](../screenshots/engine-jobs.png)
 
+The engine names the song from the file's own tags: title, artist, album, year
+and the cover picture inside the file. The file's name is used only for what
+the tags leave out, with a video site's leftovers ("Official Audio", an id in
+square brackets) taken off.
+
 A song is never written over. Adding a file whose song is in the folder
 already says *ALREADY IN YOUR LIBRARY* and changes nothing. *Add as a copy*
 makes a second song beside it, named with `(2)`.

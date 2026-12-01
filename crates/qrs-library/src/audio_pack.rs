@@ -54,17 +54,19 @@ pub fn audio_ext(path: &Path) -> Option<String> {
 /// ("03 - Title", "03. Title"), underscores as spaces, and a video site's id in square brackets at the end left
 /// out. No " - ": the whole name is the title and the artist is empty.
 pub fn names_from_file(stem: &str) -> (String, String) {
-    let mut s = stem.replace('_', " ");
-    // "... [dQw4w9WgXcQ]": an 11-character id a downloader appended
+    let mut s = stem.to_string();
+    // "... [dQw4w9WgXcQ]": an 11-character id a downloader appended (taken off before underscores become
+    // spaces: an id may hold one of its own)
     if let Some(i) = s.rfind('[')
         && s.trim_end().ends_with(']')
         && s.trim_end().len() - i == 13
         && s[i + 1..s.trim_end().len() - 1]
             .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '-')
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
     {
         s.truncate(i);
     }
+    let s = s.replace('_', " ");
     let s = s.split_whitespace().collect::<Vec<_>>().join(" ");
     // a leading track number: "03 - Title", "03. Title" (a band's own number, "3 Doors Down", has neither)
     let digits = s.chars().take_while(char::is_ascii_digit).count();
@@ -214,6 +216,11 @@ mod tests {
         // a downloader's leftovers: underscores, and the video's id in brackets
         assert_eq!(
             n("Some_Band_-_A_Song_Title [dQw4w9WgXcQ]"),
+            ("A Song Title".into(), "Some Band".into())
+        );
+        // (an id with an underscore of its own is still an id)
+        assert_eq!(
+            n("Some_Band_-_A_Song_Title [KwIC6B_dvW4]"),
             ("A Song Title".into(), "Some Band".into())
         );
         // a track number in front

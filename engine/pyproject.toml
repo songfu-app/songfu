@@ -9,6 +9,7 @@ dependencies = [
     "numpy>=2.0",
     "pyyaml>=6.0",
     "soundfile>=0.13",
+    "tinytag>=2.3.2,<3",
 ]
 
 [project.optional-dependencies]
