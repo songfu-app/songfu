@@ -3206,9 +3206,15 @@ impl LibView {
                 Align2::LEFT_BOTTOM,
                 Some(rect.width() * 0.5),
             );
+            // (a part with nothing charted has no tuning to speak of: what the song has to play along with)
+            let under = if a.playalong {
+                levels::playalong_line(&e)
+            } else {
+                a.tuning.clone()
+            };
             txt(
                 &p,
-                &a.tuning,
+                &under,
                 pos2(rect.min.x + px(52.0), mid),
                 13.0,
                 th.caption,

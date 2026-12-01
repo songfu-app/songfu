@@ -7,7 +7,7 @@ use qrs_formats::model::{Arrangement, Techs};
 use serde::{Deserialize, Serialize};
 
 /// Bumped whenever the sums below change: songs indexed with an older one are read again (kept on the list meanwhile).
-pub const LEVEL_VERSION: u32 = 2; // (2: a part with nothing charted has no level, it's a play-along)
+pub const LEVEL_VERSION: u32 = 3; // (2: a part with nothing charted has no level, it's a play-along; 3: a song's stems are counted)
 
 /// Whether a part has anything charted to play: at least one note or chord. A part with none is a play-along
 /// (a song made from audio alone has one): it has no level and nothing to score.

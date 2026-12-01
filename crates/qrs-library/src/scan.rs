@@ -70,6 +70,9 @@ pub struct SongEntry {
     /// The `difficulty::LEVEL_VERSION` the parts' levels were worked out with (0: none yet).
     #[serde(default)]
     pub level_v: u32,
+    /// How many stems a feedpak's mixer offers (its instruments on separate faders; 0 for one mixed track).
+    #[serde(default)]
+    pub stems: u8,
 }
 
 impl SongEntry {
@@ -207,6 +210,9 @@ fn entry_of(pkg: &mut Package, path: &Path, size: u64, mtime: f64, song_key: &st
     e.year = pkg.year();
     e.length = pkg.duration();
     e.source_id = pkg.feedpak_ref().map(|f| f.source_id()).unwrap_or_default();
+    e.stems = pkg
+        .feedpak_ref()
+        .map_or(0, |f| f.mix_stems().len().min(255) as u8);
     let infos = pkg.arrangements.clone();
     for a in &infos {
         // the part's level from its full chart (D137: read once here, kept in the index)
@@ -469,7 +475,13 @@ mod tests {
 
     /// A folder feedpak with these parts (name, the chart's notes as JSON); the audio isn't needed to list it.
     fn write_pack(dir: &Path, title: &str, parts: &[(&str, &str)]) {
+        write_pack_with_stems(dir, title, parts, &[]);
+    }
+
+    /// The same, with these stems beside the full mix (their files are there, and empty).
+    fn write_pack_with_stems(dir: &Path, title: &str, parts: &[(&str, &str)], stems: &[&str]) {
         std::fs::create_dir_all(dir.join("arrangements")).unwrap();
+        std::fs::create_dir_all(dir.join("stems")).unwrap();
         let mut manifest = format!(
             "feedpak_version: \"1.0.0\"\ntitle: \"{title}\"\nartist: \"Example Artist\"\nduration: 8.0\narrangements:\n"
         );
@@ -488,6 +500,10 @@ mod tests {
             .unwrap();
         }
         manifest += "stems:\n  - id: full\n    file: stems/full.ogg\n    default: true\n";
+        for id in stems {
+            manifest += &format!("  - id: {id}\n    file: stems/{id}.ogg\n    default: true\n");
+            std::fs::write(dir.join(format!("stems/{id}.ogg")), b"").unwrap();
+        }
         std::fs::write(dir.join("manifest.yaml"), manifest).unwrap();
     }
 
@@ -502,6 +518,13 @@ mod tests {
             &songs.join("Audio Only.feedpak"),
             "Audio Only",
             &[("Play along", "[]")],
+        );
+        // the same with its instruments separated
+        write_pack_with_stems(
+            &songs.join("With Stems.feedpak"),
+            "With Stems",
+            &[("Play along", "[]")],
+            &["drums", "bass", "vocals"],
         );
         // a song with a charted part beside an empty one
         write_pack(
@@ -527,6 +550,9 @@ mod tests {
         assert!(audio.playalong(), "every part is a play-along");
         assert_eq!(audio.arrangements.len(), 1);
         assert!(audio.arrangements[0].playalong && audio.arrangements[0].level.is_none());
+        // its stems are counted (the full mix isn't one of them), for the library to say they are there
+        assert_eq!((audio.stems, song("With Stems").stems), (0, 3));
+        assert!(song("With Stems").playalong());
 
         let half = song("Half Charted");
         assert!(half.playable() && !half.playalong(), "one part is charted");
