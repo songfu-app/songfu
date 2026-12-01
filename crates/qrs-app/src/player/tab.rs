@@ -2615,6 +2615,7 @@ mod tests {
                 held: None,
                 numerals: None,
                 score: Score::Staff,
+                lyrics: &[],
             };
             let mut tv = TabView::default();
             tv.layout(&ctx, &c, PRect::new(40.0, 40.0, 900.0, 600.0));
