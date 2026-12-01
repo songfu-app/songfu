@@ -135,7 +135,12 @@ audio and the song. Its work folder is also emptied every time it starts.
 
 - A job from another machine cannot name files on the worker: it sends its audio.
 - Tokens are kept as hashes in `~/.songengine/worker.json` (`SONGENGINE_HOME` moves it).
-  `songengine serve --unpair` forgets every paired machine.
+- Several machines can pair, one code each: when a code is used the worker shows the next. A paired machine
+  sees, cancels and collects only its own jobs; another machine's job is, to it, no job at all. Jobs from all of
+  them run one at a time, in the order they came.
+- `songengine serve --paired` lists the paired machines. `songengine serve --unpair NAME` forgets one, and
+  `--unpair` with no name forgets them all. Both can be run beside a worker that is up: it takes the change up
+  without a restart, and its work is not touched.
 - The link is plain http: use it on your own network. Across networks, reach it through an SSH tunnel or a
   private network such as Tailscale.
 

@@ -47,13 +47,17 @@ class Engine:
         self.worker = worker
         self.uploads: dict[str, str] = {}  # job id -> upload id
 
-    def start_upload_job(self, body: dict[str, Any]) -> Job:
-        """An import of audio that was uploaded: made in the upload's own folder, collected with `/result`."""
+    def start_upload_job(self, body: dict[str, Any], owner: str | None = None) -> Job:
+        """An import of audio that was uploaded: made in the upload's own folder, collected with `/result`.
+        `owner`: the paired machine asking, which must be the one that sent the upload."""
         if self.worker is None:
             raise JobError("this engine takes no uploads: it isn't running as a worker")
         if body.get("kind") != "import":
             raise JobError("a job from an upload is an import")
         uid = str(body.get("upload") or "")
+        if self.worker.owner_of(uid) != owner:
+            # (another machine's upload is, to this one, not there at all)
+            raise JobError("that upload isn't here (it was used, cancelled, or the worker restarted)")
         source = self.worker.audio_of(uid)
         options = body.get("options") if isinstance(body.get("options"), dict) else {}
         worker = self.worker
@@ -69,7 +73,7 @@ class Engine:
             (source.parent / source.name).unlink(missing_ok=True)  # the audio has done its work
             return result
 
-        job = self.jobs.submit("import", run, {"upload": uid})
+        job = self.jobs.submit("import", run, {"upload": uid}, owner=owner)
         self.uploads[job.id] = uid
         return job
 
@@ -152,8 +156,17 @@ def make_handler(engine: Engine):
                 return False
             return True
 
+        def _owner(self) -> str | None:
+            """Which paired machine is asking (its key in the worker's list); None for this machine itself."""
+            if self._is_local() or engine.worker is None:
+                return None
+            return engine.worker.who(self._token())
+
         def _job(self, job_id: str) -> Job | None:
             job = engine.jobs.get(job_id)
+            # (a paired machine has only its own jobs: another's is, to it, no job at all)
+            if job is not None and not self._is_local() and job.owner != self._owner():
+                job = None
             if job is None:
                 self._send(404, {"ok": False, "error": "no such job"})
             return job
@@ -204,7 +217,11 @@ def make_handler(engine: Engine):
             elif parts == ["v1", "models"]:
                 self._send(200, {"ok": True, "models": engine.models()})
             elif parts == ["v1", "jobs"]:
-                self._send(200, {"ok": True, "jobs": [j.public() for j in engine.jobs.all()]})
+                mine = engine.jobs.all()
+                if not self._is_local():
+                    owner = self._owner()
+                    mine = [j for j in mine if j.owner == owner]
+                self._send(200, {"ok": True, "jobs": [j.public() for j in mine]})
             elif len(parts) == 3 and parts[:2] == ["v1", "jobs"]:
                 if job := self._job(parts[2]):
                     self._send(200, {"ok": True, "job": job.public()})
@@ -235,7 +252,7 @@ def make_handler(engine: Engine):
                     if engine.worker is None:
                         raise JobError("this engine takes no uploads: it isn't running as a worker")
                     n = int(self.headers.get("Content-Length") or 0)
-                    uid = engine.worker.new_upload(self.headers.get("X-File-Name") or "song", self.rfile, n)
+                    uid = engine.worker.new_upload(self.headers.get("X-File-Name") or "song", self.rfile, n, self._owner())
                 except (ValueError, JobError) as e:
                     self._send(400, {"ok": False, "error": str(e)})
                     return
@@ -249,7 +266,7 @@ def make_handler(engine: Engine):
                     if not isinstance(body, dict):
                         raise ValueError("a job is a JSON object")
                     if "upload" in body:
-                        job = engine.start_upload_job(body)
+                        job = engine.start_upload_job(body, self._owner())
                     elif not self._is_local():
                         raise JobError("a job from another machine sends its audio: it can't name files on this one")
                     else:

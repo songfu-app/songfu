@@ -403,9 +403,20 @@ on a song that is already in your folder.
 
 * *Forget this worker* in Settings deletes the token from the credential store
   and the address from `config.json`.
-* On the worker, `uv run songengine serve --unpair` forgets every computer
-  paired with it. A computer forgotten there is told so the next time, and
-  pairs again with a new code.
+* On the worker, `uv run songengine serve --paired` lists the computers
+  paired with it, `uv run songengine serve --unpair "NAME"` forgets one, and
+  `--unpair` with no name forgets them all. This can be done while the worker
+  is running. A computer forgotten there is told so the next time, and pairs
+  again with a new code.
+
+#### More than one computer
+
+Several computers can pair with one worker. Each uses one code: when a code is
+used, the worker shows the next. Their songs are made one at a time, in the
+order they arrive. A paired computer sees and collects only its own songs.
+
+A worker is meant for the computers of one household or one band, on a network
+you trust. It has no accounts and no limits for each computer.
 
 ![A paired worker that isn't answering](../screenshots/engine-worker-away.png)
 
