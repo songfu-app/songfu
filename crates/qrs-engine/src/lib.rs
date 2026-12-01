@@ -108,6 +108,10 @@ pub struct Model {
     pub installed: bool,
     #[serde(default)]
     pub about: String,
+    /// For a model whose licence forbids commercial use: what that means for the person, to show before the
+    /// model is first used.
+    #[serde(default)]
+    pub terms: String,
 }
 
 /// What an import makes besides the song's audio.
@@ -117,6 +121,11 @@ pub struct ImportOptions {
     pub beats: bool,
     /// The stem model's id (None: the engine's default).
     pub stem_model: Option<String>,
+    /// The beat model's id (None: the engine's default).
+    pub beat_model: Option<String>,
+    /// The ids of models licensed for non-commercial use only that the person agreed to use. The engine refuses
+    /// such a model in a job that doesn't list it.
+    pub noncommercial_ok: Vec<String>,
     /// A song of this name is there already: make "Title (2)" beside it (false: the job fails, saying so).
     pub copy: bool,
 }
@@ -127,6 +136,8 @@ impl Default for ImportOptions {
             stems: true,
             beats: true,
             stem_model: None,
+            beat_model: None,
+            noncommercial_ok: Vec::new(),
             copy: false,
         }
     }
@@ -138,6 +149,12 @@ impl ImportOptions {
         let mut opts = json!({"stems": self.stems, "beats": self.beats});
         if let Some(m) = &self.stem_model {
             opts["stem_model"] = json!(m);
+        }
+        if let Some(m) = &self.beat_model {
+            opts["beat_model"] = json!(m);
+        }
+        if !self.noncommercial_ok.is_empty() {
+            opts["noncommercial_ok"] = json!(self.noncommercial_ok);
         }
         if self.copy {
             opts["if_exists"] = json!("copy");

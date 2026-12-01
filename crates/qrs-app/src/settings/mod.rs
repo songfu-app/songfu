@@ -33,6 +33,7 @@ pub mod fastout;
 mod feedforge;
 mod guide;
 mod library;
+mod models;
 mod nam;
 pub mod nav;
 mod pages;
@@ -203,6 +204,8 @@ pub struct SettingsView {
     ff: feedforge::FeedForgeCard,
     /// The Library page's Song engine card (what it last found).
     engine: engine::EngineCard,
+    /// The Library page's Models card (a question that is up).
+    models: models::ModelsCard,
 }
 
 impl SettingsView {
@@ -246,6 +249,7 @@ impl SettingsView {
             nam: nam::NamPage::default(),
             ff: feedforge::FeedForgeCard::default(),
             engine: engine::EngineCard::default(),
+            models: models::ModelsCard::default(),
         };
         v.show(section);
         v
@@ -560,6 +564,7 @@ impl SettingsView {
             "nam" => self.nam_act(st, arg),
             "ff" => self.ff_act(st, arg),
             "engine" => self.engine_act(st, arg),
+            "models" => self.models_act(st, arg),
             "set" => {
                 if let Some((k, v)) = arg.split_once(':') {
                     st.config.set(k, v);

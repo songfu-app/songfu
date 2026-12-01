@@ -1,0 +1,358 @@
+//! Settings › Library's MODELS card (new in this fork): which model does each step of making a song, with each
+//! model's licence. A step's default always allows commercial use. A model that doesn't is never used until the
+//! person has read what its licence means and agreed, and the engine checks that again for every job
+//! (`engine/src/songengine/models.py`). The list comes from the engine that makes the songs.
+
+use eframe::egui;
+use egui::{Align2, Rect, Sense, Ui, pos2, vec2};
+use qrs_engine::Model;
+use qrs_ui::paint;
+use qrs_ui::text::{self, Style};
+use qrs_ui::theme::t;
+use qrs_ui::units::px;
+use qrs_ui::widgets::{self, ButtonStyle, interact};
+
+use super::{SettingsView, caption_lines, snap};
+use crate::enginejobs as engine;
+use crate::state::{AppState, AudioMode};
+
+#[derive(Default)]
+pub struct ModelsCard {
+    card_h: f32,
+    /// A non-commercial model the person picked and hasn't agreed to yet: (step, id).
+    asking: Option<(String, String)>,
+}
+
+/// The words beside a model's name: its licence, and what it allows.
+pub fn licence_words(m: &Model) -> String {
+    if m.commercial {
+        format!("{}  \u{b7}  commercial use allowed", m.licence)
+    } else {
+        format!("{}  \u{b7}  non-commercial only", m.licence)
+    }
+}
+
+/// What picking a model does: nothing (it is the one in use), choose it, or ask first (its licence forbids
+/// commercial use and the person hasn't agreed to it).
+#[derive(Debug, PartialEq)]
+pub enum Pick {
+    Already,
+    Choose,
+    Ask,
+}
+
+pub fn pick(m: &Model, in_use: bool, agreed: &[String]) -> Pick {
+    if in_use {
+        Pick::Already
+    } else if !m.commercial && !agreed.iter().any(|a| *a == m.id) {
+        Pick::Ask
+    } else {
+        Pick::Choose
+    }
+}
+
+impl SettingsView {
+    pub(super) fn draw_models(&mut self, ui: &mut Ui, st: &mut AppState, body: Rect) -> f32 {
+        let th = t();
+        let p = ui.painter().clone();
+        let ctx = ui.ctx().clone();
+        let pad = px(22.0);
+        let wd_all = snap(body.width().min(760.0));
+        let h = if self.models.card_h > 0.0 {
+            self.models.card_h
+        } else {
+            px(300.0)
+        };
+        let card = Rect::from_min_size(body.min, vec2(wd_all, h));
+        paint::card(&p, card, 24.0, false);
+        let (x, wd) = (card.min.x + pad, card.width() - 2.0 * pad);
+        let mut y = self.heading(
+            &p,
+            "MODELS",
+            x,
+            card.min.y + pad,
+            Some(card.max.x - pad),
+            "which one does each step; a default always allows commercial use",
+            "",
+        );
+        let shots = st.audio_mode == AudioMode::Shots;
+        let found = engine::models_view(&st.config, !shots, &ctx);
+        let agreed = engine::agreed(&st.config);
+        // (the shot of the question: the made-up model picked and not yet agreed to)
+        if shots
+            && self.models.asking.is_none()
+            && let Some(Ok(list)) = &found
+            && let Some(m) = list.iter().find(|m| !m.commercial)
+        {
+            self.models.asking = Some((m.step.clone(), m.id.clone()));
+        }
+        match &found {
+            None => {
+                y = caption_lines(&p, "Asking the song engine\u{2026}", x, y, wd, 13.0, 1);
+                ctx.request_repaint_after(std::time::Duration::from_millis(500));
+            }
+            Some(Err(_)) => {
+                y = caption_lines(
+                    &p,
+                    "No song engine is answering, so its models can't be listed. Start the engine above, or pair a \
+                     worker. Until then songs are added as plain play-alongs, with no model.",
+                    x,
+                    y,
+                    wd,
+                    13.0,
+                    3,
+                );
+                ctx.request_repaint_after(std::time::Duration::from_secs(2));
+            }
+            Some(Ok(list)) => {
+                for (n, (step, title, _)) in engine::STEPS.iter().enumerate() {
+                    let of_step: Vec<&Model> = list.iter().filter(|m| m.step == *step).collect();
+                    if of_step.is_empty() {
+                        continue;
+                    }
+                    if n > 0 {
+                        y += px(10.0);
+                        p.hline(x..=x + wd, y, (1.0, th.divider));
+                        y += px(14.0);
+                    }
+                    y = text::caps(
+                        &p,
+                        title,
+                        pos2(x, y),
+                        11.0,
+                        th.caption,
+                        Align2::LEFT_TOP,
+                        Some(wd),
+                    )
+                    .max
+                    .y + px(6.0);
+                    let chosen = engine::chosen_model(&st.config, step);
+                    let in_use = engine::picked(list, step, chosen.as_deref()).map(|m| m.id.clone());
+                    // a choice this engine doesn't have (it was made with another one): said, and its default used
+                    if let Some(id) = chosen
+                        .as_deref()
+                        .filter(|id| !of_step.iter().any(|m| m.id == *id))
+                    {
+                        y = caption_lines(
+                            &p,
+                            &format!("Your choice, {id}, isn't in this engine: its default is used."),
+                            x,
+                            y,
+                            wd,
+                            13.0,
+                            2,
+                        ) + px(4.0);
+                    }
+                    for m in of_step {
+                        y = self.model_row(
+                            ui,
+                            st,
+                            x,
+                            y,
+                            wd,
+                            m,
+                            in_use.as_deref() == Some(m.id.as_str()),
+                            &agreed,
+                        );
+                    }
+                }
+            }
+        }
+        let h = y + pad - card.min.y;
+        if (h - self.models.card_h).abs() > 0.5 {
+            self.models.card_h = h;
+            ctx.request_repaint();
+        }
+        card.min.y + h
+    }
+
+    /// One model: a mark when it is the one in use, its name and licence, what it is, and (when it was picked and
+    /// its licence needs agreeing to) the question. Returns the y under it.
+    #[allow(clippy::too_many_arguments)]
+    fn model_row(
+        &mut self,
+        ui: &mut Ui,
+        st: &mut AppState,
+        x: f32,
+        y: f32,
+        wd: f32,
+        m: &Model,
+        in_use: bool,
+        agreed: &[String],
+    ) -> f32 {
+        let th = t();
+        let p = ui.painter().clone();
+        let ctx = ui.ctx().clone();
+        let asking = self
+            .models
+            .asking
+            .as_ref()
+            .is_some_and(|(s, id)| *s == m.step && *id == m.id);
+        let tx = x + px(34.0);
+        let tw = wd - px(34.0) - px(10.0);
+        // (measured before it is drawn, for the row's own background and click)
+        let about_lines = text::wrap(&ctx, &m.about, Style::new(13.0, 500, th.caption), tw)
+            .len()
+            .clamp(1, 2);
+        let row_h = px(12.0) + px(22.0) + about_lines as f32 * px(18.0) + px(10.0);
+        let row = Rect::from_min_size(pos2(x - px(8.0), y), vec2(wd + px(16.0), row_h));
+        let resp = interact(ui, row, ("model-row", &m.step, &m.id), Sense::click());
+        if in_use {
+            paint::raised(&p, row, Some(14.0), 3.0, paint::Fill::Base, 0.0);
+        } else if resp.hovered() {
+            paint::raised(&p, row, Some(14.0), 2.0, paint::Fill::Base, 0.0);
+            ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        // the mark: filled for the model in use
+        let c = pos2(x + px(12.0), y + px(12.0) + px(11.0));
+        p.circle_stroke(
+            c,
+            px(7.0),
+            (px(1.5), if in_use { th.accent_ink } else { th.caption }),
+        );
+        if in_use {
+            p.circle_filled(c, px(3.5), th.accent_ink);
+        }
+        let name = text::draw(
+            &p,
+            &m.name,
+            pos2(tx, y + px(12.0)),
+            Align2::LEFT_TOP,
+            Style::new(15.0, 800, if in_use { th.accent_ink } else { th.text }),
+            Some(tw * 0.55),
+        );
+        let mut words = licence_words(m);
+        if !m.installed {
+            words += "  \u{b7}  not installed";
+        }
+        text::draw(
+            &p,
+            &words,
+            pos2(x + wd - px(10.0), name.center().y),
+            Align2::RIGHT_CENTER,
+            Style::new(12.0, 600, if m.commercial { th.caption } else { th.miss }),
+            Some(tw * 0.43),
+        );
+        let mut y2 = caption_lines(&p, &m.about, tx, name.max.y + px(2.0), tw, 13.0, 2);
+        y2 = y2.max(row.max.y - px(10.0)) + px(10.0);
+        if resp.clicked() {
+            match pick(m, in_use, agreed) {
+                Pick::Already => {}
+                Pick::Choose => self.acts.push(format!("models:pick:{}:{}", m.step, m.id)),
+                Pick::Ask => self.models.asking = Some((m.step.clone(), m.id.clone())),
+            }
+        }
+        if !asking {
+            return y2 + px(4.0);
+        }
+        // -- the question: what the licence means, and the two answers
+        let terms = if m.terms.trim().is_empty() {
+            "Its licence does not allow commercial use."
+        } else {
+            m.terms.trim()
+        };
+        let q = format!(
+            "{} is licensed {}. {} A song made with it records that. Models that allow commercial use stay the \
+             default for everything else.",
+            m.name, m.licence, terms
+        );
+        let qs = Style::new(13.0, 600, th.text);
+        let mut qy = y2 + px(6.0);
+        for line in text::wrap(&ctx, &q, qs, tw) {
+            qy = text::draw(&p, &line, pos2(tx, qy), Align2::LEFT_TOP, qs, None)
+                .max
+                .y;
+        }
+        qy += px(10.0);
+        let bh = px(40.0);
+        let style = ButtonStyle {
+            size: 13.0,
+            r: Some(12.0),
+            ..Default::default()
+        };
+        let yes = "Use it for my own practice";
+        let bw = widgets::button_width(&ctx, yes, "", 13.0, false);
+        self.button(
+            ui,
+            Rect::from_min_size(pos2(tx, qy), vec2(bw, bh)),
+            yes,
+            "",
+            &format!("models:agree:{}:{}", m.step, m.id),
+            ButtonStyle {
+                primary: true,
+                ..style
+            },
+        );
+        let no = "Keep the one I have";
+        let nw = widgets::button_width(&ctx, no, "", 13.0, false);
+        self.button(
+            ui,
+            Rect::from_min_size(pos2(tx + bw + px(10.0), qy), vec2(nw, bh)),
+            no,
+            "",
+            "models:keep",
+            style,
+        );
+        let _ = st;
+        qy + bh + px(12.0)
+    }
+
+    pub(super) fn models_act(&mut self, st: &mut AppState, arg: &str) {
+        let mut parts = arg.splitn(3, ':');
+        match (parts.next(), parts.next(), parts.next()) {
+            (Some("pick"), Some(step), Some(id)) => {
+                engine::choose_model(&mut st.config, step, Some(id));
+                self.models.asking = None;
+                self.say("Songs you add from now on use that model");
+            }
+            (Some("agree"), Some(step), Some(id)) => {
+                engine::agree(&mut st.config, id);
+                engine::choose_model(&mut st.config, step, Some(id));
+                self.models.asking = None;
+                self.say("Songs you add from now on use that model, for your own practice");
+            }
+            (Some("keep"), _, _) => self.models.asking = None,
+            _ => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn model(commercial: bool) -> Model {
+        Model {
+            step: "stems".into(),
+            id: "m".into(),
+            name: "A model".into(),
+            licence: if commercial { "MIT" } else { "CC BY-NC 4.0" }.into(),
+            commercial,
+            default: false,
+            installed: true,
+            about: String::new(),
+            terms: String::new(),
+        }
+    }
+
+    #[test]
+    fn a_model_says_its_licence_and_what_it_allows() {
+        assert_eq!(licence_words(&model(true)), "MIT  \u{b7}  commercial use allowed");
+        assert_eq!(
+            licence_words(&model(false)),
+            "CC BY-NC 4.0  \u{b7}  non-commercial only"
+        );
+    }
+
+    #[test]
+    fn a_non_commercial_model_is_asked_about_before_it_is_chosen() {
+        // one that allows commercial use is chosen at a click
+        assert_eq!(pick(&model(true), false, &[]), Pick::Choose);
+        // one that doesn't: the question first, unless the person agreed to this very model before
+        assert_eq!(pick(&model(false), false, &[]), Pick::Ask);
+        assert_eq!(pick(&model(false), false, &["another".into()]), Pick::Ask);
+        assert_eq!(pick(&model(false), false, &["m".into()]), Pick::Choose);
+        // the one in use: nothing to do
+        assert_eq!(pick(&model(false), true, &[]), Pick::Already);
+    }
+}

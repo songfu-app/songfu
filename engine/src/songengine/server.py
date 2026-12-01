@@ -31,46 +31,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-from . import __version__, pipeline
+from . import __version__, models, pipeline
 from .jobs import Job, JobError, JobStore
 from .worker import Worker
 
 MAX_BODY = 1 << 20
-
-# What does each step. `commercial` is whether the licence allows commercial use: only those may be defaults.
-MODELS: list[dict[str, Any]] = [
-    {
-        "step": "stems",
-        "id": "htdemucs_6s",
-        "name": "Demucs, six stems",
-        "licence": "MIT",
-        "commercial": True,
-        "default": True,
-        "needs": "demucs",
-        "about": "Vocals, drums, bass, guitar, piano and the rest. About 7 seconds a song on a GB10, 90 on an Apple GPU.",
-    },
-    {
-        "step": "stems",
-        "id": "htdemucs",
-        "name": "Demucs, four stems",
-        "licence": "MIT",
-        "commercial": True,
-        "default": False,
-        "needs": "demucs",
-        "about": "Vocals, drums, bass and the rest. For songs where six stems split a guitar or piano badly.",
-    },
-    {
-        "step": "beats",
-        "id": "final0",
-        "name": "Beat This",
-        "licence": "MIT",
-        "commercial": True,
-        "default": True,
-        "needs": "beat_this",
-        "about": "Beats and bar lines from the whole mix, then the bar lines steadied.",
-    },
-]
-
 
 class Engine:
     """The job store and what its jobs run with."""
@@ -121,7 +86,7 @@ class Engine:
 
     def models(self) -> list[dict[str, Any]]:
         have = pipeline.models_installed()
-        return [{**m, "installed": bool(have.get(m["needs"], False))} for m in MODELS]
+        return [{**m, "installed": bool(have.get(m["needs"], False))} for m in models.MODELS]
 
     def start(self, body: dict[str, Any]) -> Job:
         kind = body.get("kind")

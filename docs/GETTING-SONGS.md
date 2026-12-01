@@ -20,6 +20,7 @@ everything here is also in Settings (`F2`) > *Library*.
 * [The converter](#the-converter)
 * [A song from an audio file](#a-song-from-an-audio-file)
 * [The song engine: stems and beats](#the-song-engine-stems-and-beats)
+* [Models: which one does each step](#models-which-one-does-each-step)
 * [A worker: the song engine on another computer](#a-worker-the-song-engine-on-another-computer)
 
 
@@ -257,6 +258,28 @@ The song's own beats are kept: *Undo* on the card puts them back.
 
 Found beats are a draft. On loose, human-played music the bar lines are often
 a beat out, so check them by ear.
+
+
+### Models: which one does each step
+
+Settings (`F2`) > *Library* > *MODELS* lists what the engine has for each
+step, with each model's licence. Click a model to use it for the songs you add
+from then on.
+
+![The Models card](../screenshots/engine-models.png)
+
+* With no choice made, each step uses its default, and a default always has a
+  licence that allows commercial use.
+* A model whose licence forbids commercial use is marked *non-commercial
+  only*. Picking one first shows what that means and asks; nothing uses it
+  until you agree. The engine checks this again for every job, so no script
+  or other app can use such a model by accident. No such model ships today.
+* A song records which model made its stems and its beats, and under which
+  licence, in its `manifest.yaml` (`stem_separation`, `beat_detection`).
+* The list comes from the engine that makes your songs: the paired worker's
+  when it answers, else this computer's.
+* The choice is kept in `config.json` (`engine_stem_model`,
+  `engine_beat_model`).
 
 
 ### A worker: the song engine on another computer

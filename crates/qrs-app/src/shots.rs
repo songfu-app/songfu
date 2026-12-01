@@ -812,6 +812,8 @@ impl Shots {
             ("71e_engine_settings", Page::Settings("library_rec")),
             ("71e_engine_settings-paired", Page::Settings("library_rec")),
             ("71e_engine_settings-away", Page::Settings("library_rec")),
+            ("71e_engine_models", Page::Settings("library_rec")),
+            ("71e_engine_models-ask", Page::Settings("library_rec")),
         ] {
             plan.push(Shot {
                 name: name.to_string(),
