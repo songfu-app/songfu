@@ -28,6 +28,7 @@
 //! matters (`centre_x`, `centre_y`, `centred`, `inflate`).
 
 mod audio;
+mod engine;
 pub mod fastout;
 mod guide;
 mod library;
@@ -197,6 +198,8 @@ pub struct SettingsView {
     outputs_all: Vec<Choice>,
     /// The Neural Amp Modeler page's state (its guided setup's step, a TONE3000 pick, the key being typed).
     nam: nam::NamPage,
+    /// The Library page's Song engine card (what it last found).
+    engine: engine::EngineCard,
 }
 
 impl SettingsView {
@@ -238,6 +241,7 @@ impl SettingsView {
             inputs_all: Vec::new(),
             outputs_all: Vec::new(),
             nam: nam::NamPage::default(),
+            engine: engine::EngineCard::default(),
         };
         v.show(section);
         v
@@ -545,6 +549,7 @@ impl SettingsView {
             }
             "update" => crate::update::act(st, arg),
             "nam" => self.nam_act(st, arg),
+            "engine" => self.engine_act(st, arg),
             "set" => {
                 if let Some((k, v)) = arg.split_once(':') {
                     st.config.set(k, v);

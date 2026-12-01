@@ -354,6 +354,7 @@ impl QuickRs {
                         self.state.say(crate::dialogs::NO_PICKER);
                     }
                 }
+                Req::FindBeats { g } => self.find_beats(g),
                 Req::Setup => self.open_setup(),
                 Req::Room => self.open_room(),
             }
@@ -444,12 +445,46 @@ impl QuickRs {
     /// on its own thread, and said when it's in the library (`poll_adding`).
     fn add_song(&mut self, file: std::path::PathBuf) {
         match crate::addsong::songs_dir(&mut self.state) {
+            // with the song engine running: stems and a beat grid too (its card says how far along it is)
+            Ok(dir)
+                if qrs_library::audio_pack::audio_ext(&file).is_some()
+                    && crate::enginejobs::ready(&self.state.config) =>
+            {
+                crate::enginejobs::import(&self.state.config, &file, &dir, self.state.ctx.clone());
+            }
             Ok(dir) => {
                 let adding = crate::addsong::start(file, dir, self.state.ctx.clone());
                 self.state.say(format!("Adding {}\u{2026}", adding.name));
                 self.adding.push(adding);
             }
             Err(e) => self.state.say_error(format!("Not added: {e}")),
+        }
+    }
+
+    /// Find the beats of a song with the song engine: its timeline is written into its pack, and the library
+    /// reads it again. The card's Undo puts the song's own beats back.
+    fn find_beats(&mut self, g: usize) {
+        let e = self.state.song(g).clone();
+        if !e.is_feedpak() {
+            self.state
+                .say("Beats can be found for feedpak songs: convert this one first");
+            return;
+        }
+        match crate::enginejobs::health(&self.state.config) {
+            Ok(h) if h.missing.iter().any(|m| m == "beat_this") => self.state.say(
+                "The song engine is running without its models: install them with uv sync --extra models",
+            ),
+            Ok(_) => {
+                crate::enginejobs::find_beats(
+                    &self.state.config,
+                    std::path::Path::new(&e.path),
+                    &e.display_title(),
+                    self.state.ctx.clone(),
+                );
+            }
+            Err(_) => self
+                .state
+                .say("The song engine isn't running: start it in Settings \u{203a} Library"),
         }
     }
 
@@ -922,6 +957,7 @@ impl QuickRs {
             .map(|s| s.name.clone())
         {
             crate::downloads::stage_shot(&name);
+            crate::enginejobs::stage_shot(&name);
         }
         theme::set_theme(shot_theme);
         self.setup = match page {
@@ -1571,6 +1607,10 @@ impl eframe::App for QuickRs {
             }
         }
         self.poll_adding();
+        // the song engine made or changed a song: its folder is read
+        if crate::enginejobs::take_rescan() {
+            self.state.scan_soon();
+        }
         self.state.refresh();
         self.check_setup();
         // the screen stays on while a song plays or a recording runs (issue #7: it went dark mid-song)
@@ -1771,6 +1811,8 @@ impl eframe::App for QuickRs {
                     if let Some(act) = crate::downloads::ui(ui, rect, compact, self.setup.is_none(), gap) {
                         self.download_act(act);
                     }
+                    // the song engine's jobs: a card at the other corner
+                    crate::enginejobs::ui(ui, &self.state.config, rect, gap);
                 }
                 // a recording that stopped by itself; the "Saved" notice over whatever page is up (P23.9)
                 if let Some((a, b)) = crate::recording::poll(&mut self.state) {
@@ -1865,6 +1907,8 @@ impl eframe::App for QuickRs {
     }
 
     fn on_exit(&mut self) {
+        // (a song engine started from Settings ends with the app)
+        crate::enginejobs::stop_engine();
         let _ = crate::recording::stop(&mut self.state); // (a recording running: saved)
         if let Some(p) = &mut self.player {
             p.coach_close(&mut self.state); // a lesson's riff: where it got to

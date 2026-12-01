@@ -110,7 +110,13 @@ impl SettingsView {
             pos2(body.min.x, bottom + px(24.0)),
             vec2(body.width(), body.height()),
         );
-        self.draw_rec_folders(ui, st, rec)
+        let bottom = self.draw_rec_folders(ui, st, rec);
+        // the song engine (new in this fork): is it running, Start and Stop
+        let eng = Rect::from_min_size(
+            pos2(body.min.x, bottom + px(24.0)),
+            vec2(body.width(), body.height()),
+        );
+        self.draw_engine(ui, st, eng)
     }
 
     /// RECORDINGS: the two folders, each with Change, Open and Default.

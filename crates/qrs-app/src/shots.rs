@@ -770,6 +770,21 @@ impl Shots {
                 });
             }
         }
+        // the song engine (new in this fork): its jobs on their card (made up, `crate::enginejobs::stage_shot`), and
+        // its card in Settings > Library as with no engine running (screenshots ask nothing)
+        for (name, page) in [
+            ("71e_engine_running", Page::Library),
+            ("71e_engine_done", Page::Library),
+            ("71e_engine_failed", Page::Library),
+            ("71e_engine_settings", Page::Settings("library_rec")),
+        ] {
+            plan.push(Shot {
+                name: name.to_string(),
+                theme: mid,
+                page,
+                pointer: None,
+            });
+        }
         // without the `lessons` feature (the shared build, D50) there's no Lessons page, lesson or coach to shoot
         if !cfg!(feature = "lessons") {
             plan.retain(|s| {

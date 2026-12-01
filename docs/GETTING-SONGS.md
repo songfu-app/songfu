@@ -19,6 +19,7 @@ everything here is also in Settings (`F2`) > *Library*.
 * [Psarcs and the keys](#psarcs-and-the-keys)
 * [The converter](#the-converter)
 * [A song from an audio file](#a-song-from-an-audio-file)
+* [The song engine: stems and beats](#the-song-engine-stems-and-beats)
 
 
 ### Song folders
@@ -202,4 +203,45 @@ Any recording can be a song to play along with, with no tab made for it:
 
 Nothing leaves your computer and no model runs. The pack is an ordinary
 feedpak folder, so a tab, stems or a beat grid can be added to it later.
+
+
+### The song engine: stems and beats
+
+The song engine is a separate program in the `engine` folder. It runs on your
+own computer and does the two things that need a model:
+
+* **Stems.** A song you add gets its instruments on separate faders (vocals,
+  drums, bass, guitar, piano and the rest), so you can turn your own
+  instrument down and play over the band.
+* **Beats.** A song gets its beats and bar lines found, so loops snap to bars
+  and the staff can write note lengths.
+
+Your songs are not sent anywhere: a job names files on your disk, and the
+engine answers only the computer it runs on.
+
+**Starting it.** Settings (`F2`) > *Library* > *SONG ENGINE* says whether it
+is running, and *Start the engine* starts it. It needs
+[uv](https://docs.astral.sh/uv/) and FFmpeg installed; the first start
+downloads the models. `engine/README.md` has the rest, and how to run it by
+hand.
+
+![Settings > Library > Song engine](../screenshots/engine-settings.png)
+
+**Adding a song.** With the engine running, *Add a song* (`Ctrl+O`) hands the
+file to it. A card at the bottom right says what it is doing and how far along
+it is, with *Cancel*. A song of a few minutes takes under a minute on a recent
+Mac and a few seconds on a strong graphics card. Without the engine, *Add a
+song* still works and makes a plain play-along.
+
+![A job on the song engine's card](../screenshots/engine-jobs.png)
+
+**Find the beats.** Select any feedpak song and press *Find the beats* at the
+foot of the library. Some songs from other sources come with no beats at all:
+their bars are guesses and their staff is empty until the beats are found.
+The song's own beats are kept: *Undo* on the card puts them back.
+
+![Finished jobs, with Undo for the beats](../screenshots/engine-jobs-done.png)
+
+Found beats are a draft. On loose, human-played music the bar lines are often
+a beat out, so check them by ear.
 

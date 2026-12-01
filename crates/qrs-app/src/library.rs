@@ -317,6 +317,10 @@ pub enum Req {
     Settings(&'static str),
     /// Add a song from an audio file: the file picker, then the song is made (`crate::addsong`).
     AddSong,
+    /// Find the beats of row g's song with the song engine (`crate::enginejobs`).
+    FindBeats {
+        g: usize,
+    },
     /// The first-time setup (P23.14; the getting-started welcome's place, P20.2).
     Setup,
     Fullscreen,
@@ -1119,6 +1123,11 @@ impl LibView {
             }
             "settings" => self.reqs.push(Req::Settings("audio")),
             "add_song" => self.reqs.push(Req::AddSong),
+            "find_beats" => {
+                if let Some(g) = song {
+                    self.reqs.push(Req::FindBeats { g });
+                }
+            }
             "fullscreen" => self.reqs.push(Req::Fullscreen),
             "lick_open" => self.open_lick(st),
             "lick_delete" => self.delete_lick(st),
@@ -1726,6 +1735,8 @@ impl LibView {
         // Add a song from an audio file (new in this fork): on the song lists
         if self.view != View::Licks && self.view != View::Lessons {
             right.insert(0, ("Add a song", vec!["Ctrl", "O"], "add_song", "dim"));
+            // (the song engine's: the selected song's beats and bar lines found again from its audio)
+            right.insert(1, ("Find the beats", vec![], "find_beats", "dim"));
         }
         let h = px(46.0);
         let cy = centery(bar);
@@ -3609,6 +3620,7 @@ fn static_str(s: &str) -> &'static str {
         "select_preview" => "select_preview",
         "rescan" => "rescan",
         "add_song" => "add_song",
+        "find_beats" => "find_beats",
         "fullscreen" => "fullscreen",
         "settings" => "settings",
         "lick_open" => "lick_open",
