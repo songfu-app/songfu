@@ -7,6 +7,7 @@ pub mod config;
 pub mod difficulty;
 pub mod feedpak_export;
 pub mod group;
+pub mod hands;
 pub mod lessons;
 pub mod migrate;
 pub mod paths;
