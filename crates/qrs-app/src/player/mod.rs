@@ -20,6 +20,7 @@ pub mod highway_size {
 }
 pub(crate) mod history;
 mod hud;
+pub mod keys_tile;
 mod notebynote;
 mod practise;
 mod review;
@@ -653,6 +654,9 @@ pub struct PlayerView {
     pub lyrics_next: bool,
     /// The lyric line under the notes of the tab and staff (config.json `tab_lyrics`; on unless switched off).
     pub tab_lyrics: bool,
+    /// The Keyboard tile's notes (new in this fork), and (screenshots) keys shown as held on a MIDI keyboard.
+    keys: keys_tile::HandNotes,
+    keys_shot: bool,
     pub show_controls: bool,
     ctrl_scroll: f32,
     ctrl_max: f32,
@@ -919,6 +923,8 @@ impl PlayerView {
             lyric_starts,
             lyrics_next: st.config.bool("lyrics_next", true),
             tab_lyrics: st.config.bool("tab_lyrics", true),
+            keys: Default::default(),
+            keys_shot: false,
             show_controls: false,
             ctrl_scroll: 0.0,
             ctrl_max: 0.0,
@@ -3032,6 +3038,7 @@ impl PlayerView {
             .or_else(|| crate::shotclock::seq_env().and_then(|s| s.first().copied())) // (a sequence starts where it starts)
             .unwrap_or(61.0);
         // what an earlier shot staged goes
+        self.keys_shot = page == Some(Page::PlayerAt("keys_tile_midi"));
         self.loop_a = None;
         self.loop_b = None;
         self.range_from = None;

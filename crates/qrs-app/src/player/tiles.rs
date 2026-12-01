@@ -30,6 +30,7 @@ use qrs_library::Config;
 pub const TILES: &[(&str, &str)] = &[
     ("board", "Rig"),
     ("note", "Note & chord"),
+    ("keys", "Keyboard"),
     ("lyrics", "Lyrics"),
     ("score", "Score"),
     ("tuner", "Tuner"),
@@ -40,11 +41,13 @@ pub const TILES: &[(&str, &str)] = &[
 pub const TILES: &[(&str, &str)] = &[
     ("board", "Rig"),
     ("note", "Note & chord"),
+    ("keys", "Keyboard"),
     ("lyrics", "Lyrics"),
     ("score", "Score"),
     ("tuner", "Tuner"),
 ];
-const OFF_BY_DEFAULT: [&str; 1] = ["mg300"];
+/// (The Keyboard tile, new in this fork, is for keys players: off until switched on in Settings > Display.)
+const OFF_BY_DEFAULT: [&str; 2] = ["mg300", "keys"];
 const TILE_GAP: f32 = 12.0;
 /// The top right of every tile, kept free (it held the close key until P35.2; the tiles' layouts keep the slot).
 pub const CLOSE_SLOT: f32 = 40.0;
@@ -757,6 +760,7 @@ impl PlayerView {
         match key {
             "board" => self.draw_board_tile(ui, st, x, y, w, lifting),
             "note" => self.draw_note_tile(ui, st, x, y, w, now, lifting),
+            "keys" => self.draw_keys_tile(ui, st, x, y, w, now, lifting),
             "lyrics" => self.draw_lyrics_tile(ui, x, y, w, now, lifting),
             "score" => self.draw_score_tile(ui, st, x, y, w, lifting),
             "tuner" => self.draw_tuner_tile(ui, x, y, w, lifting),

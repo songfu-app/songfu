@@ -176,7 +176,10 @@ impl Shots {
             ("31_results_practice", Page::PlayerAt("results_practice")),
             ("32_no_audio", Page::PlayerAt("no_audio")),
         ];
-        let own: [(&str, Page, ThemeName); 136] = [
+        let own: [(&str, Page, ThemeName); 138] = [
+            // (new in this fork: the Keyboard tile on a piano's hand, and with keys held on a MIDI keyboard)
+            ("13k_keys_tile", Page::PlayerAt("keys_tile"), mid),
+            ("13k_keys_tile-midi", Page::PlayerAt("keys_tile_midi"), mid),
             // sight reading on the tab page (P44.1): notation over the tab, and notation only
             ("13p_tab_both", Page::PlayerAt("tab_both"), mid),
             ("13p_tab_staff", Page::PlayerAt("tab_staff"), mid),
