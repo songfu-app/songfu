@@ -206,3 +206,67 @@ def test_after_pairing_the_worker_says_who_paired_before_the_next_code(tmp_path)
     assert first not in said or first == w.code
     # (the name is shown in a terminal: nothing in it can steer the terminal)
     assert "\x1b" not in said
+
+
+def test_a_paired_machine_sees_and_collects_only_its_own_jobs(worker):
+    base, w, _, remote = worker
+    mac = call(base, "POST", "/v1/pair", {"code": w.code, "name": "a Mac"})[1]["token"]
+    other = call(base, "POST", "/v1/pair", {"code": w.code, "name": "another Mac"})[1]["token"]
+    assert w.paired() == ["a Mac", "another Mac"]
+    _, up = call(base, "POST", "/v1/uploads", raw=b"stand-in audio bytes", token=mac, headers={"X-File-Name": "Example Artist - A Song.mp3"})
+    # the other machine cannot start a job on this one's upload: to it, there is no such upload
+    status, body = call(base, "POST", "/v1/jobs", {"kind": "import", "upload": up["upload"]}, token=other)
+    assert status == 400 and "isn't here" in body["error"]
+    status, body = call(base, "POST", "/v1/jobs", {"kind": "import", "upload": up["upload"]}, token=mac)
+    assert status == 202
+    job = finish(base, body["job"]["id"], mac)
+    assert job["state"] == "done", job["message"]
+    # its own list has the job; the other's list is empty, and the job is not there for it by any route
+    assert [j["id"] for j in call(base, "GET", "/v1/jobs", token=mac)[1]["jobs"]] == [job["id"]]
+    assert call(base, "GET", "/v1/jobs", token=other)[1]["jobs"] == []
+    for method, path in (("GET", f"/v1/jobs/{job['id']}"), ("GET", f"/v1/jobs/{job['id']}/result"), ("POST", f"/v1/jobs/{job['id']}/cancel"), ("DELETE", f"/v1/jobs/{job['id']}")):
+        status, body = call(base, method, path, token=other)
+        assert (status, body["error"]) == (404, "no such job"), (method, path)
+    # the song is still there for the machine that sent it
+    assert w.holding() == [up["upload"]]
+    assert call(base, "GET", f"/v1/jobs/{job['id']}/result", token=mac)[0] == 200
+    # the worker's own user, on the worker itself, sees every job
+    remote["on"] = False
+    assert [j["id"] for j in call(base, "GET", "/v1/jobs")[1]["jobs"]] == [job["id"]]
+
+
+def test_one_machine_can_be_unpaired_and_a_running_worker_takes_it_up(worker):
+    base, w, _, _ = worker
+    mac = call(base, "POST", "/v1/pair", {"code": w.code, "name": "a Mac"})[1]["token"]
+    other = call(base, "POST", "/v1/pair", {"code": w.code, "name": "another Mac"})[1]["token"]
+    _, up = call(base, "POST", "/v1/uploads", raw=b"audio", token=mac, headers={"X-File-Name": "x.mp3"})
+    # as `songengine serve --unpair "a Mac"` does it, beside the running worker: only the list is touched
+    beside = Worker(w.home, announce=lambda _m: None, keep_work=True)
+    assert beside.unpair("nobody") == 0 and beside.unpair("a Mac") == 1
+    assert w.holding() == [up["upload"]], "the running worker's files are not the other run's to delete"
+    # the running worker takes the change up without a restart: one is refused, the other carries on
+    assert call(base, "GET", "/v1/health", token=mac)[0] == 401
+    assert call(base, "GET", "/v1/health", token=other)[0] == 200
+    assert w.paired() == ["another Mac"]
+
+
+def test_the_list_and_the_unpairing_from_the_command_line(tmp_path, monkeypatch, capsys):
+    from songengine import cli
+
+    monkeypatch.setenv("SONGENGINE_HOME", str(tmp_path / "home"))
+    w = Worker(announce=lambda _m: None)
+    w.pair(w.code, "a Mac")
+    w.pair(w.code, "another Mac")
+    (w.work / "keep").mkdir()
+    assert cli.main(["serve", "--paired"]) == 0
+    assert capsys.readouterr().out.split("\n")[:2] == ["a Mac", "another Mac"]
+    assert cli.main(["serve", "--unpair", "a Mac"]) == 0
+    assert "a Mac is forgotten." in capsys.readouterr().out
+    # a name that isn't paired: said, with who is
+    assert cli.main(["serve", "--unpair", "a Mac"]) == 1
+    assert "No paired machine is called a Mac. Paired: another Mac" in capsys.readouterr().out
+    assert cli.main(["serve", "--unpair"]) == 0
+    assert "Every paired machine is forgotten." in capsys.readouterr().out
+    assert cli.main(["serve", "--paired"]) == 0
+    assert "No machine is paired" in capsys.readouterr().out
+    assert (w.work / "keep").is_dir(), "none of those touched a worker's work folder"
