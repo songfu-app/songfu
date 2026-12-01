@@ -541,6 +541,39 @@ pub fn wrap(ctx: &egui::Context, text: &str, st: Style, max_w: f32) -> Vec<Strin
     lines
 }
 
+/// When a text box's cursor shows: on for the first 0.6 of each second, counted from `time` (egui's clock).
+pub fn caret_shows(time: f64) -> bool {
+    time.rem_euclid(1.0) < 0.6
+}
+
+/// Where a text box's cursor stands: just after text drawn into `drawn` (`draw`'s box), or at `start`, where the
+/// text would begin, while the box is empty.
+pub fn caret_x(drawn: Rect, start: f32, gap: f32) -> f32 {
+    if drawn.width() > 0.0 {
+        drawn.max.x + gap
+    } else {
+        start
+    }
+}
+
+/// A text box's cursor after the text `draw` just drew into `drawn`: a thin bar in `col`, taller than the
+/// letters of a `size` font, blinking. `start`: where the text begins. It is a drawn line, not a "|" character
+/// after the text: beside letters that reads as an l or an I.
+pub fn caret(p: &Painter, drawn: Rect, start: f32, cy: f32, size: f32, col: Color32) {
+    let ctx = p.ctx();
+    if caret_shows(ctx.input(|i| i.time)) {
+        let x = caret_x(drawn, start, crate::units::px(3.0));
+        let h = crate::units::px(size * 1.3);
+        let w = crate::units::px(2.0);
+        p.rect_filled(
+            Rect::from_min_size(egui::pos2(x, cy - h / 2.0), egui::vec2(w, h)),
+            w / 2.0,
+            col,
+        );
+    }
+    ctx.request_repaint_after(std::time::Duration::from_millis(100));
+}
+
 /// Text in several styles on one line, each run placed after the last (as the Python app blits them one after
 /// another), all on the first run's baseline, the line anchored at `pos`. Returns the line's box.
 pub fn draw_runs(p: &Painter, runs: &[(&str, Style)], pos: Pos2, anchor: Align2) -> Rect {
@@ -571,6 +604,21 @@ pub fn draw_runs(p: &Painter, runs: &[(&str, Style)], pos: Pos2, anchor: Align2)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_cursor_stands_after_the_text_or_where_it_would_begin() {
+        let typed = Rect::from_min_size(egui::pos2(40.0, 10.0), egui::vec2(120.0, 20.0));
+        assert_eq!(caret_x(typed, 40.0, 3.0), 163.0);
+        // nothing typed yet: `draw` gives a box with no width, and the cursor stands at the start
+        let empty = Rect::from_min_size(egui::pos2(40.0, 20.0), egui::Vec2::ZERO);
+        assert_eq!(caret_x(empty, 40.0, 3.0), 40.0);
+    }
+
+    #[test]
+    fn the_cursor_blinks_once_a_second() {
+        assert!(caret_shows(0.0) && caret_shows(0.59) && caret_shows(12.3));
+        assert!(!caret_shows(0.6) && !caret_shows(0.99) && !caret_shows(12.7));
+    }
 
     #[test]
     fn a_macs_key_names() {
