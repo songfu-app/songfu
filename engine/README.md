@@ -43,7 +43,9 @@ uv run songengine beats-undo ~/Songs/"Artist - Title.feedpak"
 
 Jobs:
 
-- `{"kind": "import", "source": "/full/path/song.mp3", "out_dir": "/full/path/songs", "options": {"stems": true, "beats": true}}`
+- `{"kind": "import", "source": "/full/path/song.mp3", "out_dir": "/full/path/songs", "options": {"stems": true, "beats": true}}`.
+  A song of that name already there is never overwritten: the job fails saying so, or with
+  `"if_exists": "copy"` in the options makes "Title (2)" beside it.
 - `{"kind": "beats", "pack": "/full/path/Song.feedpak"}` for a folder pack or a zipped one. A timeline the
   pack came with is kept inside it.
 - `{"kind": "beats_undo", "pack": "..."}` puts the pack's own beats back.

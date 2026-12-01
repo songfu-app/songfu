@@ -114,6 +114,8 @@ pub struct ImportOptions {
     pub beats: bool,
     /// The stem model's id (None: the engine's default).
     pub stem_model: Option<String>,
+    /// A song of this name is there already: make "Title (2)" beside it (false: the job fails, saying so).
+    pub copy: bool,
 }
 
 impl Default for ImportOptions {
@@ -122,7 +124,22 @@ impl Default for ImportOptions {
             stems: true,
             beats: true,
             stem_model: None,
+            copy: false,
         }
+    }
+}
+
+impl ImportOptions {
+    /// As the engine takes them.
+    pub fn to_json(&self) -> Value {
+        let mut opts = json!({"stems": self.stems, "beats": self.beats});
+        if let Some(m) = &self.stem_model {
+            opts["stem_model"] = json!(m);
+        }
+        if self.copy {
+            opts["if_exists"] = json!("copy");
+        }
+        opts
     }
 }
 
@@ -228,10 +245,7 @@ impl Client {
 
     /// Make a song from an audio file, into `out_dir`. Both are full paths on this computer.
     pub fn import(&self, source: &str, out_dir: &str, options: &ImportOptions) -> Result<Job, Error> {
-        let mut opts = json!({"stems": options.stems, "beats": options.beats});
-        if let Some(m) = &options.stem_model {
-            opts["stem_model"] = json!(m);
-        }
+        let opts = options.to_json();
         let v = self.call(
             "POST",
             "/v1/jobs",
