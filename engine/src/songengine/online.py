@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import importlib.util
 import re
+import shutil
 from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import urlparse
@@ -36,6 +37,23 @@ def installed() -> bool:
 def _need() -> None:
     if not installed():
         raise JobError("This engine was installed without online search. Install it with: uv sync --extra online")
+
+
+def youtube_needs() -> str | None:
+    """What this computer lacks for YouTube's audio, in words, or None. YouTube answers a download with a
+    JavaScript challenge: yt-dlp solves it with the scripts in the `yt-dlp-ejs` package, run by Deno (the one
+    runtime yt-dlp uses unasked, because it can be kept from the network and the disk)."""
+    if importlib.util.find_spec("yt_dlp_ejs") is None:
+        return "this engine lacks the scripts YouTube now asks for: install them with uv sync --extra online"
+    if shutil.which("deno") is None:
+        return "YouTube now needs Deno on this computer: install it from https://deno.com, then start the engine again"
+    return None
+
+
+def _refused(reason: str) -> bool:
+    """Is this yt-dlp's reason the one a missing challenge solver gives (a refusal of the audio itself)?"""
+    r = reason.lower()
+    return "403" in r or "challenge" in r or "requested format is not available" in r
 
 
 def site_of(url: str) -> str | None:
@@ -129,10 +147,16 @@ def _extract(what: str, opts: dict) -> dict:
         return ydl.extract_info(what, download=False) or {}
 
 
-def download(job: Job, url: str, to_dir: Path, fetch: Callable[[str, dict], dict] | None = None) -> dict[str, Any]:
+def download(
+    job: Job,
+    url: str,
+    to_dir: Path,
+    fetch: Callable[[str, dict], dict] | None = None,
+    needs: Callable[[], str | None] | None = None,
+) -> dict[str, Any]:
     """Fetch one result's audio into `to_dir`. Returns where it is and what the site says it is. Nothing is left
     behind when it fails or is cancelled. `fetch` stands in for yt-dlp in tests: (address, options) -> its info,
-    with the file written at `info["filepath"]`."""
+    with the file written at `info["filepath"]`; `needs` stands in for `youtube_needs`."""
     site = site_of(url)
     if site is None:
         raise JobError("That address isn't a YouTube or SoundCloud page, and this engine fetches from nowhere else")
@@ -186,7 +210,10 @@ def download(job: Job, url: str, to_dir: Path, fetch: Callable[[str, dict], dict
         raise
     except Exception as e:
         clean()
-        raise JobError(f"{name} didn't give the audio ({_why(e)})")
+        why = _why(e)
+        # (a refusal with something missing here: say what to install, which the site's own words don't)
+        lacks = (needs or youtube_needs)() if site == "youtube" and _refused(why) else None
+        raise JobError(f"{name} didn't give the audio ({lacks or why})")
     file = Path(str((info or {}).get("filepath") or ""))
     if not file.is_file() or file.parent.resolve() != to_dir.resolve():
         clean()

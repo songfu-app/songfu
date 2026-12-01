@@ -225,3 +225,40 @@ def test_an_import_of_a_download_uses_those_names_under_the_files_own_tags(tmp_p
     shutil.copy(fix / "untagged.mp3", other)
     job = wait(JobStore().submit("import", lambda j: pipeline.import_song(j, other, tmp_path / "songs", {"source_url": "https://example.com/x"}, steps)))
     assert "downloaded_from" not in yaml.safe_load((Path(job.result["pack"]) / "manifest.yaml").read_text())
+
+
+def test_a_refused_youtube_download_says_what_this_computer_lacks(tmp_path):
+    url = "https://www.youtube.com/watch?v=abcdefghijk"
+
+    def refused(u, opts):
+        raise RuntimeError("ERROR: unable to download video data: HTTP Error 403: Forbidden")
+
+    def run(needs):
+        return wait(JobStore().submit("download", lambda j: online.download(j, url, tmp_path / "in", refused, needs)))
+
+    # something is missing here: that is what to tell the person, not the site's number
+    lacks = "YouTube now needs Deno on this computer: install it from https://deno.com, then start the engine again"
+    assert run(lambda: lacks).message == f"YouTube didn't give the audio ({lacks})"
+    # nothing is missing: the site's own reason
+    assert run(lambda: None).message == "YouTube didn't give the audio (unable to download video data: HTTP Error 403: Forbidden)"
+
+    # another failure, or another site: what is missing for YouTube is not asked about
+    def gone(u, opts):
+        raise RuntimeError("ERROR: [youtube] abcdefghijk: Video unavailable")
+
+    asked = []
+    job = wait(JobStore().submit("download", lambda j: online.download(j, url, tmp_path / "in", gone, lambda: asked.append(1) or "x")))
+    assert job.message == "YouTube didn't give the audio ([youtube] abcdefghijk: Video unavailable)" and asked == []
+    sc = "https://soundcloud.com/someone/a-song"
+    job = wait(JobStore().submit("download", lambda j: online.download(j, sc, tmp_path / "in", refused, lambda: asked.append(1) or "x")))
+    assert "HTTP Error 403" in job.message and asked == []
+
+
+def test_what_youtube_needs_is_the_scripts_and_then_deno(monkeypatch):
+    monkeypatch.setattr(online.importlib.util, "find_spec", lambda name: None)
+    assert "uv sync --extra online" in online.youtube_needs()
+    monkeypatch.setattr(online.importlib.util, "find_spec", lambda name: object())
+    monkeypatch.setattr(online.shutil, "which", lambda name: None)
+    assert "https://deno.com" in online.youtube_needs()
+    monkeypatch.setattr(online.shutil, "which", lambda name: "/usr/bin/deno")
+    assert online.youtube_needs() is None
