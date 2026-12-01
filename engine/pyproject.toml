@@ -25,6 +25,9 @@ models = [
 ]
 online = [
     "yt-dlp>=2026.11.23",
+    # the scripts that answer YouTube's JavaScript challenges (run by Deno, Node or Bun on the computer): without
+    # them YouTube lists a song and then refuses its audio (HTTP 403)
+    "yt-dlp-ejs",
 ]
 
 [project.scripts]
