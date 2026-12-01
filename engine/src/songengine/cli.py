@@ -59,14 +59,14 @@ def main(argv: list[str] | None = None) -> int:
             Worker(announce=lambda _m: None).unpair_all()
             print("Every paired machine is forgotten.")
             return 0
-        engine = Engine(worker=Worker()) if a.lan else Engine()
+        engine = Engine(worker=Worker(port=a.port)) if a.lan else Engine()
         try:
             httpd = serve(a.port, engine, lan=a.lan)
         except OSError as e:
             print(f"songengine: port {a.port} on this machine is taken by another program ({e}). Try --port with another number, and set engine_url in quickRS's config.json to match.", file=sys.stderr)
             return 2
         if a.lan:
-            print(f"songengine {__version__} as a worker on port {httpd.server_address[1]}, for machines paired with the code above", flush=True)
+            print(f"songengine {__version__} is running as a worker on port {httpd.server_address[1]}. Leave this window open.", flush=True)
         else:
             print(f"songengine {__version__} on http://127.0.0.1:{httpd.server_address[1]} (this machine only)", flush=True)
         try:
