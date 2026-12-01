@@ -39,6 +39,7 @@ mod listen;
 mod loading;
 #[cfg(feature = "nux")]
 mod mg300;
+mod keyboard;
 mod midikeys;
 mod namcheck;
 mod notewidget;
