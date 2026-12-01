@@ -1,0 +1,236 @@
+//! The client against a stand-in engine on this computer: it answers as `engine/` does (the shapes are copied
+//! from its own tests' output), and records what it was asked.
+
+use std::io::{Read, Write};
+use std::net::TcpListener;
+use std::sync::{Arc, Mutex};
+
+use qrs_engine::{Client, Error, ImportOptions, State};
+
+type Seen = Arc<Mutex<Vec<(String, String)>>>;
+
+/// Serve `answer(request line, body) -> (status, json)` on a free port. Returns the base address and the log.
+fn serve(answer: impl Fn(&str, &str) -> (u16, String) + Send + 'static) -> (String, Seen) {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", l.local_addr().unwrap());
+    let seen: Seen = Arc::default();
+    let log = seen.clone();
+    std::thread::spawn(move || {
+        for mut s in l.incoming().flatten() {
+            let mut buf = Vec::new();
+            let mut chunk = [0u8; 4096];
+            // the head, then as much body as it says
+            let (head_end, len) = loop {
+                let n = s.read(&mut chunk).unwrap_or(0);
+                if n == 0 {
+                    break (buf.len(), 0);
+                }
+                buf.extend_from_slice(&chunk[..n]);
+                if let Some(i) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                    let head = String::from_utf8_lossy(&buf[..i]).to_lowercase();
+                    let len = head
+                        .lines()
+                        .find_map(|l| l.strip_prefix("content-length:"))
+                        .and_then(|v| v.trim().parse::<usize>().ok())
+                        .unwrap_or(0);
+                    break (i + 4, len);
+                }
+            };
+            while buf.len() < head_end + len {
+                let n = s.read(&mut chunk).unwrap_or(0);
+                if n == 0 {
+                    break;
+                }
+                buf.extend_from_slice(&chunk[..n]);
+            }
+            let line = String::from_utf8_lossy(&buf)
+                .lines()
+                .next()
+                .unwrap_or("")
+                .to_string();
+            let body = String::from_utf8_lossy(&buf[head_end.min(buf.len())..]).into_owned();
+            log.lock().unwrap().push((line.clone(), body.clone()));
+            let (status, json) = answer(&line, &body);
+            let _ = write!(
+                s,
+                "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{json}",
+                json.len()
+            );
+        }
+    });
+    (base, seen)
+}
+
+fn job(state: &str, step: &str, progress: f32, message: &str, result: &str) -> String {
+    format!(
+        r#"{{"ok": true, "job": {{"id": "a1b2c3d4e5f6", "kind": "import", "state": "{state}", "step": "{step}", "progress": {progress}, "message": "{message}", "result": {result}, "created": 1.0, "finished": null}}}}"#
+    )
+}
+
+#[test]
+fn an_import_is_started_followed_and_collected() {
+    let polls = Arc::new(Mutex::new(0));
+    let n = polls.clone();
+    let (base, seen) = serve(move |line, _| {
+        if line.starts_with("POST /v1/jobs ") {
+            (202, job("queued", "Waiting its turn", 0.0, "", "null"))
+        } else if line.starts_with("GET /v1/jobs/a1b2c3d4e5f6") {
+            let mut k = n.lock().unwrap();
+            *k += 1;
+            if *k == 1 {
+                (
+                    200,
+                    job("running", "Separating the instruments", 0.42, "", "null"),
+                )
+            } else {
+                (
+                    200,
+                    job(
+                        "done",
+                        "Done",
+                        1.0,
+                        "Added Artist - Song",
+                        r#"{"pack": "/songs/Artist - Song.feedpak", "stems": ["bass", "drums"]}"#,
+                    ),
+                )
+            }
+        } else if line.starts_with("DELETE /v1/jobs/a1b2c3d4e5f6") {
+            (200, r#"{"ok": true, "forgotten": true}"#.into())
+        } else {
+            (404, r#"{"ok": false, "error": "not found"}"#.into())
+        }
+    });
+    let c = Client::at(&base).unwrap();
+    let j = c
+        .import(
+            "/music/Artist - Song.mp3",
+            "/songs",
+            &ImportOptions {
+                stem_model: Some("htdemucs".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert_eq!((j.state, j.id.as_str()), (State::Queued, "a1b2c3d4e5f6"));
+    assert!(!j.state.finished() && j.pack().is_none());
+
+    let j = c.job(&j.id).unwrap();
+    assert_eq!(
+        (j.state, j.step.as_str()),
+        (State::Running, "Separating the instruments")
+    );
+    assert!((j.progress - 0.42).abs() < 1e-6);
+    let j = c.job(&j.id).unwrap();
+    assert!(j.state == State::Done && j.state.finished());
+    assert_eq!(j.pack(), Some("/songs/Artist - Song.feedpak"));
+    assert_eq!(j.message, "Added Artist - Song");
+    c.forget(&j.id).unwrap();
+
+    // what the engine was sent: the paths and the options, nothing else
+    let seen = seen.lock().unwrap();
+    let sent: serde_json::Value = serde_json::from_str(&seen[0].1).unwrap();
+    assert_eq!(sent["kind"], "import");
+    assert_eq!(sent["source"], "/music/Artist - Song.mp3");
+    assert_eq!(sent["out_dir"], "/songs");
+    assert_eq!(
+        sent["options"],
+        serde_json::json!({"stems": true, "beats": true, "stem_model": "htdemucs"})
+    );
+}
+
+#[test]
+fn beats_are_found_and_put_back_and_a_job_is_cancelled() {
+    let (base, seen) = serve(|line, _| {
+        if line.contains("/cancel") {
+            (200, job("running", "Finding the beats", 0.2, "", "null"))
+        } else {
+            (202, job("queued", "Waiting its turn", 0.0, "", "null"))
+        }
+    });
+    let c = Client::at(&base).unwrap();
+    c.find_beats("/songs/A.feedpak").unwrap();
+    c.restore_beats("/songs/A.feedpak").unwrap();
+    assert_eq!(c.cancel("a1b2c3d4e5f6").unwrap().state, State::Running);
+    let seen = seen.lock().unwrap();
+    let kinds: Vec<String> = seen[..2]
+        .iter()
+        .map(|(_, b)| {
+            serde_json::from_str::<serde_json::Value>(b).unwrap()["kind"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        })
+        .collect();
+    assert_eq!(kinds, ["beats", "beats_undo"]);
+    assert!(seen[2].0.starts_with("POST /v1/jobs/a1b2c3d4e5f6/cancel"));
+}
+
+#[test]
+fn health_and_models_say_what_is_installed_and_under_which_licence() {
+    let (base, _) = serve(|line, _| {
+        if line.starts_with("GET /v1/health") {
+            (
+                200,
+                r#"{"ok": true, "version": "0.1.0", "models": {"demucs": true, "beat_this": false}, "busy": true}"#.into(),
+            )
+        } else {
+            (
+                200,
+                r#"{"ok": true, "models": [{"step": "stems", "id": "htdemucs_6s", "name": "Demucs, six stems", "licence": "MIT", "commercial": true, "default": true, "needs": "demucs", "about": "six", "installed": true}]}"#
+                    .into(),
+            )
+        }
+    });
+    let c = Client::at(&base).unwrap();
+    let h = c.health().unwrap();
+    assert_eq!(h.version, "0.1.0");
+    assert_eq!(
+        (h.installed, h.missing, h.busy),
+        (vec!["demucs".to_string()], vec!["beat_this".to_string()], true)
+    );
+    let m = c.models().unwrap();
+    assert_eq!(m.len(), 1);
+    assert!(m[0].commercial && m[0].default && m[0].installed && m[0].licence == "MIT");
+}
+
+#[test]
+fn what_goes_wrong_is_told_apart() {
+    // the engine says no, in its own words
+    let (base, _) = serve(|_, _| {
+        (
+            400,
+            r#"{"ok": false, "error": "a.mp3 isn't a file on this machine"}"#.into(),
+        )
+    });
+    let c = Client::at(&base).unwrap();
+    assert_eq!(
+        c.import("/a.mp3", "/songs", &ImportOptions::default()),
+        Err(Error::Refused {
+            status: 400,
+            message: "a.mp3 isn't a file on this machine".into()
+        })
+    );
+    // something that isn't the engine answers
+    let (base, _) = serve(|_, _| (200, "<html>hello</html>".into()));
+    assert!(matches!(
+        Client::at(&base).unwrap().health(),
+        Err(Error::Malformed(_))
+    ));
+    // nothing answers
+    let free = {
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        format!("http://{}", l.local_addr().unwrap())
+    };
+    let e = Client::at(&free).unwrap().health().unwrap_err();
+    assert!(matches!(e, Error::Offline(_)), "{e:?}");
+    assert!(e.to_string().starts_with("the song engine isn't answering"));
+    // a job's paths mean nothing to another machine: only this computer's own engine is taken
+    for far in [
+        "https://example.org",
+        "http://192.168.1.20:8765",
+        "http://127.0.0.1.evil.example",
+    ] {
+        assert!(matches!(Client::at(far), Err(Error::NotLocal(_))), "{far}");
+    }
+    assert_eq!(Client::local().base(), "http://127.0.0.1:8765");
+}

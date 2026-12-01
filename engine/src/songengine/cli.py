@@ -1,0 +1,69 @@
+"""`songengine serve` runs the job service; the other commands run one job here and print its progress."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import time
+from pathlib import Path
+
+from . import __version__, pipeline
+from .jobs import JobStore
+
+
+def _run(kind: str, fn) -> int:
+    store = JobStore()
+    job = store.submit(kind, fn)
+    last = None
+    while job.state in ("queued", "running"):
+        now = (job.step, round(job.progress, 2))
+        if now != last:
+            print(f"  {int(job.progress * 100):3d}%  {job.step}", file=sys.stderr, flush=True)
+            last = now
+        time.sleep(0.2)
+    pub = job.public()
+    print(json.dumps(pub["result"] if job.state == "done" else {"state": job.state, "error": job.message}))
+    return 0 if job.state == "done" else 1
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="songengine", description=__doc__)
+    ap.add_argument("--version", action="version", version=__version__)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    s = sub.add_parser("serve", help="run the job service on this machine")
+    s.add_argument("--port", type=int, default=8765)
+    i = sub.add_parser("import", help="make a song from an audio file")
+    i.add_argument("source", type=Path)
+    i.add_argument("out_dir", type=Path)
+    i.add_argument("--no-stems", action="store_true")
+    i.add_argument("--no-beats", action="store_true")
+    i.add_argument("--device")
+    b = sub.add_parser("beats", help="find the beats of a song that exists")
+    b.add_argument("pack", type=Path)
+    b.add_argument("--device")
+    u = sub.add_parser("beats-undo", help="put a song's own beats back")
+    u.add_argument("pack", type=Path)
+    a = ap.parse_args(argv)
+
+    steps = pipeline.Steps()
+    if a.cmd == "serve":
+        from .server import serve
+
+        httpd = serve(a.port)
+        print(f"songengine {__version__} on http://127.0.0.1:{httpd.server_address[1]} (this machine only)", flush=True)
+        try:
+            httpd.serve_forever()
+        except KeyboardInterrupt:
+            pass
+        return 0
+    if a.cmd == "import":
+        opts = {"stems": not a.no_stems, "beats": not a.no_beats, "device": a.device}
+        return _run("import", lambda j: pipeline.import_song(j, a.source.resolve(), a.out_dir.resolve(), opts, steps))
+    if a.cmd == "beats":
+        return _run("beats", lambda j: pipeline.find_beats(j, a.pack.resolve(), {"device": a.device}, steps))
+    return _run("beats_undo", lambda j: pipeline.restore_beats(j, a.pack.resolve()))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
