@@ -20,6 +20,7 @@ pub mod highway_size {
 }
 pub(crate) mod history;
 mod hud;
+pub mod keys_tile;
 mod notebynote;
 mod practise;
 mod review;
@@ -645,6 +646,9 @@ pub struct PlayerView {
     pub lyrics: Vec<Line>,
     lyric_starts: Vec<f64>,
     pub lyrics_next: bool,
+    /// The Keyboard tile's notes (new in this fork), and (screenshots) keys shown as held on a MIDI keyboard.
+    keys: keys_tile::HandNotes,
+    keys_shot: bool,
     pub show_controls: bool,
     ctrl_scroll: f32,
     ctrl_max: f32,
@@ -910,6 +914,8 @@ impl PlayerView {
             lyrics,
             lyric_starts,
             lyrics_next: st.config.bool("lyrics_next", true),
+            keys: Default::default(),
+            keys_shot: false,
             show_controls: false,
             ctrl_scroll: 0.0,
             ctrl_max: 0.0,
@@ -2881,7 +2887,9 @@ impl PlayerView {
         let shift = self.scorer.shift();
         let opens = &self.chart.opens; // (what the scorer's groups were built from)
         let open = |g: &qrs_analysis::detect::NoteGroup, m: i32| {
-            g.strings.iter().any(|&s| opens.get(s.max(0) as usize) == Some(&m))
+            g.strings
+                .iter()
+                .any(|&s| opens.get(s.max(0) as usize) == Some(&m))
         };
         let expected: Vec<(usize, i32, bool)> = near
             .iter()
@@ -3012,6 +3020,7 @@ impl PlayerView {
             .or_else(|| crate::shotclock::seq_env().and_then(|s| s.first().copied())) // (a sequence starts where it starts)
             .unwrap_or(61.0);
         // what an earlier shot staged goes
+        self.keys_shot = page == Some(Page::PlayerAt("keys_tile_midi"));
         self.loop_a = None;
         self.loop_b = None;
         self.range_from = None;

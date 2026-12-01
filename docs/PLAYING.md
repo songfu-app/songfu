@@ -328,6 +328,26 @@ it; its close key hides it; *Tiles* brings it back. Hover a tile and the grey
 key beside its grab bar folds it to a slim strip; click the strip to open it
 again.
 
+**The keyboard** tile is for keys players. It is off until you switch it on in
+Settings (`F2`) > *Display* > *Tiles*. It shows a piano keyboard and lights
+the keys the part asks for as the song plays.
+
+![The Keyboard tile on a piano part: the left hand in blue, the right hand in red](../screenshots/keyboard-tile.png)
+
+* A piano written as two parts, a right hand and a left hand (named with
+  "RH" and "LH", or "right hand" and "left hand"), shows both hands at once:
+  the left hand in blue and the right hand in red, whichever of the two you
+  are playing. Any other part shows its notes in one colour.
+* With a [MIDI keyboard](AUDIO-SETUP.md#midi-keyboards) connected, a key you
+  hold lights green when the song asks for it, and gets a cross when it
+  doesn't. Keys you mapped to shortcuts are left out.
+
+  ![A right key in green, and a wrong key with a cross](../screenshots/keyboard-tile-midi.png)
+
+* The tile shows the whole piano when it is wide enough, else the range the
+  song uses, in whole octaves.
+* It shows what to play. It does not score your playing yet.
+
 **The tuner** opens on the song's own tuning (what it sounds like, with a pitch
 shift) and works out by itself whether you're on guitar or bass: a bass part
 gets a bass tuner, with five strings if Settings has a 5-string bass. The dots

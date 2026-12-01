@@ -969,6 +969,15 @@ impl QuickRs {
                 ("tiles", serde_json::json!([["board", false]])),
             ],
             shots::Page::PlayerAt("neck") => vec![("note_view", "guitar".into())],
+            shots::Page::PlayerAt("keys_tile" | "keys_tile_midi") => vec![(
+                "tiles",
+                serde_json::json!([
+                    ["keys", true],
+                    ["note", false],
+                    ["board", false],
+                    ["score", false]
+                ]),
+            )],
             shots::Page::PlayerAt(w)
                 if w == "tuner_lyrics" || w == "tuner_edit" || w.starts_with("tuner_face_") =>
             {

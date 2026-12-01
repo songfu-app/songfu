@@ -4,7 +4,6 @@
 //! Nothing here draws or reads a device: the tile draws from it, and the tests feed it by hand.
 
 // (the tile that draws from this comes next: until then nothing calls it but its tests)
-#![allow(dead_code)]
 
 use qrs_library::hands::Hand;
 
@@ -95,12 +94,14 @@ impl Layout {
         }
     }
 
+    #[allow(dead_code)] // (for the guided keyboard setup and a click on a key: not drawn yet)
     pub fn key(&self, note: u8) -> Option<&KeyRect> {
         self.keys.iter().find(|k| k.note == note)
     }
 
     /// The key at a point (x from the left edge, y from the top as a part of the height): a black key where one
     /// covers the point, else the white one under it.
+    #[allow(dead_code)] // (for the guided keyboard setup and a click on a key: not drawn yet)
     pub fn at(&self, x: f32, y: f32) -> Option<u8> {
         let hit = |k: &&KeyRect| x >= k.x && x < k.x + k.w && y >= 0.0 && y <= k.h;
         self.keys
@@ -212,6 +213,7 @@ pub fn lights(right: &[u8], left: &[u8], held: &[u8]) -> Vec<(u8, Light)> {
 }
 
 /// Whether what is held is exactly what is asked for: every asked key down, and no other.
+#[allow(dead_code)] // (for the guided keyboard setup and a click on a key: not drawn yet)
 pub fn all_right(lights: &[(u8, Light)]) -> bool {
     !lights.is_empty() && lights.iter().all(|(_, l)| matches!(l, Light::Right(_)))
 }
