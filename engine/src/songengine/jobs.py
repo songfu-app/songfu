@@ -38,6 +38,9 @@ class Job:
     finished: float | None = None
     # who asked for it, when that was another machine (a worker's paired one); None for this machine itself
     owner: str | None = None
+    # what it is about, for the log: a file's or a song's name
+    subject: str = ""
+    started: float | None = None
     _cancel: threading.Event = field(default_factory=threading.Event, repr=False)
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
@@ -72,11 +75,52 @@ class Job:
             }
 
 
+# What each kind of job is called in the log.
+KINDS = {
+    "import": "Add a song",
+    "beats": "Find the beats",
+    "beats_undo": "Undo the beats",
+    "tags": "Read the tags",
+    "download": "Download",
+}
+
+
+def log_line(job: Job, what: str, now: float | None = None) -> str:
+    """One line of the log for a job: the time, what it is, its song, who asked, and what happened.
+    `10:42:07  Add a song "A Song.mp3" for nates-mac: done in 14.2 s`"""
+    clock = time.strftime("%H:%M:%S", time.localtime(time.time() if now is None else now))
+    name = f' "{job.subject}"' if job.subject else ""
+    who = f" for {job.owner}" if job.owner else ""
+    return f"{clock}  {KINDS.get(job.kind, job.kind)}{name}{who}: {what}"
+
+
+def ended_words(job: Job, state: str, message: str, now: float) -> str:
+    """How a job ended, for the log: how long it worked (and how long it waited its turn first, when it did)."""
+    worked = now - (job.started if job.started is not None else now)
+    waited = (job.started if job.started is not None else now) - job.created
+    took = f"{worked:.1f} s" + (f" (after waiting {waited:.0f} s)" if waited >= 1 else "")
+    if state == "done":
+        return f"done in {took}"
+    if state == "cancelled":
+        return f"cancelled after {took}" if job.started is not None else "cancelled before it started"
+    return f"didn't work after {took}: {message}"
+
+
 class JobStore:
-    def __init__(self) -> None:
+    """`log`: where a line goes when a job arrives and when it ends (a worker prints them)."""
+
+    def __init__(self, log: Callable[[str], None] | None = None) -> None:
         self._jobs: dict[str, Job] = {}
         self._lock = threading.Lock()
         self._turn = threading.Semaphore(1)
+        self._log = log
+
+    def _say(self, job: Job, what: str) -> None:
+        if self._log is not None:
+            try:
+                self._log(log_line(job, what))
+            except Exception:  # (a closed terminal must not stop a job)
+                pass
 
     def submit(
         self,
@@ -84,10 +128,13 @@ class JobStore:
         fn: Callable[[Job], dict[str, Any] | None],
         params: dict[str, Any] | None = None,
         owner: str | None = None,
+        subject: str = "",
     ) -> Job:
-        job = Job(id=uuid.uuid4().hex[:12], kind=kind, params=params or {}, owner=owner)
+        job = Job(id=uuid.uuid4().hex[:12], kind=kind, params=params or {}, owner=owner, subject=subject)
         with self._lock:
+            ahead = sum(1 for j in self._jobs.values() if j.state in ("queued", "running"))
             self._jobs[job.id] = job
+        self._say(job, "received" + (f", waiting behind {ahead} other job{'s' if ahead > 1 else ''}" if ahead else ""))
         threading.Thread(target=self._run, args=(job, fn), daemon=True, name=f"job-{job.id}").start()
         return job
 
@@ -97,7 +144,7 @@ class JobStore:
                 self._end(job, "cancelled", "Cancelled before it started")
                 return
             with job._lock:
-                job.state, job.step = "running", "Starting"
+                job.state, job.step, job.started = "running", "Starting", time.time()
             try:
                 result = fn(job)
             except Cancelled:
@@ -112,12 +159,13 @@ class JobStore:
                     job.result, job.progress = result or {}, 1.0
                 self._end(job, "done", job.message or "Done")
 
-    @staticmethod
-    def _end(job: Job, state: str, message: str) -> None:
+    def _end(self, job: Job, state: str, message: str) -> None:
+        now = time.time()
         with job._lock:
-            job.state, job.message, job.finished = state, message, time.time()
+            job.state, job.message, job.finished = state, message, now
             if state == "done":
                 job.step = "Done"
+        self._say(job, ended_words(job, state, message, now))
 
     def get(self, job_id: str) -> Job | None:
         with self._lock:

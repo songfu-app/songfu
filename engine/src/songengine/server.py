@@ -31,7 +31,7 @@ import json
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from . import __version__, models, online, pipeline
 from .jobs import Job, JobError, JobStore
@@ -42,8 +42,9 @@ MAX_BODY = 1 << 20
 class Engine:
     """The job store and what its jobs run with."""
 
-    def __init__(self, steps: pipeline.Steps | None = None, worker: Worker | None = None) -> None:
-        self.jobs = JobStore()
+    def __init__(self, steps: pipeline.Steps | None = None, worker: Worker | None = None, log: Callable[[str], None] | None = None) -> None:
+        # (`log`: a line when a job arrives and when it ends; `serve` prints them)
+        self.jobs = JobStore(log)
         self.steps = steps or pipeline.Steps()
         # a worker for other machines, when this engine is one: its pairing, and the files of its jobs
         self.worker = worker
@@ -75,7 +76,7 @@ class Engine:
             (source.parent / source.name).unlink(missing_ok=True)  # the audio has done its work
             return result
 
-        job = self.jobs.submit("import", run, {"upload": uid}, owner=owner)
+        job = self.jobs.submit("import", run, {"upload": uid}, owner=owner, subject=source.name)
         self.uploads[job.id] = uid
         return job
 
@@ -111,22 +112,22 @@ class Engine:
             source, out_dir = path("source"), path("out_dir")
             if not source.is_file():
                 raise JobError(f"{source.name} isn't a file on this machine")
-            return self.jobs.submit(kind, lambda j: pipeline.import_song(j, source, out_dir, options, self.steps), {"source": source.name})
+            return self.jobs.submit(kind, lambda j: pipeline.import_song(j, source, out_dir, options, self.steps), {"source": source.name}, subject=source.name)
         if kind == "beats":
             p = path("pack")
-            return self.jobs.submit(kind, lambda j: pipeline.find_beats(j, p, options, self.steps), {"pack": p.name})
+            return self.jobs.submit(kind, lambda j: pipeline.find_beats(j, p, options, self.steps), {"pack": p.name}, subject=p.name)
         if kind == "beats_undo":
             p = path("pack")
-            return self.jobs.submit(kind, lambda j: pipeline.restore_beats(j, p), {"pack": p.name})
+            return self.jobs.submit(kind, lambda j: pipeline.restore_beats(j, p), {"pack": p.name}, subject=p.name)
         if kind == "download":
             # one search result's audio, into a folder the app names (it then adds the file as a song)
             url, out_dir = body.get("url"), path("out_dir")
             if not isinstance(url, str) or online.site_of(url) is None:
                 raise JobError("a download needs the address of a YouTube or SoundCloud page")
-            return self.jobs.submit(kind, lambda j: online.download(j, url, out_dir, self.steps.fetch), {"site": online.site_of(url)})
+            return self.jobs.submit(kind, lambda j: online.download(j, url, out_dir, self.steps.fetch), {"site": online.site_of(url)}, subject=url)
         if kind == "tags":
             p, source = path("pack"), path("source")
-            return self.jobs.submit(kind, lambda j: pipeline.read_tags_into(j, p, source), {"pack": p.name})
+            return self.jobs.submit(kind, lambda j: pipeline.read_tags_into(j, p, source), {"pack": p.name}, subject=p.name)
         raise JobError(f"no such kind of job: {kind!r}")
 
 
