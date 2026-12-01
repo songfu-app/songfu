@@ -101,13 +101,15 @@ pub fn key_look(light: Option<Light>, plain: Color32, paired: bool) -> (Color32,
 }
 
 impl PlayerView {
-    /// The notes for the Keyboard tile, made again when the part (or how much of it is shown) changes. The other
-    /// hand of a piano is read from the song's package here: a small file, read once per part.
-    fn keys_notes(&mut self, st: &AppState) {
+    /// A piano's two hands, made again when the part (or how much of it is shown) changes: the notes for the
+    /// Keyboard tile, and the other hand's chart for the grand staff. The other hand is read from the song's
+    /// package here: a small file, read once per part.
+    pub(super) fn hands_sync(&mut self, st: &AppState) {
         let want = (self.part_key.clone(), self.mastery.to_bits());
         if self.keys.made_for.as_ref() == Some(&want) {
             return;
         }
+        self.other_hand = None;
         let own = notes_of(&self.chart.arr);
         let parts: Vec<(String, String)> = self
             .entry
@@ -120,7 +122,19 @@ impl PlayerView {
             qrs_formats::Package::open(&self.entry.path, &st.keys, sk)
                 .and_then(|mut p| p.load(Some(&parts[at].0), self.mastery))
                 .ok()
-                .map(|arr| (hand, notes_of(&arr)))
+                .map(|arr| (hand, notes_of(&arr), arr))
+        });
+        // the other hand as a chart of its own, for the grand staff: both written where they sound
+        let other = other.map(|(hand, notes, arr)| {
+            let mut chart = super::Chart::new(arr, self.transport.duration(), &self.nota);
+            if self.song_key.is_some() {
+                chart.key = self.song_key;
+            }
+            chart.at_pitch = true;
+            self.chart.at_pitch = true;
+            // (this part is the right hand: the other is the lower staff)
+            self.other_hand = Some((chart, hand == Hand::Left));
+            (hand, notes)
         });
         self.keys = match other {
             Some((Hand::Right, left)) => HandNotes {
@@ -157,7 +171,7 @@ impl PlayerView {
         now: f64,
         lifting: bool,
     ) -> f32 {
-        self.keys_notes(st);
+        self.hands_sync(st);
         let p = ui.painter().clone();
         let th = t();
         let (pad_x, pad_y) = (px(16.0), px(12.0));

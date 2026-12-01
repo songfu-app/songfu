@@ -241,6 +241,9 @@ pub struct Chart {
     /// Semitones the notation is written above sounding pitch (P49.1): a tuning that moves every string alike (Eb or
     /// D standard) is written as fingered, as books do, with `tune_note` saying so; 0 for standard and drop tunings.
     pub written_shift: i32,
+    /// A keys part (new in this fork: a piano's hand, `qrs_library::hands`): written where it sounds, under a plain
+    /// treble or bass clef. A guitar or a bass (false) is written an octave above where it sounds.
+    pub at_pitch: bool,
     /// The tuning note over the staff ("Tune down ½ step", "6 = D", both), empty for standard tuning.
     pub tune_note: String,
 }
@@ -404,6 +407,7 @@ impl Chart {
             string_names: arr.string_labels(),
             key: qrs_analysis::keyguess::song_key(&arr),
             written_shift: 0,
+            at_pitch: false,
             tune_note: String::new(),
             arr,
             glyphs,
@@ -649,6 +653,10 @@ pub struct PlayerView {
     /// The Keyboard tile's notes (new in this fork), and (screenshots) keys shown as held on a MIDI keyboard.
     keys: keys_tile::HandNotes,
     keys_shot: bool,
+    /// The other hand of a piano written as two parts (new in this fork), as a chart of its own, and whether it is
+    /// the upper staff (the right hand, when the part played is the left): drawn with the part played as one
+    /// grand staff.
+    other_hand: Option<(Chart, bool)>,
     pub show_controls: bool,
     ctrl_scroll: f32,
     ctrl_max: f32,
@@ -916,6 +924,7 @@ impl PlayerView {
             lyrics_next: st.config.bool("lyrics_next", true),
             keys: Default::default(),
             keys_shot: false,
+            other_hand: None,
             show_controls: false,
             ctrl_scroll: 0.0,
             ctrl_max: 0.0,
@@ -3602,8 +3611,10 @@ impl PlayerView {
             .and_then(|e| self.synth.position(e))
             .or_else(|| self.take_listen_pos());
         let numerals = self.chart.key.filter(|_| self.chord_numerals);
+        self.hands_sync(st);
         let tctx = TabCtx {
             chart: &self.chart,
+            other: self.other_hand.as_ref().map(|(c, upper)| (c, *upper)),
             states: &self.states,
             now: draw_now,
             loop_ab: self.loop_a.zip(self.loop_b),

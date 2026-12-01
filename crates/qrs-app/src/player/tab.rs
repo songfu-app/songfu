@@ -474,8 +474,12 @@ pub enum TabAct {
 }
 
 /// What the tab needs from the player to draw.
+#[derive(Clone, Copy)]
 pub struct TabCtx<'a> {
     pub chart: &'a Chart,
+    /// The other hand of a piano (new in this fork), and whether it is the upper staff: drawn with `chart` as one
+    /// grand staff. Shown only; the part played, scored and selected is `chart`.
+    pub other: Option<(&'a Chart, bool)>,
     pub states: &'a [Option<qrs_analysis::Judgement>],
     pub now: f64,
     pub loop_ab: Option<(f64, f64)>,
@@ -561,6 +565,13 @@ pub struct TabView {
     stave_above: f64,
     sp: f64,
     clef_w: f64,
+    /// The room a staff keeps over its top line for its marks (P.M., 8va, the tuning note). Alone, a staff's top
+    /// line is this far under its band's top (`stave_above`); the lower staff of a grand staff is further down.
+    stave_marks: f64,
+    /// A grand staff's other staff (new in this fork): its top line under the band's top, and its room for marks.
+    other_stave: Option<(f64, f64)>,
+    /// The brace's room at the left of a grand staff (0 with one staff).
+    brace_w: f64,
 }
 
 impl Default for TabView {
@@ -608,6 +619,9 @@ impl Default for TabView {
             stave_above: 0.0,
             sp: 9.0,
             clef_w: 0.0,
+            stave_marks: 0.0,
+            other_stave: None,
+            brace_w: 0.0,
         }
     }
 }
@@ -1596,15 +1610,20 @@ impl TabView {
                 }
             }
             // the cursors' span: the staff's lines (P44.1) and the tab's strings
+            // (a grand staff: from the upper staff's top line to the lower one's bottom line)
+            let (staves_top, staves_bot) = match self.other_stave {
+                Some((o, _)) => (self.stave_above.min(o), self.stave_above.max(o)),
+                None => (self.stave_above, self.stave_above),
+            };
             let cur_top = if c.score.staff() {
-                y0 - self.stave_h + self.stave_above - 1.5 * self.sp
+                y0 - self.stave_h + staves_top - 1.5 * self.sp
             } else {
                 y0 - gap * 0.64
             };
             let cur_bot = if c.score.tab() {
                 y0 + self.staff_h + gap * 0.46
             } else {
-                y0 - self.stave_h + self.stave_above + 5.5 * self.sp
+                y0 - self.stave_h + staves_bot + 5.5 * self.sp
             };
             // the cursor, under the notes so their knock-outs mask it instead of it slicing through digits
             if cur.row == r {
@@ -2346,6 +2365,7 @@ mod tests {
             let mut out = ctx.run_ui(Default::default(), |ui| {
                 let c = TabCtx {
                     chart: &chart,
+                    other: None,
                     states: &[],
                     now: 1.0,
                     loop_ab: None,
@@ -2387,6 +2407,86 @@ mod tests {
         );
     }
 
+    /// A piano's two hands (new in this fork): one staff for each, the right hand's over the left hand's whichever
+    /// is the part played, the row taller by the second staff, and the cursor through both.
+    #[test]
+    fn two_hands_are_laid_out_as_one_grand_staff() {
+        use qrs_formats::{Arrangement, Note};
+        let nota = crate::player::Nota {
+            show: true,
+            snap: false,
+            rests: true,
+            beams: true,
+            triplets: true,
+        };
+        let hand = |name: &str, bass: bool| {
+            let mut arr = Arrangement::new(name);
+            arr.song_length = 30.0;
+            arr.is_bass = bass;
+            arr.notes = (0..40).map(|i| Note::new(1.0 + i as f64 * 0.5, 1, 3)).collect();
+            let mut chart = Chart::new(arr, 30.0, &nota);
+            chart.at_pitch = true;
+            chart
+        };
+        let (right, left) = (hand("Piano RH", false), hand("Piano LH", true));
+        let ctx = egui::Context::default();
+        ctx.begin_pass(Default::default());
+        let layout = |chart: &Chart, other: Option<(&Chart, bool)>| {
+            let c = TabCtx {
+                chart,
+                other,
+                states: &[],
+                now: 0.0,
+                loop_ab: None,
+                synth_t: None,
+                synth_state: qrs_audio::synth::SynthState::Idle,
+                playing: false,
+                notation: true,
+                snap: false,
+                beams: true,
+                sel_loop: false,
+                sel_slow: 1.0,
+                sel_track: false,
+                track_ok: false,
+                selection_speed: 1.0,
+                ear: None,
+                held: None,
+                numerals: None,
+                score: Score::Staff,
+            };
+            let mut tv = TabView::default();
+            tv.layout(&ctx, &c, PRect::new(40.0, 40.0, 900.0, 600.0));
+            (
+                tv.stave_above,
+                tv.other_stave.map(|o| o.0),
+                tv.stave_h,
+                tv.sp,
+                tv.brace_w,
+            )
+        };
+        let alone = layout(&right, None);
+        // playing the right hand: its staff is the upper one, the left hand's a staff's height and more below
+        let rh = layout(&right, Some((&left, false)));
+        // playing the left hand: the staves are where they were, the part played now the lower one
+        let lh = layout(&left, Some((&right, true)));
+        ctx.end_pass().textures_delta.clear();
+        assert_eq!((alone.1, alone.4), (None, 0.0));
+        let (upper, lower) = (rh.0, rh.1.unwrap());
+        assert!(
+            lower >= upper + 4.0 * rh.3 + 2.0 * rh.3,
+            "the staves overlap: {upper} {lower}"
+        );
+        assert!(rh.2 > alone.2 + 4.0 * rh.3 && rh.4 > 0.0);
+        assert_eq!((lh.1.unwrap(), lh.0), (upper, lower));
+        assert_eq!(lh.2, rh.2);
+        // a hand is written where it sounds (the low E string open is E2, 40); a guitar an octave above
+        let techs = qrs_formats::Techs::default();
+        assert_eq!(super::staff::written(&right, 0, 0, techs), 40);
+        let mut guitar = hand("Lead", false);
+        guitar.at_pitch = false;
+        assert_eq!(super::staff::written(&guitar, 0, 0, techs), 52);
+    }
+
     #[test]
     fn the_tabs_shape_bends_without_the_zoom() {
         use qrs_formats::{Arrangement, Note};
@@ -2411,6 +2511,7 @@ mod tests {
             let layout = |tv: &mut TabView| {
                 let c = TabCtx {
                     chart: &chart,
+                    other: None,
                     states: &[],
                     now: 0.0,
                     loop_ab: None,
