@@ -331,10 +331,15 @@ again.
 When a song has lyrics, the tab and the staff also carry a lyric line: each
 word under the note it is sung on, between the staff and the tab (under the
 tab when the staff is off). The word being sung is lit, as in the Lyrics tile.
-A syllable that runs on into the next ends with a hyphen. Settings (`F2`) >
-*Display* > *Lyrics: under the notes* turns the line off.
+A syllable that runs on into the next ends with a hyphen.
 
 ![The lyric line between the staff and the tab](../screenshots/lyric-line.png)
+
+The line can be turned on or off: Settings (`F2`) > *Display* > *SONG SCREEN* >
+*Lyrics: under the notes*, next to the Lyrics tile's own switches. It is on
+unless you turn it off, and rows only get taller in songs that have lyrics.
+
+![Settings > Display, with the Lyrics: under the notes switch](../screenshots/lyric-line-setting.png)
 
 **The tuner** opens on the song's own tuning (what it sounds like, with a pitch
 shift) and works out by itself whether you're on guitar or bass: a bass part
