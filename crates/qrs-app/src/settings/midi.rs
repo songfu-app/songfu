@@ -177,6 +177,7 @@ impl SettingsView {
         let head = Self::h_heading(&ctx) + px(44.0);
         let h = 2.0 * pad + head + rows as f32 * row_h + if asking.is_some() { px(96.0) } else { 0.0 };
         let card = Rect::from_min_size(pos2(body.min.x, y), vec2(body.width(), h));
+        self.midi_keys_top = y - body.min.y;
         paint::card(&p, card, 24.0, false);
         let (x, wd) = (card.min.x + pad, card.width() - 2.0 * pad);
         let mut yy = self.heading(

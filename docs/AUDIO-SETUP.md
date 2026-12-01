@@ -228,6 +228,8 @@ actions, so your hands stay on the instrument: play and pause, rewind, loop
 this section, slower, faster and more. Settings > *Sound* > *MIDI SHORTCUTS*
 lists them.
 
+![The MIDI shortcuts card, with three actions mapped](../screenshots/midi-shortcuts.png)
+
 * Press *Learn* beside an action, then press the key, pad or button on the
   keyboard. From then on it runs that action in a song.
 * A key that runs an action is not played: it lights no key and counts as no
@@ -235,6 +237,9 @@ lists them.
   ones, or the pads.
 * A key that already runs another action is not taken silently: quickRS says
   which action has it and asks before moving it.
+
+  ![A key that already runs another action](../screenshots/midi-shortcuts-clash.png)
+
 * A button or pedal (a MIDI control) runs its action once each time it is
   pressed. A knob runs it once as it passes its middle on the way up.
 * Mappings are kept for the device they were made on, in `config.json`
