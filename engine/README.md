@@ -1,0 +1,65 @@
+# songengine
+
+The engine beside quickRS. It turns an audio file into a feedpak song with stems, a beat grid and a preview
+clip, and finds the beats of a song that has none. Every task is a job with a state, a named step and a
+fraction done, so the app can show progress and cancel.
+
+Everything stays on the machine it runs on. Nothing is sent anywhere.
+
+## Run it
+
+```
+uv sync --extra models        # the service and the models (Demucs, Beat This, PyTorch)
+uv run songengine serve       # http://127.0.0.1:8765, this machine only
+```
+
+On an NVIDIA machine, install PyTorch from the index for its CUDA version first, as PyTorch's own instructions
+say. An arm64 NVIDIA box such as a GB10 needs `--index https://download.pytorch.org/whl/cu130`.
+
+Measured on one 3 minute 21 second MP3, whole import with six stems and beats: 46 seconds on an Apple M5,
+15 seconds on a GB10.
+
+Without `--extra models` the service starts and answers, and a job that needs a model says how to install it.
+FFmpeg must be on the PATH: it reads the audio.
+
+One job without the service:
+
+```
+uv run songengine import "Artist - Title.mp3" ~/Songs
+uv run songengine beats ~/Songs/"Artist - Title.feedpak"
+uv run songengine beats-undo ~/Songs/"Artist - Title.feedpak"
+```
+
+## The interface
+
+| Request | What it does |
+|---|---|
+| `GET /v1/health` | Version, which models are installed, whether a job is running |
+| `GET /v1/models` | What does each step, with its licence and whether it allows commercial use |
+| `POST /v1/jobs` | Start a job (below). Answers 202 with the job |
+| `GET /v1/jobs` and `GET /v1/jobs/{id}` | State, step, progress from 0 to 1, message, result |
+| `POST /v1/jobs/{id}/cancel` | Stop it. What it had made is deleted |
+| `DELETE /v1/jobs/{id}` | Forget a finished job |
+
+Jobs:
+
+- `{"kind": "import", "source": "/full/path/song.mp3", "out_dir": "/full/path/songs", "options": {"stems": true, "beats": true}}`
+- `{"kind": "beats", "pack": "/full/path/Song.feedpak"}` for a folder pack or a zipped one. A timeline the
+  pack came with is kept inside it.
+- `{"kind": "beats_undo", "pack": "..."}` puts the pack's own beats back.
+
+Jobs run one at a time, in order: the models want the whole GPU. Requests from another machine are refused.
+
+## Tests
+
+```
+uv run pytest
+```
+
+The tests replace FFmpeg and the models with stand-ins, so they run in about a second with nothing but the base
+install.
+
+## Licences
+
+MIT, as quickRS. Defaults are only models whose licence allows commercial use: Demucs (MIT, with its MIT
+`htdemucs` weights) and Beat This (MIT). `GET /v1/models` lists each one's licence.

@@ -3448,6 +3448,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "qrs-engine"
+version = "0.5.6"
+dependencies = [
+ "serde",
+ "serde_json",
+ "ureq",
+]
+
+[[package]]
 name = "qrs-formats"
 version = "0.5.6"
 dependencies = [

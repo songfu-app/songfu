@@ -1,0 +1,104 @@
+import json
+import time
+import urllib.error
+import urllib.request
+
+import pytest
+
+from songengine.server import Engine, serve_in_thread
+
+
+def call(base, method, path, body=None):
+    data = json.dumps(body).encode() if body is not None else None
+    req = urllib.request.Request(base + path, data=data, method=method, headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return r.status, json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read())
+
+
+@pytest.fixture
+def server(steps):
+    httpd, base = serve_in_thread(0, Engine(steps))
+    yield base
+    httpd.shutdown()
+
+
+def finish(base, job_id, timeout=20.0):
+    end = time.time() + timeout
+    while time.time() < end:
+        _, body = call(base, "GET", f"/v1/jobs/{job_id}")
+        if body["job"]["state"] not in ("queued", "running"):
+            return body["job"]
+        time.sleep(0.02)
+    raise AssertionError("the job never finished")
+
+
+def test_health_and_models(server):
+    status, body = call(server, "GET", "/v1/health")
+    assert status == 200 and body["ok"] and body["busy"] is False and "demucs" in body["models"]
+    status, body = call(server, "GET", "/v1/models")
+    assert status == 200
+    defaults = [m for m in body["models"] if m["default"]]
+    assert {m["step"] for m in defaults} == {"stems", "beats"}
+    assert all(m["commercial"] for m in defaults), "every default must allow commercial use"
+    assert all("licence" in m and "installed" in m for m in body["models"])
+
+
+def test_an_import_job_runs_with_progress_and_is_then_forgotten(server, tmp_path):
+    src = tmp_path / "Artist - Song.mp3"
+    src.write_bytes(b"x")
+    status, body = call(server, "POST", "/v1/jobs", {"kind": "import", "source": str(src), "out_dir": str(tmp_path / "songs")})
+    assert status == 202 and body["job"]["state"] in ("queued", "running")
+    job = finish(server, body["job"]["id"])
+    assert job["state"] == "done" and job["progress"] == 1.0
+    assert job["result"]["pack"].endswith("Artist - Song.feedpak")
+    assert job["result"]["stems"] == ["bass", "drums"]
+    _, listed = call(server, "GET", "/v1/jobs")
+    assert [j["id"] for j in listed["jobs"]] == [job["id"]]
+    status, gone = call(server, "DELETE", f"/v1/jobs/{job['id']}")
+    assert status == 200 and gone["forgotten"] is True
+    assert call(server, "GET", f"/v1/jobs/{job['id']}")[0] == 404
+
+
+def test_a_job_that_fails_says_why(server, tmp_path):
+    src = tmp_path / "notes.txt"
+    src.write_text("hello")
+    _, body = call(server, "POST", "/v1/jobs", {"kind": "import", "source": str(src), "out_dir": str(tmp_path / "songs")})
+    job = finish(server, body["job"]["id"])
+    assert job["state"] == "failed" and "couldn't be read as audio" in job["message"]
+    assert job["result"] is None
+
+
+def test_a_running_job_can_be_cancelled(slow_steps, tmp_path):
+    httpd, base = serve_in_thread(0, Engine(slow_steps))
+    try:
+        src = tmp_path / "A - Slow.mp3"
+        src.write_bytes(b"x")
+        _, body = call(base, "POST", "/v1/jobs", {"kind": "import", "source": str(src), "out_dir": str(tmp_path / "songs")})
+        job_id = body["job"]["id"]
+        while call(base, "GET", f"/v1/jobs/{job_id}")[1]["job"]["progress"] < 0.1:
+            time.sleep(0.01)
+        # a second job waits its turn behind the first
+        _, second = call(base, "POST", "/v1/jobs", {"kind": "import", "source": str(src), "out_dir": str(tmp_path / "other")})
+        assert second["job"]["state"] == "queued"
+        status, _ = call(base, "POST", f"/v1/jobs/{job_id}/cancel")
+        assert status == 200
+        assert finish(base, job_id)["state"] == "cancelled"
+        assert not (tmp_path / "songs").exists() or not list((tmp_path / "songs").iterdir())
+        call(base, "POST", f"/v1/jobs/{second['job']['id']}/cancel")
+        assert finish(base, second["job"]["id"])["state"] == "cancelled"
+    finally:
+        httpd.shutdown()
+
+
+def test_what_is_not_a_job_is_refused(server, tmp_path):
+    assert call(server, "POST", "/v1/jobs", {"kind": "dance"})[0] == 400
+    status, body = call(server, "POST", "/v1/jobs", {"kind": "import", "source": "relative.mp3", "out_dir": str(tmp_path)})
+    assert status == 400 and "full path" in body["error"]
+    status, body = call(server, "POST", "/v1/jobs", {"kind": "import", "source": str(tmp_path / "missing.mp3"), "out_dir": str(tmp_path)})
+    assert status == 400 and "isn't a file" in body["error"]
+    assert call(server, "POST", "/v1/jobs", {"kind": "beats"})[0] == 400
+    assert call(server, "GET", "/v1/jobs/nope")[0] == 404
+    assert call(server, "GET", "/v1/nothing")[0] == 404
