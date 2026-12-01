@@ -983,6 +983,38 @@ impl QuickRs {
             self.lib.online = name
                 .strip_prefix("72o_online_")
                 .map(crate::library::online::staged);
+            // (the MIDI keyboards card with a keyboard connected: made up, no port is opened in screenshots)
+            self.state.midi.set_devices(Vec::new());
+            // (and the shortcuts card: two keys mapped; one being learned; one that is in use already)
+            self.state.midi_map = Default::default();
+            self.state.midi_learning = Default::default();
+            if name.starts_with("73m_midi_shortcuts") {
+                use crate::midikeys::{Learning, Trigger};
+                let keys = "Example Keys 61";
+                self.state.midi_map.move_to("play", keys, Trigger::Note(36));
+                self.state
+                    .midi_map
+                    .move_to("loop_section", keys, Trigger::Note(38));
+                self.state.midi_map.move_to("slower", keys, Trigger::Control(20));
+                self.state.midi_learning = match name.as_str() {
+                    "73m_midi_shortcuts-learn" => Learning::Waiting("rewind".into()),
+                    "73m_midi_shortcuts-clash" => Learning::Clash {
+                        action: "rewind".into(),
+                        device: keys.into(),
+                        trigger: Trigger::Note(36),
+                        had: "play".into(),
+                    },
+                    _ => Learning::Idle,
+                };
+            }
+            if name.starts_with("73m_midi") {
+                self.state.midi.set_devices(vec!["Example Keys 61".into()]);
+                for bytes in [[0x90, 60, 90], [0x90, 64, 90], [0x90, 67, 90]] {
+                    self.state
+                        .midi
+                        .feed("Example Keys 61", &bytes, std::time::Instant::now());
+                }
+            }
         }
         theme::set_theme(shot_theme);
         self.setup = match page {
@@ -1414,6 +1446,39 @@ pub fn toggle_fullscreen(ctx: &egui::Context) {
     ctx.send_viewport_cmd(ViewportCommand::Fullscreen(!fs));
 }
 
+impl QuickRs {
+    /// This frame's MIDI: a key being learned in Settings takes the next press; otherwise mapped keys run their
+    /// action in the song player, and the rest are what is being played (`crate::midikeys`, new in this fork).
+    fn midi_frame(&mut self) {
+        let events = self.state.midi.drain();
+        if self.state.midi.devices().is_empty() {
+            self.state.midi_router.clear();
+        }
+        self.state.midi_playing.clear();
+        if events.is_empty() {
+            return;
+        }
+        let st = &mut self.state;
+        if st.midi_learning != crate::midikeys::Learning::Idle {
+            // (while a key is being learned nothing it does runs an action or is played)
+            if st.midi_learning.take(&mut st.midi_map, &events) {
+                st.midi_map.save(&mut st.config);
+            }
+            return;
+        }
+        let (actions, playing) = st.midi_router.route(&st.midi_map, events);
+        st.midi_playing = playing;
+        // the actions are the song player's: with Settings up, or no song open, a mapped key does nothing
+        if self.settings.is_none()
+            && let Some(p) = self.player.as_mut()
+        {
+            for a in actions {
+                p.act(&mut self.state, &a);
+            }
+        }
+    }
+}
+
 impl eframe::App for QuickRs {
     /// Screenshot mode: the real mouse and keyboard don't reach the app (a shot shows only what it stages, like the
     /// Python tool's off-screen window); the shots of something under the pointer get a pointer there.
@@ -1531,6 +1596,7 @@ impl eframe::App for QuickRs {
             ));
         }
         self.apply_shot();
+        self.midi_frame();
         self.update_scale(&ctx);
         if self.styled != Some(theme::theme()) {
             if let Some(h) = self.hwnd {

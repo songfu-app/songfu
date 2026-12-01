@@ -13,6 +13,7 @@ picked and lets you choose something else.
 * [The pedalboard](#the-pedalboard)
 * [The amp room](#the-amp-room)
 * [Timing](#timing)
+* [MIDI keyboards](#midi-keyboards)
 
 
 ### The guided setup
@@ -202,3 +203,41 @@ If the notes on screen don't line up with what you hear, use `,` and `.` to
 move them (10 ms steps). If all your hits show as late or early, use `Ctrl+,`
 and `Ctrl+.` to shift when your playing counts. Both are in Settings >
 *Practice* too.
+
+
+### MIDI keyboards
+
+Plug in a MIDI keyboard or a pad controller and quickRS reads it, with no
+setting to change. Settings (`F2`) > *Sound* > *MIDI KEYBOARDS* lists what is
+connected, the last key or control any of them sent, and the keys held down
+now, so you can see a keyboard working the moment it is plugged in.
+
+![The MIDI keyboards card](../screenshots/midi-keyboards.png)
+
+* Every connected MIDI device is read at once. A device plugged in while
+  quickRS runs is found within two seconds; one pulled out leaves the list.
+* quickRS reads note keys and controls (knobs, pedals, buttons). It sends
+  nothing to a device and opens none for output.
+* A keyboard connected by Bluetooth or through a USB MIDI interface shows up
+  the same way, once your system lists it as a MIDI input.
+
+#### Shortcuts from MIDI keys
+
+A key, a pad or a button on a MIDI device can run one of the song player's
+actions, so your hands stay on the instrument: play and pause, rewind, loop
+this section, slower, faster and more. Settings > *Sound* > *MIDI SHORTCUTS*
+lists them.
+
+* Press *Learn* beside an action, then press the key, pad or button on the
+  keyboard. From then on it runs that action in a song.
+* A key that runs an action is not played: it lights no key and counts as no
+  note, on the way down or up. Pick keys you don't play, such as the lowest
+  ones, or the pads.
+* A key that already runs another action is not taken silently: quickRS says
+  which action has it and asks before moving it.
+* A button or pedal (a MIDI control) runs its action once each time it is
+  pressed. A knob runs it once as it passes its middle on the way up.
+* Mappings are kept for the device they were made on, in `config.json`
+  (`midi_shortcuts`). *Clear* removes one.
+* The actions are the song player's. With no song open, or with Settings up,
+  a mapped key does nothing.

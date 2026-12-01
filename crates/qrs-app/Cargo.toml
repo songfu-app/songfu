@@ -29,6 +29,7 @@ qrs-ui.workspace = true
 qrs-feedforge = { workspace = true, features = ["keychain"] }
 # the song engine's jobs (stems and beats for a song made from audio); nothing happens with no engine running
 qrs-engine = { workspace = true, features = ["keychain"] }
+qrs-midi.workspace = true
 anyhow.workspace = true
 eframe.workspace = true
 image.workspace = true

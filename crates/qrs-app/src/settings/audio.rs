@@ -638,6 +638,9 @@ impl SettingsView {
         y = self.draw_hearing(ui, st, &engine, body, y) + gap;
         // the input level: the meter, Check level, what kind of input; the trim folded
         y = self.draw_input_level(ui, st, body, y) + gap;
+        // MIDI keyboards (new in this fork): which are connected, and the last key
+        y = self.draw_midi(ui, st, body, y) + gap;
+        y = self.draw_midi_shortcuts(ui, st, body, y) + gap;
 
         // advanced, folded: the RS2014 setup, every device
         text::caps(
