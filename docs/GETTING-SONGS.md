@@ -290,6 +290,10 @@ What you should know:
   play on, with [yt-dlp](https://github.com/yt-dlp/yt-dlp). It needs the
   engine running here: *Start the engine* in Settings installs the online
   part with it.
+* YouTube answers a download with a puzzle in JavaScript. yt-dlp solves it
+  with [Deno](https://deno.com), which the online part installs inside the
+  engine's own folder: there is nothing to install yourself. If an engine
+  lacks it, the card says how to add it.
 * The words you type go to the site you search, and to nobody else.
 * Only the audio is fetched, only from youtube.com, youtu.be and
   soundcloud.com, and nothing over an hour or 600 MB. The downloaded file is

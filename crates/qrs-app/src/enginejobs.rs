@@ -573,8 +573,8 @@ pub fn online_ready(cfg: &Config) -> Result<(), String> {
     match health(cfg) {
         Ok(h) if h.online => Ok(()),
         Ok(_) => Err(
-            "The song engine on this computer was installed without its online part. Stop it, then start it from \
-             Settings \u{203a} Library: Start the engine installs it."
+            "The song engine on this computer is running without its online part. Stop it in Settings \u{203a} \
+             Library (or quit whatever started it), then press Start the engine there: that installs it."
                 .into(),
         ),
         Err(_) => Err(
@@ -1191,7 +1191,6 @@ pub fn ui(ui: &Ui, cfg: &Config, area: Rect, gap: f32) {
     let time = ctx.input(|i| i.time);
     let pad = px(20.0);
     let w = px(460.0).min(area.width() - px(56.0));
-    let row_h = px(82.0);
     let shown: Vec<&View> = list
         .iter()
         .rev()
@@ -1202,7 +1201,13 @@ pub fn ui(ui: &Ui, cfg: &Config, area: Rect, gap: f32) {
         .collect();
     let more = list.len() - shown.len();
     let head_h = px(24.0);
-    let h = pad + head_h + shown.len() as f32 * row_h + if more > 0 { px(20.0) } else { 0.0 } + pad - px(8.0);
+    // (a job that didn't work says why in full, on up to four lines: its row is that much taller)
+    let heights: Vec<f32> = shown
+        .iter()
+        .map(|v| px(82.0) + (why_lines(&ctx, v, w - 2.0 * pad).len().max(1) - 1) as f32 * px(WHY_LINE))
+        .collect();
+    let h =
+        pad + head_h + heights.iter().sum::<f32>() + if more > 0 { px(20.0) } else { 0.0 } + pad - px(8.0);
     let card = Rect::from_min_size(
         pos2(area.max.x - px(28.0) - w, area.max.y - px(gap) - h),
         vec2(w, h),
@@ -1226,6 +1231,7 @@ pub fn ui(ui: &Ui, cfg: &Config, area: Rect, gap: f32) {
     );
     let mut y = card.min.y + pad + head_h;
     for (n, v) in shown.iter().enumerate() {
+        let row_h = heights[n];
         let r = Rect::from_min_size(pos2(x, y), vec2(w - 2.0 * pad, row_h));
         if n > 0 {
             p.hline(r.min.x..=r.max.x, r.min.y, (1.0, th.divider));
@@ -1243,6 +1249,35 @@ pub fn ui(ui: &Ui, cfg: &Config, area: Rect, gap: f32) {
             None,
         );
     }
+}
+
+/// The height of one line of a failed job's reason, in design pixels.
+const WHY_LINE: f32 = 17.0;
+/// How many lines a failed job's reason may take.
+const WHY_LINES: usize = 4;
+
+/// Why a job didn't work, as the lines of its row (`row_w` wide; its one key, the cross, is at the right): at
+/// most `WHY_LINES`, the last one carrying what is left (it is cut with an ellipsis when drawn). Empty for a job
+/// that didn't fail.
+fn why_lines(ctx: &egui::Context, v: &View, row_w: f32) -> Vec<String> {
+    let Phase::Failed(why) = &v.phase else {
+        return Vec::new();
+    };
+    let tw = row_w - px(34.0) - px(8.0) - px(10.0);
+    fold_lines(text::wrap(ctx, why, why_style(), tw), WHY_LINES)
+}
+
+fn why_style() -> Style {
+    Style::new(12.0, 500, t().text)
+}
+
+/// At most `most` lines: the lines past that are joined onto the last one kept.
+fn fold_lines(mut lines: Vec<String>, most: usize) -> Vec<String> {
+    if most > 0 && lines.len() > most {
+        let rest = lines.split_off(most - 1).join(" ");
+        lines.push(rest);
+    }
+    lines
 }
 
 /// One job: its stage, the song's name, its line or bar, and its keys at the right.
@@ -1264,7 +1299,8 @@ fn row(ui: &Ui, cfg: &Config, r: Rect, v: &View, time: f64) {
         _ => keys.push(("Cancel", "cancel", false)),
     }
     let kh = px(34.0);
-    let ky = r.min.y + px(12.0) + (r.height() - px(12.0) - kh) / 2.0 - px(4.0);
+    // (the keys stay beside the name, however many lines the reason under it takes)
+    let ky = r.min.y + px(12.0) + (px(82.0) - px(12.0) - kh) / 2.0 - px(4.0);
     let mut right = r.max.x;
     let mut clicked = None;
     for (label, what, primary) in keys.iter().rev() {
@@ -1333,20 +1369,31 @@ fn row(ui: &Ui, cfg: &Config, r: Rect, v: &View, time: f64) {
                 None,
             );
         }
+        None if matches!(v.phase, Phase::Failed(_)) => {
+            let mut lr = Rect::from_min_size(pos2(r.min.x, ly), vec2(0.0, 0.0));
+            for (n, line) in why_lines(&ctx, v, r.width()).iter().enumerate() {
+                let one = text::draw(
+                    &p,
+                    line,
+                    pos2(r.min.x, ly + n as f32 * px(WHY_LINE)),
+                    Align2::LEFT_TOP,
+                    why_style(),
+                    Some(tw),
+                );
+                lr = lr.union(one);
+            }
+            // (why, in full when even four lines cut it short)
+            interact(ui, lr, ("engine-why", v.id), Sense::hover()).on_hover_text(v.line());
+        }
         None => {
-            let failed = matches!(v.phase, Phase::Failed(_));
-            let lr = text::draw(
+            text::draw(
                 &p,
                 &v.line(),
                 pos2(r.min.x, ly),
                 Align2::LEFT_TOP,
-                Style::new(12.0, 500, if failed { th.text } else { th.caption }),
+                Style::new(12.0, 500, th.caption),
                 Some(tw),
             );
-            if failed {
-                // (why, in full when the line was cut short)
-                interact(ui, lr, ("engine-why", v.id), Sense::hover()).on_hover_text(v.line());
-            }
         }
     }
     match clicked {
@@ -1534,11 +1581,23 @@ pub fn stage_shot(name: &str) {
                 },
             );
         }
-        "failed" => add(
-            import(),
-            "notes",
-            Phase::Failed("notes.txt couldn't be read as audio (no audio in it)".into()),
-        ),
+        "failed" => {
+            add(
+                import(),
+                "notes",
+                Phase::Failed("notes.txt couldn't be read as audio (no audio in it)".into()),
+            );
+            // (a long reason, as the engine words it: it takes the lines it needs)
+            add(
+                import(),
+                "Kevin MacLeod: Funkorama",
+                Phase::Failed(
+                    "YouTube didn't give the audio (YouTube now needs more than this engine has (Deno): install it \
+                     with uv sync --extra online)"
+                        .into(),
+                ),
+            );
+        }
         _ => {}
     }
 }
@@ -1584,6 +1643,18 @@ mod tests {
             std::thread::sleep(Duration::from_millis(20));
         }
         assert!(!alive(&inner), "the inner program is still running");
+    }
+
+    #[test]
+    fn a_long_reason_keeps_to_its_lines_with_the_rest_on_the_last() {
+        let lines = |n: usize| (1..=n).map(|i| format!("line {i}")).collect::<Vec<_>>();
+        assert_eq!(fold_lines(lines(3), 4), lines(3));
+        assert_eq!(fold_lines(lines(4), 4), lines(4));
+        assert_eq!(
+            fold_lines(lines(6), 4),
+            vec!["line 1", "line 2", "line 3", "line 4 line 5 line 6"]
+        );
+        assert!(fold_lines(Vec::new(), 4).is_empty());
     }
 
     fn import() -> Kind {
