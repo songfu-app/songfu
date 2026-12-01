@@ -65,7 +65,8 @@ Jobs run one at a time, in order: the models want the whole GPU. Requests from a
 uv run --extra models songengine serve --lan     # answers other machines, after pairing
 ```
 
-It prints a six-digit pairing code. The app sends it once and gets a token; every later request carries the
+It prints this machine's address on your network and a six-digit pairing code, the two things to type in
+quickRS. The app sends the code once and gets a token; every later request carries the
 token. A paired machine uploads a song's audio (`POST /v1/uploads`), starts an import on it
 (`{"kind": "import", "upload": id}`), follows the job, and collects the finished song as one zipped feedpak
 (`GET /v1/jobs/{id}/result`). When the song is collected, or the job is cancelled or fails, the worker deletes the
