@@ -231,6 +231,8 @@ impl QuickRs {
         let mut state = AppState::new(&cc.egui_ctx, mode);
         crate::captures::init(&state.data.root, &state.config);
         if shots.is_none() {
+            // the watch folder, when one was chosen (new in this fork)
+            crate::watchfolder::sync(&state);
             // a recording a crash left in the airlock goes to the recordings folder (P23.13)
             crate::recording::recover_on_start(&mut state);
         }
@@ -870,6 +872,7 @@ impl QuickRs {
             .map(|s| s.name.clone())
         {
             crate::downloads::stage_shot(&name);
+            crate::watchfolder::stage_shot(&name);
         }
         theme::set_theme(shot_theme);
         self.setup = match page {
@@ -1408,6 +1411,8 @@ impl eframe::App for QuickRs {
             ));
         }
         self.apply_shot();
+        // (the watch folder: the library is read again when a song arrived)
+        crate::watchfolder::frame(&self.state);
         self.update_scale(&ctx);
         if self.styled != Some(theme::theme()) {
             if let Some(h) = self.hwnd {

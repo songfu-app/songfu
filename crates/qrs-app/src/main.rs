@@ -59,6 +59,7 @@ mod timing_cal;
 mod tones;
 mod transport;
 mod update;
+mod watchfolder;
 mod whatsnew;
 
 fn icon() -> egui::IconData {

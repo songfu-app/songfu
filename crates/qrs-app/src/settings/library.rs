@@ -71,6 +71,11 @@ pub(super) fn text_box(
 impl SettingsView {
     pub(super) fn draw_library(&mut self, ui: &mut Ui, st: &mut AppState, body: Rect) -> f32 {
         let bottom = self.draw_folders(ui, st, body);
+        let watch = Rect::from_min_size(
+            pos2(body.min.x, bottom + px(24.0)),
+            vec2(body.width(), body.height()),
+        );
+        let bottom = self.draw_watch(ui, st, watch);
         let keys = Rect::from_min_size(
             pos2(body.min.x, bottom + px(24.0)),
             vec2(body.width(), body.height()),
@@ -111,6 +116,149 @@ impl SettingsView {
             vec2(body.width(), body.height()),
         );
         self.draw_rec_folders(ui, st, rec)
+    }
+
+    /// WATCH FOLDER (new in this fork): the folder whose new song files are brought in, with Choose, Change and
+    /// Stop watching, and what the watch has done.
+    fn draw_watch(&mut self, ui: &mut Ui, st: &mut AppState, body: Rect) -> f32 {
+        use crate::watchfolder as watch;
+        let th = t();
+        let p = ui.painter().clone();
+        let ctx = ui.ctx().clone();
+        let pad = px(22.0);
+        let hh = Self::h_heading(&ctx);
+        let wd_all = snap(body.width().min(760.0));
+        let wd = wd_all - 2.0 * pad;
+        let v = watch::view(st);
+        let (words, bad) = watch::words(&v);
+        let ws = Style::new(13.0, 500, if bad { th.miss } else { th.caption });
+        let about = "Pick the folder your browser downloads to. A PSARC, feedpak or sloppak that arrives there is \
+                     copied into your songs folder and listed. Files already there are left alone, and nothing \
+                     in that folder is changed.";
+        let l13 = line_h(&ctx, 13.0);
+        let about_h = text::wrap(&ctx, about, Style::new(13.0, 500, th.caption), wd)
+            .len()
+            .min(3) as f32
+            * l13;
+        let words_h = if words.is_empty() {
+            0.0
+        } else {
+            px(10.0) + text::wrap(&ctx, &words, ws, wd).len().min(2) as f32 * l13
+        };
+        let h = pad + hh + about_h + px(14.0) + px(52.0) + words_h + pad;
+        let card = Rect::from_min_size(body.min, vec2(wd_all, h));
+        // (where the card starts on the page, for the screenshots' scroll)
+        self.watch_top = card.min.y - (self.content.min.y - snap(self.scroll));
+        paint::card(&p, card, 24.0, false);
+        let x = card.min.x + pad;
+        let mut y = self.heading(
+            &p,
+            "WATCH FOLDER",
+            x,
+            card.min.y + pad,
+            Some(card.max.x - pad),
+            "songs you download are added by themselves",
+            "",
+        );
+        y = caption_lines(&p, about, x, y, wd, 13.0, 3) + px(14.0);
+        let bs = ButtonStyle {
+            size: 12.0,
+            r: Some(10.0),
+            ..Default::default()
+        };
+        match &v.folder {
+            None => {
+                let label = "Choose a folder\u{2026}";
+                let bw = widgets::button_width(&ctx, label, "", 14.0, false);
+                self.button(
+                    ui,
+                    Rect::from_min_size(pos2(x, y + px(3.0)), vec2(bw, px(46.0))),
+                    label,
+                    "",
+                    "watch:choose",
+                    ButtonStyle {
+                        size: 14.0,
+                        ..Default::default()
+                    },
+                );
+            }
+            Some(dir) => {
+                let bx = Rect::from_min_size(pos2(x, y), vec2(wd, px(52.0)));
+                paint::display(&p, bx, Some(14.0), 4.0);
+                let mut bxr = bx.max.x - px(10.0);
+                let mut place = |label: &str| {
+                    let w = widgets::button_width(&ctx, label, "", 12.0, false);
+                    let r = Rect::from_min_size(pos2(bxr - w, centre_y(bx) - px(15.0)), vec2(w, px(30.0)));
+                    bxr = r.min.x - px(8.0);
+                    r
+                };
+                let stop = place("Stop watching");
+                let change = place("Change\u{2026}");
+                self.button(ui, change, "Change\u{2026}", "", "watch:choose", bs);
+                self.button(ui, stop, "Stop watching", "", "watch:stop", bs);
+                let tw = change.min.x - px(12.0) - (bx.min.x + px(14.0));
+                text::draw(
+                    &p,
+                    &dir.display().to_string(),
+                    pos2(bx.min.x + px(14.0), centre_y(bx) - px(8.0)),
+                    Align2::LEFT_CENTER,
+                    Style::new(13.0, 600, th.text),
+                    Some(tw),
+                );
+                text::draw(
+                    &p,
+                    if v.running {
+                        "looked at every 3 seconds"
+                    } else {
+                        "not watched now"
+                    },
+                    pos2(bx.min.x + px(14.0), centre_y(bx) + px(10.0)),
+                    Align2::LEFT_CENTER,
+                    Style::new(11.0, 500, th.caption),
+                    Some(tw),
+                );
+            }
+        }
+        if !words.is_empty() {
+            let mut wy = y + px(52.0) + px(10.0);
+            for line in text::wrap(&ctx, &words, ws, wd).iter().take(2) {
+                wy = text::draw(&p, line, pos2(x, wy), Align2::LEFT_TOP, ws, None)
+                    .max
+                    .y;
+            }
+        }
+        // (a watch's count moves by itself)
+        if v.running {
+            ctx.request_repaint_after(std::time::Duration::from_secs(1));
+        }
+        card.max.y
+    }
+
+    /// Choose the watched folder, or stop watching.
+    pub(super) fn watch_act(&mut self, st: &mut AppState, arg: &str) {
+        use crate::watchfolder as watch;
+        match arg {
+            "choose" => {
+                let from = watch::folder(&st.config).or_else(qrs_library::config::downloads_dir);
+                let title = "The folder your downloads arrive in";
+                if let Some(dir) = crate::dialogs::pick_folder_titled(title, from.as_deref()) {
+                    match watch::choose(st, &dir) {
+                        Ok(msg) | Err(msg) => self.say(msg),
+                    }
+                } else if crate::dialogs::unavailable() {
+                    self.say(format!(
+                        "No file picker on this desktop: set it by hand in config.json ({}), or install \
+                         xdg-desktop-portal-gtk",
+                        watch::KEY
+                    ));
+                }
+            }
+            "stop" => {
+                watch::stop(st);
+                self.say("No folder is watched now. The songs brought in stay in your library");
+            }
+            _ => {}
+        }
     }
 
     /// RECORDINGS: the two folders, each with Change, Open and Default.

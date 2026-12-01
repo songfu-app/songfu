@@ -506,6 +506,10 @@ impl AppState {
     fn apply_dirs(&mut self) {
         self.dirs = self.config.scan_dirs();
         self.scan_soon();
+        // (the watch folder copies into one of these: it follows them)
+        if self.audio_mode != AudioMode::Shots {
+            crate::watchfolder::sync(self);
+        }
     }
 
     /// Read the song folders (what changed, and songs waiting for keys) as soon as no scan is running.
