@@ -15,7 +15,7 @@ from typing import Any, Callable
 
 import numpy as np
 
-from . import audio, beats, metadata, pack
+from . import audio, beats, metadata, models, pack
 from .jobs import Cancelled, Job, JobError
 
 ORIGINAL_TIMELINE = "song_timeline.original.json"
@@ -64,6 +64,10 @@ def import_song(job: Job, source: Path, out_dir: Path, options: dict[str, Any], 
         raise JobError(f"{source.name} isn't there any more")
     want_stems = bool(options.get("stems", True))
     want_beats = bool(options.get("beats", True))
+    # the models, chosen before any work: one the engine doesn't have, or one not agreed to, fails the job at once
+    agreed = options.get("noncommercial_ok")
+    stem_model = models.choose("stems", options.get("stem_model"), agreed) if want_stems else None
+    beat_model = models.choose("beats", options.get("beat_model"), agreed) if want_beats else None
     # what the song is called: the file's own tags, its name for what they leave out, and anything the caller gave
     given = {k: options[k] for k in ("title", "artist", "album") if options.get(k)}
     values, sources, picture = metadata.describe(source, given)
@@ -98,7 +102,7 @@ def import_song(job: Job, source: Path, out_dir: Path, options: dict[str, Any], 
         t = time.perf_counter()
         stems, separation = steps.separator()(
             mix,
-            str(options.get("stem_model") or "htdemucs_6s"),
+            stem_model["id"],
             options.get("device"),
             lambda f: job.at(progress=0.05 + 0.65 * f),
         )
@@ -127,7 +131,7 @@ def import_song(job: Job, source: Path, out_dir: Path, options: dict[str, Any], 
             down, per_bar = beats.steady_bars(found, down)
             timeline = beats.timeline(found, down)
             times["beats_s"] = time.perf_counter() - t
-            beat_info = {"engine": "beat_this", "model": beats.MODEL, "beats": len(found), "bars": len(down), "beats_per_bar": per_bar}
+            beat_info = {"engine": "beat_this", **models.used(beat_model), "beats": len(found), "bars": len(down), "beats_per_bar": per_bar}
 
         job.at("Finishing the song", 0.96)
         stem_list = [{"id": "full", "file": "stems/full.ogg", "default": not stems}]
@@ -140,9 +144,9 @@ def import_song(job: Job, source: Path, out_dir: Path, options: dict[str, Any], 
             man["cover"] = metadata.COVER_FILE
         man["preview"] = "preview.ogg"
         if separation:
-            man["stem_separation"] = separation
+            man["stem_separation"] = {**separation, **models.used(stem_model)}
         if beat_info:
-            man["beat_detection"] = {k: beat_info[k] for k in ("engine", "model")}
+            man["beat_detection"] = {k: beat_info[k] for k in ("engine", "model", "licence", "commercial_use")}
         pack.write_text_files(part, man, timeline)
         job.at(progress=0.99)  # (the last place a cancel is noticed: after this the song exists)
         part.rename(dest)
@@ -159,6 +163,7 @@ def import_song(job: Job, source: Path, out_dir: Path, options: dict[str, Any], 
         "metadata_sources": {k: sources[k] for k in metadata.FIELDS if k in sources},
         "duration": round(duration, 3),
         "stems": list(stems),
+        "stem_model": stem_model["id"] if stem_model else None,
         "beats": beat_info,
         "timings": {k: round(v, 2) for k, v in times.items()},
     }
@@ -169,6 +174,7 @@ def find_beats(job: Job, pack_path: Path, options: dict[str, Any], steps: Steps)
     came with is kept beside the new one, so `restore_beats` can put it back. Beats inside the parts' own charts
     are never touched: with no timeline of its own, a pack goes back to those."""
     p = pack.Pack(Path(pack_path))
+    beat_model = models.choose("beats", options.get("beat_model"), options.get("noncommercial_ok"))
     if steps.detect_beats is None:
         _need("beat_this", models_installed())
     job.at("Reading the song", 0.05)
@@ -196,7 +202,7 @@ def find_beats(job: Job, pack_path: Path, options: dict[str, Any], steps: Steps)
     else:
         replaced = None
     p.manifest["song_timeline"] = "song_timeline.json"
-    p.manifest["beat_detection"] = {"engine": "beat_this", "model": beats.MODEL, "replaced": replaced}
+    p.manifest["beat_detection"] = {"engine": "beat_this", **models.used(beat_model), "replaced": replaced}
     job.at(progress=0.95)
     p.update(files)
     job.at(message=f"Found {len(found)} beats in {len(down)} bars")

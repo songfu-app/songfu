@@ -61,6 +61,27 @@ Jobs:
 
 Jobs run one at a time, in order: the models want the whole GPU. Requests from another machine are refused.
 
+## Which model does a step
+
+`GET /v1/models` lists every model with its step, licence, whether that licence allows commercial use, and
+whether it is installed. A job names a model in its options (`stem_model`, `beat_model`); with none named, the
+step's default is used, and a default always allows commercial use.
+
+A model whose licence forbids commercial use runs only in a job that also lists its id in `noncommercial_ok`,
+which the app sends once the person has read what the licence means and agreed. A job that names a model the
+engine doesn't have, or one not agreed to, fails before any work with the reason. The song records what made it:
+
+```yaml
+stem_separation:
+  engine: demucs
+  model: htdemucs_6s
+  version: 4.0.1
+  licence: MIT
+  commercial_use: true
+```
+
+Every model shipped today is MIT. The rule is in `src/songengine/models.py`, with the list.
+
 ## What a song is called
 
 An import reads the audio file's own tags and uses the file's name only for what the tags leave out. No model

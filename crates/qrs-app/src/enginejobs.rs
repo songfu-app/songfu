@@ -35,6 +35,11 @@ use qrs_ui::widgets::{self, ButtonStyle, interact};
 pub const KEY_URL: &str = "engine_url";
 pub const KEY_DIR: &str = "engine_dir";
 pub const KEY_WORKER: &str = "engine_worker";
+/// The model chosen for a step (absent: the engine's default, which always allows commercial use).
+pub const KEY_STEM_MODEL: &str = "engine_stem_model";
+pub const KEY_BEAT_MODEL: &str = "engine_beat_model";
+/// The ids of models licensed for non-commercial use only that the person agreed to use.
+pub const KEY_NONCOMMERCIAL_OK: &str = "engine_noncommercial_ok";
 
 /// How long a finished job stays on the card (a failure stays until it's dismissed).
 const DONE_FOR: Duration = Duration::from_secs(20);
@@ -312,7 +317,14 @@ fn copy_name(dir: &Path, name: &str) -> String {
 
 /// An import on the worker: the audio sent, the job followed, the song brought back, the worker told to forget.
 /// `Err` only when the worker couldn't be reached at the start (the caller then runs it here).
-fn import_on_worker(h: &Handle, w: &Worker, file: &Path, dir: &Path, copy: bool) -> Result<(), &'static str> {
+fn import_on_worker(
+    h: &Handle,
+    w: &Worker,
+    file: &Path,
+    dir: &Path,
+    options: &ImportOptions,
+) -> Result<(), &'static str> {
+    let copy = options.copy;
     let place = "on the worker";
     // (asked before a byte is sent: a worker that is off answers nothing, and the job runs here)
     let health = w.health().map_err(|e| match e {
@@ -348,8 +360,12 @@ fn import_on_worker(h: &Handle, w: &Worker, file: &Path, dir: &Path, copy: bool)
             return Ok(());
         }
     };
-    let options = ImportOptions::default();
-    let mut job = match w.import(&upload, &options) {
+    // (a copy is named on this computer when the song comes back: the worker has no songs folder to look in)
+    let sent = ImportOptions {
+        copy: false,
+        ..options.clone()
+    };
+    let mut job = match w.import(&upload, &sent) {
         Ok(j) => j,
         Err(e) => {
             h.set(Phase::Failed(sentence(&e.to_string())));
@@ -453,6 +469,7 @@ fn import_with(
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_default();
     let base = base(cfg);
+    let options = import_options(cfg, copy);
     let (file, dir) = (file.to_path_buf(), songs_dir.to_path_buf());
     let kind = Kind::Import {
         file: file.clone(),
@@ -462,17 +479,13 @@ fn import_with(
         let mut place = String::new();
         if let Some((address, token)) = worker {
             match Worker::at(&address, &token) {
-                Ok(w) => match import_on_worker(h, &w, &file, &dir, copy) {
+                Ok(w) => match import_on_worker(h, &w, &file, &dir, &options) {
                     Ok(()) => return,
                     Err(why) => place = format!("on this computer: {why}"),
                 },
                 Err(e) => return h.set(Phase::Failed(sentence(&e.to_string()))),
             }
         }
-        let options = ImportOptions {
-            copy,
-            ..Default::default()
-        };
         let local = Client::at(&base)
             .ok()
             .filter(|c| c.health().is_ok_and(|x| x.missing.is_empty()));
@@ -596,6 +609,8 @@ static TOKEN: Mutex<Option<(String, String)>> = Mutex::new(None);
 /// What the paired worker last answered: its address, when, and the answer.
 static SEEN: Mutex<Option<(String, Instant, Result<Health, String>)>> = Mutex::new(None);
 static ASKING: AtomicBool = AtomicBool::new(false);
+/// Screenshots: the models a shot shows on the Models card (no engine is asked).
+static STAGED_MODELS: Mutex<Option<Vec<qrs_engine::Model>>> = Mutex::new(None);
 /// Screenshots: the worker a shot shows on the Settings card (none is asked).
 static STAGED: Mutex<Option<(String, Option<Result<Health, String>>)>> = Mutex::new(None);
 /// How long a worker's answer stands before it is asked again (while the Settings card is up).
@@ -764,6 +779,115 @@ pub fn worker_words(found: &Option<Result<Health, String>>) -> (String, u8) {
             0,
         ),
     }
+}
+
+// -- the models: which does each step ---------------------------------------------------------------------------------
+
+/// The steps a model can be chosen for: (the engine's name for it, its heading, its config key).
+pub const STEPS: [(&str, &str, &str); 2] = [
+    ("stems", "SEPARATING THE INSTRUMENTS", KEY_STEM_MODEL),
+    ("beats", "FINDING THE BEATS", KEY_BEAT_MODEL),
+];
+
+/// What the engine last said it has, and when.
+static MODELS: Mutex<Option<(Instant, Result<Vec<qrs_engine::Model>, String>)>> = Mutex::new(None);
+static ASKING_MODELS: AtomicBool = AtomicBool::new(false);
+const MODELS_FOR: Duration = Duration::from_secs(10);
+
+/// The model chosen for a step, when one is (None: the engine's default).
+pub fn chosen_model(cfg: &Config, step: &str) -> Option<String> {
+    let key = STEPS.iter().find(|s| s.0 == step)?.2;
+    let id = cfg.str(key, "");
+    (!id.trim().is_empty()).then(|| id.trim().to_string())
+}
+
+/// The non-commercial models the person agreed to use.
+pub fn agreed(cfg: &Config) -> Vec<String> {
+    cfg.get(KEY_NONCOMMERCIAL_OK)
+        .and_then(|v| v.as_array())
+        .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
+        .unwrap_or_default()
+}
+
+/// Choose a step's model (None: back to the engine's default), and keep it.
+pub fn choose_model(cfg: &mut Config, step: &str, id: Option<&str>) {
+    let Some(key) = STEPS.iter().find(|s| s.0 == step).map(|s| s.2) else {
+        return;
+    };
+    match id {
+        Some(id) => cfg.set(key, id),
+        None => {
+            cfg.remove(key);
+        }
+    }
+    let _ = cfg.save();
+}
+
+/// Note that the person agreed to a non-commercial model's licence.
+pub fn agree(cfg: &mut Config, id: &str) {
+    let mut ids = agreed(cfg);
+    if !ids.iter().any(|i| i == id) {
+        ids.push(id.to_string());
+        cfg.set(KEY_NONCOMMERCIAL_OK, ids);
+        let _ = cfg.save();
+    }
+}
+
+/// What a job is told about models: the choices, and which non-commercial ones were agreed to. (The engine
+/// checks them itself: a model it doesn't have, or one not agreed to, fails the job with the reason.)
+pub fn import_options(cfg: &Config, copy: bool) -> ImportOptions {
+    ImportOptions {
+        stem_model: chosen_model(cfg, "stems"),
+        beat_model: chosen_model(cfg, "beats"),
+        noncommercial_ok: agreed(cfg),
+        copy,
+        ..Default::default()
+    }
+}
+
+/// The model a step uses: the chosen one when the engine has it, else the engine's default.
+pub fn picked<'a>(
+    models: &'a [qrs_engine::Model],
+    step: &str,
+    chosen: Option<&str>,
+) -> Option<&'a qrs_engine::Model> {
+    let of_step = || models.iter().filter(|m| m.step == step);
+    chosen
+        .and_then(|id| of_step().find(|m| m.id == id))
+        .or_else(|| of_step().find(|m| m.default))
+}
+
+/// What the engine that makes the songs has for each step: the paired worker's list when it answers, else this
+/// computer's engine's. None until one has answered; with `ask`, asked again in the background when old.
+pub fn models_view(
+    cfg: &Config,
+    ask: bool,
+    ctx: &egui::Context,
+) -> Option<Result<Vec<qrs_engine::Model>, String>> {
+    if let Some(staged) = lock(&STAGED_MODELS).clone() {
+        return Some(Ok(staged));
+    }
+    let seen = lock(&MODELS).clone();
+    let stale = seen.as_ref().is_none_or(|(at, _)| at.elapsed() > MODELS_FOR);
+    if ask && stale && !ASKING_MODELS.swap(true, Ordering::AcqRel) {
+        let (worker, base, ctx) = (worker_address(cfg), base(cfg), ctx.clone());
+        std::thread::spawn(move || {
+            let from_worker = worker.and_then(|address| {
+                let token = token_for(&address, &tokens())?;
+                Worker::at(&address, &token).and_then(|w| w.models()).ok()
+            });
+            let found = match from_worker {
+                Some(m) => Ok(m),
+                None => Client::at(&base)
+                    .and_then(|c| c.models())
+                    .map_err(|e| e.to_string()),
+            };
+            *lock(&MODELS) = Some((Instant::now(), found));
+            ASKING_MODELS.store(false, Ordering::Release);
+            ctx.request_repaint();
+        });
+    }
+    seen.map(|(_, found)| found)
 }
 
 // -- the engine process ----------------------------------------------------------------------------------------------
@@ -1021,6 +1145,79 @@ fn row(ui: &Ui, cfg: &Config, r: Rect, v: &View, time: f64) {
 pub fn stage_shot(name: &str) {
     jobs().clear();
     *lock(&STAGED) = None;
+    *lock(&STAGED_MODELS) = None;
+    if name.starts_with("71e_engine_models") {
+        let model = |step: &str,
+                     id: &str,
+                     name: &str,
+                     licence: &str,
+                     commercial: bool,
+                     default: bool,
+                     about: &str| {
+            qrs_engine::Model {
+                step: step.into(),
+                id: id.into(),
+                name: name.into(),
+                licence: licence.into(),
+                commercial,
+                default,
+                installed: true,
+                about: about.into(),
+                terms: if commercial {
+                    String::new()
+                } else {
+                    "For your own practice only: not for anything you sell or are paid for.".into()
+                },
+            }
+        };
+        // the engine's own list, as it answers
+        let mut list = vec![
+            model(
+                "stems",
+                "htdemucs_6s",
+                "Demucs, six stems",
+                "MIT",
+                true,
+                true,
+                "Vocals, drums, bass, guitar, piano and the rest. About 7 seconds a song on a GB10, 90 on an Apple \
+                 GPU.",
+            ),
+            model(
+                "stems",
+                "htdemucs",
+                "Demucs, four stems",
+                "MIT",
+                true,
+                false,
+                "Vocals, drums, bass and the rest. For songs where six stems split a guitar or piano badly.",
+            ),
+            model(
+                "beats",
+                "final0",
+                "Beat This",
+                "MIT",
+                true,
+                true,
+                "Beats and bar lines from the whole mix, then the bar lines steadied.",
+            ),
+        ];
+        // (a check of the opt-in's look, with a model that is made up: no such model ships)
+        if name.ends_with("-ask") {
+            list.insert(
+                2,
+                model(
+                    "stems",
+                    "example_nc",
+                    "An example research model",
+                    "CC BY-NC 4.0",
+                    false,
+                    false,
+                    "Stands in for a model whose licence forbids commercial use.",
+                ),
+            );
+        }
+        *lock(&STAGED_MODELS) = Some(list);
+    }
     let Some(what) = name.strip_prefix("71e_engine_") else {
         return;
     };
@@ -1441,6 +1638,79 @@ mod tests {
         assert_eq!(packs(&dir).len(), 2);
         assert!(packs(&dir)[0].ends_with(" (2).feedpak") || packs(&dir)[1].ends_with(" (2).feedpak"));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_job_carries_the_chosen_models_and_what_was_agreed_to() {
+        let dir = std::env::temp_dir().join(format!("qrs-modelcfg-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut cfg = Config::load(dir.join("config.json"));
+        // nothing chosen: nothing is named, so the engine uses its defaults (which allow commercial use)
+        let o = import_options(&cfg, false);
+        assert_eq!(
+            (o.stem_model, o.beat_model, o.noncommercial_ok.len()),
+            (None, None, 0)
+        );
+        assert_eq!(
+            import_options(&cfg, false).to_json(),
+            serde_json::json!({"stems": true, "beats": true})
+        );
+        choose_model(&mut cfg, "stems", Some("htdemucs"));
+        agree(&mut cfg, "research_only");
+        agree(&mut cfg, "research_only");
+        assert_eq!(chosen_model(&cfg, "stems").as_deref(), Some("htdemucs"));
+        assert_eq!(chosen_model(&cfg, "beats"), None);
+        assert_eq!(agreed(&cfg), ["research_only"]);
+        assert_eq!(
+            import_options(&cfg, true).to_json(),
+            serde_json::json!({"stems": true, "beats": true, "stem_model": "htdemucs",
+                "noncommercial_ok": ["research_only"], "if_exists": "copy"})
+        );
+        // kept across a restart, and a choice can be taken back
+        let mut again = Config::load(dir.join("config.json"));
+        assert_eq!(chosen_model(&again, "stems").as_deref(), Some("htdemucs"));
+        choose_model(&mut again, "stems", None);
+        assert_eq!(
+            chosen_model(&Config::load(dir.join("config.json")), "stems"),
+            None
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_model_in_use_is_the_chosen_one_or_the_engines_default() {
+        let m = |step: &str, id: &str, default: bool| qrs_engine::Model {
+            step: step.into(),
+            id: id.into(),
+            name: id.into(),
+            licence: "MIT".into(),
+            commercial: true,
+            default,
+            installed: true,
+            about: String::new(),
+            terms: String::new(),
+        };
+        let list = [
+            m("stems", "six", true),
+            m("stems", "four", false),
+            m("beats", "final0", true),
+        ];
+        assert_eq!(picked(&list, "stems", None).map(|m| m.id.as_str()), Some("six"));
+        assert_eq!(
+            picked(&list, "stems", Some("four")).map(|m| m.id.as_str()),
+            Some("four")
+        );
+        // a choice this engine doesn't have (another version's): its default, and a beats model is no stems model
+        assert_eq!(
+            picked(&list, "stems", Some("gone")).map(|m| m.id.as_str()),
+            Some("six")
+        );
+        assert_eq!(
+            picked(&list, "stems", Some("final0")).map(|m| m.id.as_str()),
+            Some("six")
+        );
+        assert_eq!(picked(&list, "tabs", None), None);
     }
 
     #[test]

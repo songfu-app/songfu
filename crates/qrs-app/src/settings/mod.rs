@@ -32,6 +32,7 @@ mod engine;
 pub mod fastout;
 mod guide;
 mod library;
+mod models;
 mod nam;
 pub mod nav;
 mod pages;
@@ -200,6 +201,8 @@ pub struct SettingsView {
     nam: nam::NamPage,
     /// The Library page's Song engine card (what it last found).
     engine: engine::EngineCard,
+    /// The Library page's Models card (a question that is up).
+    models: models::ModelsCard,
 }
 
 impl SettingsView {
@@ -242,6 +245,7 @@ impl SettingsView {
             outputs_all: Vec::new(),
             nam: nam::NamPage::default(),
             engine: engine::EngineCard::default(),
+            models: models::ModelsCard::default(),
         };
         v.show(section);
         v
@@ -550,6 +554,7 @@ impl SettingsView {
             "update" => crate::update::act(st, arg),
             "nam" => self.nam_act(st, arg),
             "engine" => self.engine_act(st, arg),
+            "models" => self.models_act(st, arg),
             "set" => {
                 if let Some((k, v)) = arg.split_once(':') {
                     st.config.set(k, v);

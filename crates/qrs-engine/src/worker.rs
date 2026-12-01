@@ -204,6 +204,12 @@ impl Worker {
         Ok(h)
     }
 
+    /// What the worker has for each step, with licences.
+    pub fn models(&self) -> Result<Vec<crate::Model>, Error> {
+        let v = self.json("GET", "/v1/models", None, true)?;
+        serde_json::from_value(v["models"].clone()).map_err(|e| Error::Malformed(e.to_string()))
+    }
+
     /// Send a song's audio. `progress` gets (bytes sent, the file's size). Returns the upload's id.
     pub fn upload(&self, file: &Path, progress: &dyn Fn(u64, u64)) -> Result<String, Error> {
         let name = file

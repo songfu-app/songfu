@@ -116,7 +116,13 @@ impl SettingsView {
             pos2(body.min.x, bottom + px(24.0)),
             vec2(body.width(), body.height()),
         );
-        self.draw_engine(ui, st, eng)
+        let bottom = self.draw_engine(ui, st, eng);
+        // which model does each step, with its licence
+        let models = Rect::from_min_size(
+            pos2(body.min.x, bottom + px(24.0)),
+            vec2(body.width(), body.height()),
+        );
+        self.draw_models(ui, st, models)
     }
 
     /// RECORDINGS: the two folders, each with Change, Open and Default.
