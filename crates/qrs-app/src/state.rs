@@ -65,6 +65,10 @@ pub struct AppState {
     pub covers: Covers,
     pub audio: Option<Audio>,
     pub audio_mode: AudioMode,
+    /// MIDI input (new in this fork): what every connected keyboard is doing (`qrs_midi`).
+    pub midi: qrs_midi::Hub,
+    /// The reader that keeps it up. None with no devices (silent mode, screenshots): they open no MIDI port.
+    _midi_reader: Option<qrs_midi::reader::Reader>,
     pub previewer: Previewer,
     pub toast: Option<(String, Instant)>,
     /// Recording what you hear (P23.9): one recorder for the song player and the amp room.
@@ -172,6 +176,12 @@ impl AppState {
         if audio_mode == AudioMode::Devices {
             updater.auto_check(&mut config);
         }
+        // MIDI input: read from the start, on real devices only (silent mode and screenshots open no port)
+        let midi = qrs_midi::Hub::new();
+        let midi_reader = (audio_mode == AudioMode::Devices).then(|| {
+            let wake = ctx.clone();
+            qrs_midi::reader::Reader::start(midi.clone(), move || wake.request_repaint(), Vec::new())
+        });
         AppState {
             ctx: ctx.clone(),
             data,
@@ -197,6 +207,8 @@ impl AppState {
             covers,
             audio,
             audio_mode,
+            midi: midi.clone(),
+            _midi_reader: midi_reader,
             previewer,
             rec: Default::default(),
             toast: migrated.map(|r| {
@@ -251,6 +263,8 @@ impl AppState {
             covers: Covers::new(ctx.clone(), data.art(), keys.clone()),
             audio: None,
             audio_mode: AudioMode::Off,
+            midi: qrs_midi::Hub::new(),
+            _midi_reader: None,
             previewer: Previewer::new(None, keys),
             toast: None,
             rec: Default::default(),

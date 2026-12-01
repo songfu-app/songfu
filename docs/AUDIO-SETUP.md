@@ -13,6 +13,7 @@ picked and lets you choose something else.
 * [The pedalboard](#the-pedalboard)
 * [The amp room](#the-amp-room)
 * [Timing](#timing)
+* [MIDI keyboards](#midi-keyboards)
 
 
 ### The guided setup
@@ -202,3 +203,20 @@ If the notes on screen don't line up with what you hear, use `,` and `.` to
 move them (10 ms steps). If all your hits show as late or early, use `Ctrl+,`
 and `Ctrl+.` to shift when your playing counts. Both are in Settings >
 *Practice* too.
+
+
+### MIDI keyboards
+
+Plug in a MIDI keyboard or a pad controller and quickRS reads it, with no
+setting to change. Settings (`F2`) > *Sound* > *MIDI KEYBOARDS* lists what is
+connected, the last key or control any of them sent, and the keys held down
+now, so you can see a keyboard working the moment it is plugged in.
+
+![The MIDI keyboards card](../screenshots/midi-keyboards.png)
+
+* Every connected MIDI device is read at once. A device plugged in while
+  quickRS runs is found within two seconds; one pulled out leaves the list.
+* quickRS reads note keys and controls (knobs, pedals, buttons). It sends
+  nothing to a device and opens none for output.
+* A keyboard connected by Bluetooth or through a USB MIDI interface shows up
+  the same way, once your system lists it as a MIDI input.

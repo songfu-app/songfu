@@ -31,6 +31,7 @@ mod audio;
 pub mod fastout;
 mod guide;
 mod library;
+mod midi;
 mod nam;
 pub mod nav;
 mod pages;
@@ -142,6 +143,8 @@ struct TileDrag {
 }
 
 pub struct SettingsView {
+    /// The MIDI keyboards card's height, as it last drew (new in this fork).
+    midi_h: f32,
     pub section: &'static str,
     /// The next `switch_row`'s hint in this colour (a highlighted row: Low-latency output), then cleared.
     hint_color: Option<egui::Color32>,
@@ -202,6 +205,7 @@ pub struct SettingsView {
 impl SettingsView {
     pub fn new(section: &str) -> SettingsView {
         let mut v = SettingsView {
+            midi_h: 0.0,
             hint_color: None,
             section: nav::resolve(section, theme::classic()).unwrap_or(sound_id()),
             closed: false,
@@ -314,6 +318,13 @@ impl SettingsView {
             // clamped as it's drawn)
             self.section = sound_id();
             self.folds.open("trim");
+            self.scroll = 2000.0;
+            return;
+        }
+        if section == "audio_midi" {
+            // (the screenshots: the Sound page scrolled to its end, where the MIDI keyboards card is; clamped as
+            // it's drawn)
+            self.section = sound_id();
             self.scroll = 2000.0;
             return;
         }

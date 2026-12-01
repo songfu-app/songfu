@@ -870,6 +870,16 @@ impl QuickRs {
             .map(|s| s.name.clone())
         {
             crate::downloads::stage_shot(&name);
+            // (the MIDI keyboards card with a keyboard connected: made up, no port is opened in screenshots)
+            self.state.midi.set_devices(Vec::new());
+            if name.starts_with("73m_midi") {
+                self.state.midi.set_devices(vec!["Example Keys 61".into()]);
+                for bytes in [[0x90, 60, 90], [0x90, 64, 90], [0x90, 67, 90]] {
+                    self.state
+                        .midi
+                        .feed("Example Keys 61", &bytes, std::time::Instant::now());
+                }
+            }
         }
         theme::set_theme(shot_theme);
         self.setup = match page {
