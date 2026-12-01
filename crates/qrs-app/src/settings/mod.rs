@@ -33,8 +33,8 @@ pub mod fastout;
 mod feedforge;
 mod guide;
 mod library;
-mod models;
 mod midi;
+mod models;
 mod nam;
 pub mod nav;
 mod pages;
@@ -152,6 +152,10 @@ pub struct SettingsView {
     /// scrolled to it.
     midi_keys_top: f32,
     shot_midi_keys: bool,
+    /// Where the WATCH FOLDER card starts on its page, as it last drew; and whether a screenshot wants the page
+    /// scrolled to it (new in this fork).
+    watch_top: f32,
+    shot_watch: bool,
     pub section: &'static str,
     /// The next `switch_row`'s hint in this colour (a highlighted row: Low-latency output), then cleared.
     hint_color: Option<egui::Color32>,
@@ -221,6 +225,8 @@ impl SettingsView {
             midi_h: 0.0,
             midi_keys_top: 0.0,
             shot_midi_keys: false,
+            watch_top: 0.0,
+            shot_watch: false,
             hint_color: None,
             section: nav::resolve(section, theme::classic()).unwrap_or(sound_id()),
             closed: false,
@@ -282,6 +288,7 @@ impl SettingsView {
     pub fn show(&mut self, section: &str) {
         self.setup = None;
         self.shot_midi_keys = false;
+        self.shot_watch = false;
         // the guided guitar setup on the Audio page (the first-run prompt's Set up); "setup_<step>": a screenshot
         // of that step, made up as it would be
         // (and "setup_measure": calibrating, held mid-strum; "calibrate" / "calibrate_<step>": the Audio page's own
@@ -378,6 +385,13 @@ impl SettingsView {
             // (the screenshots: the Display page at its end, the highway notes and the tuner's face, P48.3)
             self.section = "display";
             self.scroll = 4000.0;
+            return;
+        }
+        if section == "library_watch" {
+            // (the screenshots: the Library page scrolled to its WATCH FOLDER card, once it has drawn)
+            self.section = "library";
+            self.scroll = 4000.0;
+            self.shot_watch = true;
             return;
         }
         if section == "library_rec" {
@@ -666,6 +680,7 @@ impl SettingsView {
             }
             "savekeys" => self.save_keys(st),
             "recdir_change" | "recdir_open" | "recdir_reset" => self.rec_folder(st, verb, arg),
+            "watch" => self.watch_act(st, arg),
             "loadkeys" => self.load_keys_file(st),
             "amproom" => {
                 self.open_room = true;
@@ -1059,8 +1074,14 @@ impl SettingsView {
         );
         self.max_scroll = (bottom - y0 - content.height()).max(0.0);
         self.scroll = self.scroll.clamp(0.0, self.max_scroll);
-        if self.shot_midi_keys && self.midi_keys_top > 0.0 {
-            let want = (self.midi_keys_top - px(6.0)).clamp(0.0, self.max_scroll);
+        for (wanted, top) in [
+            (self.shot_midi_keys, self.midi_keys_top),
+            (self.shot_watch, self.watch_top),
+        ] {
+            if !wanted || top <= 0.0 {
+                continue;
+            }
+            let want = (top - px(6.0)).clamp(0.0, self.max_scroll);
             if (want - self.scroll).abs() > 0.5 {
                 self.scroll = want;
                 ui.ctx().request_repaint();

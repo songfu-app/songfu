@@ -76,6 +76,32 @@ folder (and a `feedpak` folder next to it) found by itself.
   those: the `dlc` folder and `songs.psarc` are then left alone, while a
   `feedpak` folder next to `dlc` and the folders you added are still read.
 
+#### A watch folder
+
+Songs you download can add themselves. In Settings (`F2`) > *Library* >
+*WATCH FOLDER*, press *Choose a folder...* and pick the folder your browser
+downloads to.
+
+![The Watch folder card, with two songs brought in](../screenshots/watch-folder.png)
+
+* quickRS looks at that folder every 3 seconds. A `.psarc`, `.feedpak` or
+  `.sloppak` file that arrives there is copied into a `Watched` folder inside
+  your own songs folder, and the library lists it.
+* A download is taken once it has stopped growing. A file with a browser's
+  unfinished ending (`.crdownload`, `.part`, `.partial`, `.download`, `.tmp`) is left
+  until it is done.
+* Only files that arrive after you chose the folder are taken, each one once.
+  Songs that were in the folder before are left alone: add those by dragging
+  them onto the window.
+* Nothing in the watched folder is moved, changed or deleted. Delete the
+  download yourself when you no longer want it.
+* The copies go into the first songs folder you added yourself, never into
+  Rocksmith's own `dlc` folder. With no songs folder of your own, add one
+  first.
+* Subfolders are not looked into, and a file over 1 GB is passed over.
+* *Stop watching* ends it. The songs brought in stay in your library.
+* A psarc still needs [the keys](#psarcs-and-the-keys) to play.
+
 Each song in the list is marked `feedpak`, `psarc`, or `feedpak + psarc` when
 you have it in both formats; the first one named is the copy that plays. A
 song you have in both formats is listed once, and *SONGS IN BOTH FORMATS* in

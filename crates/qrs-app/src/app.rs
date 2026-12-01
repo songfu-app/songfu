@@ -235,6 +235,8 @@ impl QuickRs {
         // (screenshots and silent runs ask FeedForge nothing, whatever the config says)
         crate::feedforge::start(&state.config, &state.data.root, shots.is_none() && !args.silent);
         if shots.is_none() {
+            // the watch folder, when one was chosen (new in this fork)
+            crate::watchfolder::sync(&state);
             // a recording a crash left in the airlock goes to the recordings folder (P23.13)
             crate::recording::recover_on_start(&mut state);
         }
@@ -1015,6 +1017,7 @@ impl QuickRs {
                         .feed("Example Keys 61", &bytes, std::time::Instant::now());
                 }
             }
+            crate::watchfolder::stage_shot(&name);
         }
         theme::set_theme(shot_theme);
         self.setup = match page {
@@ -1597,6 +1600,8 @@ impl eframe::App for QuickRs {
         }
         self.apply_shot();
         self.midi_frame();
+        // (the watch folder: the library is read again when a song arrived)
+        crate::watchfolder::frame(&self.state);
         self.update_scale(&ctx);
         if self.styled != Some(theme::theme()) {
             if let Some(h) = self.hwnd {

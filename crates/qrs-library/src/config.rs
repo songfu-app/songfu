@@ -308,6 +308,11 @@ pub fn recordings_in(base: Option<&Path>, data_root: &Path) -> PathBuf {
     }
 }
 
+/// The folder the system's browsers download to, when the system names one (where the watch folder's picker opens).
+pub fn downloads_dir() -> Option<PathBuf> {
+    directories::UserDirs::new().and_then(|u| u.download_dir().map(Path::to_path_buf))
+}
+
 /// The songs folder the first-time setup offers when none is found (P23.14): `quickRS Songs` in Music (the Mac's
 /// ~/Music), else in Documents, else `<data>/songs`.
 pub fn default_songs_dir(data_root: &Path) -> PathBuf {

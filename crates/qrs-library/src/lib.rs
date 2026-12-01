@@ -13,6 +13,7 @@ pub mod migrate;
 pub mod paths;
 pub mod scan;
 pub mod userdata;
+pub mod watch;
 
 pub use config::Config;
 pub use difficulty::PartLevel;
