@@ -271,9 +271,9 @@ sending and bringing back included.
 * Both computers on the same network.
 * On the worker: [uv](https://docs.astral.sh/uv/), FFmpeg, and a copy of
   quickRS's `engine` folder.
-* The worker's address on your network: a number such as `192.168.1.20`, or
-  its name ending in `.local`. A short name you use for SSH is not an address:
-  it lives in your SSH settings only.
+* The worker's address on your network. The worker prints it when it starts:
+  a number such as `192.168.1.20`, or its name ending in `.local`. A short
+  name you use for SSH is not an address: it lives in your SSH settings only.
 
 #### On the worker, once
 
@@ -305,8 +305,16 @@ In the same folder on the worker:
 uv run --extra models songengine serve --lan
 ```
 
-It prints a six-digit pairing code and waits. Leave it running. The first song
-downloads the models, which takes a few minutes once.
+It prints its address and a six-digit pairing code, and waits:
+
+```
+To pair, in quickRS: Settings > Library > Song engine > A worker on another computer
+  Address: 192.168.1.20   (or studio.local)
+  Code:    123456
+```
+
+Leave it running. The first song downloads the models, which takes a few
+minutes once.
 
 *Copy its command* in quickRS's Settings puts this line on the clipboard, to
 paste into a terminal on the worker. (The card does not print it: quickRS's
@@ -319,7 +327,7 @@ font draws two hyphens as one dash.)
 
    ![The Song engine card, with no worker](../screenshots/engine-settings.png)
 
-2. Type the worker's address and the code it printed, and press *Pair*.
+2. Type the address and the code the worker printed, and press *Pair*.
 
    ![A paired worker](../screenshots/engine-worker-paired.png)
 
