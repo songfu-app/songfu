@@ -16,7 +16,7 @@ dependencies = [
 models = [
     "beat-this>=1.1.0",
     "demucs==4.0.1",
-    # Tested: 2.8 on Apple silicon, 2.15 with CUDA on an NVIDIA GB10 (arm64 Linux, PyTorch's cu130 index).
+    # Tested: 2.8 on Apple silicon, 2.15 with CUDA on an NVIDIA GB10 (arm64 Linux, PyTorch's cu130 index, below).
     "torch>=2.4,<2.9; sys_platform == 'darwin'",
     "torchaudio>=2.4,<2.9; sys_platform == 'darwin'",
     "torch>=2.4; sys_platform != 'darwin'",
@@ -28,6 +28,17 @@ songengine = "songengine.cli:main"
 
 [dependency-groups]
 dev = ["pytest>=8.0"]
+
+# PyPI's PyTorch for arm64 Linux has no CUDA in it, so an arm64 NVIDIA machine (a GB10) would run on its processor.
+# There, PyTorch comes from PyTorch's own CUDA 13 index. Every other machine takes PyPI's build.
+[tool.uv.sources]
+torch = [{ index = "pytorch-cu130", marker = "sys_platform == 'linux' and platform_machine == 'aarch64'" }]
+torchaudio = [{ index = "pytorch-cu130", marker = "sys_platform == 'linux' and platform_machine == 'aarch64'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cu130"
+url = "https://download.pytorch.org/whl/cu130"
+explicit = true
 
 [build-system]
 requires = ["hatchling"]
