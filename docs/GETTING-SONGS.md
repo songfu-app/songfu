@@ -20,6 +20,7 @@ everything here is also in Settings (`F2`) > *Library*.
 * [The converter](#the-converter)
 * [A song from an audio file](#a-song-from-an-audio-file)
 * [The song engine: stems and beats](#the-song-engine-stems-and-beats)
+* [A worker: the song engine on another computer](#a-worker-the-song-engine-on-another-computer)
 
 
 ### Song folders
@@ -236,6 +237,12 @@ song* still works and makes a plain play-along.
 
 ![A job on the song engine's card](../screenshots/engine-jobs.png)
 
+A song is never written over. Adding a file whose song is in the folder
+already says *ALREADY IN YOUR LIBRARY* and changes nothing. *Add as a copy*
+makes a second song beside it, named with `(2)`.
+
+![A song that is there already](../screenshots/engine-job-already.png)
+
 **Find the beats.** Select any feedpak song and press *Find the beats* at the
 foot of the library. Some songs from other sources come with no beats at all:
 their bars are guesses and their staff is empty until the beats are found.
@@ -246,3 +253,135 @@ The song's own beats are kept: *Undo* on the card puts them back.
 Found beats are a draft. On loose, human-played music the bar lines are often
 a beat out, so check them by ear.
 
+
+### A worker: the song engine on another computer
+
+The models are much faster on a graphics card. If you have a second computer
+with one (a desktop with an NVIDIA card, an NVIDIA GB10 box), it can make the
+songs for the computer you play on. quickRS calls that computer a *worker*.
+You pair with it once. After that, *Add a song* sends the audio to the worker,
+shows its progress, and brings the finished song back into your songs folder.
+
+Measured with one 3 minute 21 second MP3 on the same home network: 46 seconds
+on an Apple M5 laptop by itself, 11 to 14 seconds made on a GB10 worker,
+sending and bringing back included.
+
+#### What you need
+
+* Both computers on the same network.
+* On the worker: [uv](https://docs.astral.sh/uv/), FFmpeg, and a copy of
+  quickRS's `engine` folder.
+* The worker's address on your network: a number such as `192.168.1.20`, or
+  its name ending in `.local`. A short name you use for SSH is not an address:
+  it lives in your SSH settings only.
+
+#### On the worker, once
+
+1. Copy the `engine` folder there, for example from the computer you play on:
+
+   ```
+   rsync -a engine/ you@192.168.1.20:songengine/
+   ```
+
+2. In that folder on the worker, install it with its models:
+
+   ```
+   cd ~/songengine
+   uv sync --extra models
+   ```
+
+   On arm64 Linux (a GB10) this takes PyTorch with CUDA from PyTorch's own
+   index. To check that the graphics card is used:
+
+   ```
+   uv run --extra models python -c "import torch; print(torch.cuda.is_available())"
+   ```
+
+#### Start the worker
+
+In the same folder on the worker:
+
+```
+uv run --extra models songengine serve --lan
+```
+
+It prints a six-digit pairing code and waits. Leave it running. The first song
+downloads the models, which takes a few minutes once.
+
+*Copy its command* in quickRS's Settings puts this line on the clipboard, to
+paste into a terminal on the worker. (The card does not print it: quickRS's
+font draws two hyphens as one dash.)
+
+#### Pair, once
+
+1. In quickRS, open Settings (`F2`) > *Library* and scroll to *SONG ENGINE*,
+   *A WORKER ON ANOTHER COMPUTER*.
+
+   ![The Song engine card, with no worker](../screenshots/engine-settings.png)
+
+2. Type the worker's address and the code it printed, and press *Pair*.
+
+   ![A paired worker](../screenshots/engine-worker-paired.png)
+
+The code works once. quickRS gets a token from the worker in exchange and
+keeps it in your system's credential store (the Keychain on a Mac), never in
+`config.json`. The worker keeps only a hash of it. On a Mac the system may ask
+whether quickRS may use the saved token, again after an update.
+
+#### Using it
+
+*Add a song* works as before. The card says where the song is being made.
+
+![A song being made on the worker](../screenshots/engine-job-worker.png)
+
+When the worker is switched off or out of reach, the song is made on this
+computer and the card says so. That needs the engine here too; with neither,
+the song is added as a plain play-along.
+
+![The worker away: the song is made here](../screenshots/engine-job-fallback.png)
+
+*Find the beats* always uses the engine on the computer you play on: it works
+on a song that is already in your folder.
+
+#### What is sent where
+
+| To | What | When |
+|---|---|---|
+| the worker | the pairing code, and this computer's name | when you pair |
+| the worker | the token, on every request | each song |
+| the worker | the audio file you added | each song |
+| this computer | the finished song, as one feedpak file | each song |
+
+* Nothing goes anywhere but the worker you paired.
+* The worker deletes the audio and the song once the song is collected, or
+  when the job is cancelled or fails. Its work folder is also emptied each
+  time it starts.
+* A song from the worker is checked before it joins your folder: it must be a
+  feedpak, and hold no file path that points outside itself.
+* The link is plain http, and quickRS takes it only for an address on your own
+  network. Do not open the worker's port to the internet. To reach it from
+  elsewhere, use an SSH tunnel (`ssh -L 47617:127.0.0.1:47616 you@worker`,
+  then pair with `127.0.0.1:47617`) or a private network such as Tailscale.
+
+#### Forgetting a worker
+
+* *Forget this worker* in Settings deletes the token from the credential store
+  and the address from `config.json`.
+* On the worker, `uv run songengine serve --unpair` forgets every computer
+  paired with it. A computer forgotten there is told so the next time, and
+  pairs again with a new code.
+
+![A paired worker that isn't answering](../screenshots/engine-worker-away.png)
+
+#### When something goes wrong
+
+* **"Nothing answered at ..."**: the worker isn't running, the address is
+  wrong, or a firewall on the worker blocks port 47616.
+* **"Not answering: songs are made on this computer meanwhile"**: the worker
+  was paired but is off now. Start it again; nothing needs pairing again.
+* **"It no longer knows this computer: pair again"**: the worker was told to
+  forget its computers. *Forget this worker*, then pair with its new code.
+* **"Answering without its models"**: the worker was installed without
+  `--extra models`. *Copy the install command* and run it there.
+* **"... isn't on your own network"**: plain http is taken only for home
+  network addresses. Use a tunnel, as above.

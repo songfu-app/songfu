@@ -80,6 +80,9 @@ audio and the song. Its work folder is also emptied every time it starts.
 Measured: the same 3 minute 21 second MP3 sent from a Mac to a GB10 on the same network came back as a finished
 song in 10.8 seconds (0.5 to upload, 9 to make, the rest to download 22.5 MB).
 
+Setting one up step by step, and pairing quickRS with it: `docs/GETTING-SONGS.md`, "A worker: the song engine on
+another computer".
+
 ## Tests
 
 ```
