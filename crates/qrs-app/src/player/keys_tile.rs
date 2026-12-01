@@ -86,6 +86,52 @@ pub fn other_hand(parts: &[(String, String)], key: &str) -> Option<(Hand, usize)
     })
 }
 
+/// One key of the player's part switch.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PartKey {
+    pub label: String,
+    /// The part a click goes to.
+    pub to: String,
+    /// It is (or holds) the part being played.
+    pub on: bool,
+}
+
+/// The part switch's keys for a song's parts (`parts`: key and label, in the song's order; `current`: the part
+/// played). A piano's two hands are one key, where the first of them stood: it says which hand is the one played
+/// and scored, and a click on it goes to the other hand (to the right hand, from another part).
+pub fn part_keys(parts: &[(String, String)], current: &str) -> Vec<PartKey> {
+    let pairs = hands::pairs(parts);
+    let mut done = vec![false; pairs.len()];
+    let mut out = Vec::new();
+    for (i, (key, label)) in parts.iter().enumerate() {
+        match pairs.iter().position(|p| p.right == i || p.left == i) {
+            None => out.push(PartKey {
+                label: label.clone(),
+                to: key.clone(),
+                on: key == current,
+            }),
+            Some(n) if !done[n] => {
+                done[n] = true;
+                let (right, left) = (&parts[pairs[n].right].0, &parts[pairs[n].left].0);
+                let (label, to, on) = if current == right {
+                    (format!("{} \u{b7} right hand", pairs[n].name), left, true)
+                } else if current == left {
+                    (format!("{} \u{b7} left hand", pairs[n].name), right, true)
+                } else {
+                    (pairs[n].name.clone(), right, false)
+                };
+                out.push(PartKey {
+                    label,
+                    to: to.clone(),
+                    on,
+                });
+            }
+            Some(_) => {}
+        }
+    }
+    out
+}
+
 /// A key's fill and whether it carries the wrong-key mark, from what it shows. `plain`: an unlit key's colour.
 /// `paired`: the two hands have their colours (else the part's notes are in the accent).
 pub fn key_look(light: Option<Light>, plain: Color32, paired: bool) -> (Color32, bool) {
@@ -363,6 +409,49 @@ mod tests {
         assert_eq!(other_hand(&song, "lead"), None);
         assert_eq!(other_hand(&song, "bass"), None);
         assert_eq!(other_hand(&parts(&[("piano_rh", "Piano RH")]), "piano_rh"), None);
+    }
+
+    #[test]
+    fn a_pianos_two_hands_are_one_key_of_the_part_switch() {
+        let parts = |names: &[(&str, &str)]| -> Vec<(String, String)> {
+            names
+                .iter()
+                .map(|(k, n)| (k.to_string(), n.to_string()))
+                .collect()
+        };
+        let song = parts(&[
+            ("lead", "Lead"),
+            ("pianorh", "Piano RH"),
+            ("pianolh", "Piano LH"),
+            ("bass", "Bass"),
+        ]);
+        let show = |current: &str| -> Vec<(String, String, bool)> {
+            part_keys(&song, current)
+                .into_iter()
+                .map(|k| (k.label, k.to, k.on))
+                .collect()
+        };
+        let k = |l: &str, to: &str, on: bool| (l.to_string(), to.to_string(), on);
+        // on another part: one "Piano" key, where the first hand stood, that goes to the right hand
+        assert_eq!(
+            show("lead"),
+            vec![
+                k("Lead", "lead", true),
+                k("Piano", "pianorh", false),
+                k("Bass", "bass", false)
+            ]
+        );
+        // on a hand: the key says which, and a click goes to the other hand
+        assert_eq!(show("pianorh")[1], k("Piano \u{b7} right hand", "pianolh", true));
+        assert_eq!(show("pianolh")[1], k("Piano \u{b7} left hand", "pianorh", true));
+        // a song with no pair: every part its own key, as before
+        let plain = parts(&[("lead", "Lead"), ("pianorh", "Piano RH")]);
+        let keys = part_keys(&plain, "lead");
+        assert_eq!(keys.len(), 2);
+        assert_eq!(
+            (keys[1].label.as_str(), keys[1].to.as_str()),
+            ("Piano RH", "pianorh")
+        );
     }
 
     #[test]

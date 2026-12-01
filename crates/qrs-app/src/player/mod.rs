@@ -3758,10 +3758,18 @@ impl PlayerView {
         let p = ui.painter().clone();
         let th = t();
         let ctx = st.ctx.clone();
-        let labels = self.part_labels();
-        let lrefs: Vec<&str> = labels.iter().map(|s| s.as_str()).collect();
-        let keys: Vec<String> = self.entry.arrangements.iter().map(|a| a.key.clone()).collect();
-        let psel = keys.iter().position(|k| *k == self.part_key).unwrap_or(0);
+        // (new in this fork: a piano's two hands are one key, which says the hand played and goes to the other)
+        let parts: Vec<(String, String)> = self
+            .entry
+            .arrangements
+            .iter()
+            .map(|a| a.key.clone())
+            .zip(self.part_labels())
+            .collect();
+        let pkeys = keys_tile::part_keys(&parts, &self.part_key);
+        let lrefs: Vec<&str> = pkeys.iter().map(|k| k.label.as_str()).collect();
+        let keys: Vec<String> = pkeys.iter().map(|k| k.to.clone()).collect();
+        let psel = pkeys.iter().position(|k| k.on).unwrap_or(0);
         // neu.segment_widths(f, labels, 15): each label, 2 * px(17) and px(15)
         let widths: Vec<f32> = lrefs
             .iter()

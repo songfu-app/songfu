@@ -48,7 +48,9 @@ after a few seconds of playing. Click anywhere to jump there.
   joined by a brace, with the bar lines and the cursor through both. Both are
   written where they sound. The hand you picked as your part is the one that
   is scored and that a loop or a selection works on; the other hand is shown
-  with it.
+  with it. The part switch at the top shows the two hands as one key that
+  names the hand you are on ("Piano · right hand"): click it to go to the
+  other hand, or use `A`.
 
   ![A piano's two hands as one grand staff](../screenshots/grand-staff.png)
 
