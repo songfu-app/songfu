@@ -97,10 +97,10 @@ captures use, with *Cancel* while it runs.
   your library*, and `Enter` plays it. From then on it is a song like any
   other: it plays with no connection.
 * quickRS fetches from **Dropbox** links, **Google Drive** links and direct
-  links to a song package. Google Drive links have had less testing than the
-  other two. For any other host (MediaFire, Proton Drive, MEGA) the card names
-  the host and offers *Open in browser*: download the file there and put it in
-  a songs folder yourself.
+  links to a song package. For any other host (MediaFire, Proton Drive, MEGA)
+  the card names the host and offers *Open in browser*: download the file
+  there and put it in a songs folder yourself. Proton Drive links are
+  encrypted in the browser, so there is no plain file address to fetch.
 
 A downloaded file is treated as untrusted. quickRS accepts it only when it
 came over HTTPS, is under 300 MB, is recognisably a song package, and holds no
