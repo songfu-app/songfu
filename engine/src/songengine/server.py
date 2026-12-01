@@ -5,6 +5,8 @@
     POST   /v1/jobs              start a job: {"kind": "import", "source": path, "out_dir": path, "options": {...}}
                                               {"kind": "beats", "pack": path}   {"kind": "beats_undo", "pack": path}
                                               {"kind": "tags", "pack": path, "source": path of an audio file}
+                                              {"kind": "download", "url": a search result's address, "out_dir": path}
+    POST   /v1/search            {"query": words, "site": "youtube" or "soundcloud", "limit": 10} -> results
     GET    /v1/jobs              every job this run knows
     GET    /v1/jobs/{id}         one job: state, step, progress, message, result
     POST   /v1/jobs/{id}/cancel  stop it; what it had made is deleted
@@ -31,7 +33,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-from . import __version__, models, pipeline
+from . import __version__, models, online, pipeline
 from .jobs import Job, JobError, JobStore
 from .worker import Worker
 
@@ -112,6 +114,12 @@ class Engine:
         if kind == "beats_undo":
             p = path("pack")
             return self.jobs.submit(kind, lambda j: pipeline.restore_beats(j, p), {"pack": p.name})
+        if kind == "download":
+            # one search result's audio, into a folder the app names (it then adds the file as a song)
+            url, out_dir = body.get("url"), path("out_dir")
+            if not isinstance(url, str) or online.site_of(url) is None:
+                raise JobError("a download needs the address of a YouTube or SoundCloud page")
+            return self.jobs.submit(kind, lambda j: online.download(j, url, out_dir, self.steps.fetch), {"site": online.site_of(url)})
         if kind == "tags":
             p, source = path("pack"), path("source")
             return self.jobs.submit(kind, lambda j: pipeline.read_tags_into(j, p, source), {"pack": p.name})
@@ -172,6 +180,7 @@ def make_handler(engine: Engine):
                         "models": pipeline.models_installed(),
                         "busy": engine.jobs.busy(),
                         "worker": engine.worker is not None,
+                        "online": online.installed() or engine.steps.search is not None,
                     },
                 )
             elif len(parts) == 4 and parts[:2] == ["v1", "jobs"] and parts[3] == "result":
@@ -240,6 +249,22 @@ def make_handler(engine: Engine):
                     self._send(400, {"ok": False, "error": str(e)})
                     return
                 self._send(201, {"ok": True, "upload": uid, "bytes": n})
+            elif parts == ["v1", "search"]:
+                # answered at once, not as a job: a search must not wait behind a song being made
+                try:
+                    if not self._is_local():
+                        raise JobError("a search is made on the computer you play on, not through a worker")
+                    n = int(self.headers.get("Content-Length") or 0)
+                    if not 0 < n <= 4096:
+                        raise ValueError("a search is a small JSON body")
+                    body = json.loads(self.rfile.read(n))
+                    if not isinstance(body, dict):
+                        raise ValueError("a search is a JSON object")
+                    hits = online.search(str(body.get("query") or ""), str(body.get("site") or "youtube"), int(body.get("limit") or 10), engine.steps.search)
+                except (ValueError, JobError) as e:
+                    self._send(400, {"ok": False, "error": str(e)})
+                    return
+                self._send(200, {"ok": True, "results": hits})
             elif parts == ["v1", "jobs"]:
                 try:
                     n = int(self.headers.get("Content-Length") or 0)

@@ -28,6 +28,9 @@ class Steps:
     decode: Callable[[Path], np.ndarray] = audio.decode
     separate: Callable[..., tuple[dict[str, np.ndarray], dict[str, str]]] | None = None
     detect_beats: Callable[..., tuple[list[float], list[float]]] | None = None
+    # yt-dlp, for the online search and download (None: the real one)
+    search: Callable[[str, dict], dict] | None = None
+    fetch: Callable[[str, dict], dict] | None = None
 
     def separator(self):
         if self.separate is not None:
@@ -70,7 +73,8 @@ def import_song(job: Job, source: Path, out_dir: Path, options: dict[str, Any], 
     beat_model = models.choose("beats", options.get("beat_model"), agreed) if want_beats else None
     # what the song is called: the file's own tags, its name for what they leave out, and anything the caller gave
     given = {k: options[k] for k in ("title", "artist", "album") if options.get(k)}
-    values, sources, picture = metadata.describe(source, given)
+    looked_up = options.get("lookup") if isinstance(options.get("lookup"), dict) else None
+    values, sources, picture = metadata.describe(source, given, lookup=looked_up)
     title, artist = str(values.get("title") or "Untitled"), str(values.get("artist") or "")
     # (tag text reaches a path only through safe_name)
     dest = out_dir / f"{pack.safe_name(artist, title)}.feedpak"
@@ -142,6 +146,13 @@ def import_song(job: Job, source: Path, out_dir: Path, options: dict[str, Any], 
         if cover:
             (part / metadata.COVER_FILE).write_bytes(cover)
             man["cover"] = metadata.COVER_FILE
+        # where a downloaded song came from (only an address on one of the sites the engine fetches from)
+        came_from = options.get("source_url")
+        if isinstance(came_from, str):
+            from . import online
+
+            if online.site_of(came_from):
+                man["downloaded_from"] = came_from[:500]
         man["preview"] = "preview.ogg"
         if separation:
             man["stem_separation"] = {**separation, **models.used(stem_model)}

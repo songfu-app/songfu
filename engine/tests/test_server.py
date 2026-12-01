@@ -103,3 +103,36 @@ def test_what_is_not_a_job_is_refused(server, tmp_path):
     assert call(server, "POST", "/v1/jobs", {"kind": "beats"})[0] == 400
     assert call(server, "GET", "/v1/jobs/nope")[0] == 404
     assert call(server, "GET", "/v1/nothing")[0] == 404
+
+
+def test_a_search_is_answered_at_once_and_a_download_is_a_job(steps, tmp_path):
+    from pathlib import Path
+
+    steps.search = lambda what, opts: {"entries": [{"id": "abc", "title": "A Song", "channel": "Someone", "duration": 61, "url": "https://www.youtube.com/watch?v=abc"}]}
+
+    def fetch(url, opts):
+        f = Path(opts["outtmpl"]).parent / "A Song [abc].m4a"
+        f.write_bytes(b"audio")
+        return {"filepath": str(f), "title": "A Song", "webpage_url": url}
+
+    steps.fetch = fetch
+    httpd, base = serve_in_thread(0, Engine(steps))
+    try:
+        assert call(base, "GET", "/v1/health")[1]["online"] is True
+        status, body = call(base, "POST", "/v1/search", {"query": "a song", "site": "youtube", "limit": 3})
+        assert status == 200 and body["results"] == [
+            {"site": "youtube", "id": "abc", "title": "A Song", "channel": "Someone", "duration": 61.0, "url": "https://www.youtube.com/watch?v=abc"}
+        ]
+        # what can't be searched is said, not guessed at
+        assert call(base, "POST", "/v1/search", {"query": " "})[0] == 400
+        assert call(base, "POST", "/v1/search", {"query": "x", "site": "elsewhere"})[0] == 400
+        # the pick is fetched as a job, into the folder named
+        status, body = call(base, "POST", "/v1/jobs", {"kind": "download", "url": body["results"][0]["url"], "out_dir": str(tmp_path / "in")})
+        assert status == 202
+        job = finish(base, body["job"]["id"])
+        assert job["state"] == "done" and Path(job["result"]["file"]).read_bytes() == b"audio"
+        # an address that is neither site's is refused before a job is made
+        status, body = call(base, "POST", "/v1/jobs", {"kind": "download", "url": "https://example.com/x.mp3", "out_dir": str(tmp_path / "in")})
+        assert status == 400 and "YouTube or SoundCloud" in body["error"]
+    finally:
+        httpd.shutdown()

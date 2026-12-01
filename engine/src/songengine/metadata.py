@@ -216,14 +216,23 @@ def merge(values: dict[str, Any], sources: dict[str, str], new: dict[str, Any], 
             sources[key] = source
 
 
-def describe(source_file: Path, user: dict[str, Any] | None = None, name: str | None = None) -> tuple[dict[str, Any], dict[str, str], bytes | None]:
+def describe(
+    source_file: Path,
+    user: dict[str, Any] | None = None,
+    name: str | None = None,
+    lookup: dict[str, Any] | None = None,
+) -> tuple[dict[str, Any], dict[str, str], bytes | None]:
     """Everything known about a song from its audio file: (values, where each came from, the embedded picture).
 
-    `name` is the file's name when the file on disk has another (an upload); `user` is what the person gave."""
+    `name` is the file's name when the file on disk has another (an upload); `user` is what the person gave;
+    `lookup` is what was found by looking the song up (the page it was downloaded from), which ranks under the
+    file's own tags and over its name."""
     values: dict[str, Any] = {}
     sources: dict[str, str] = {}
     stem = Path(name).stem if name else Path(source_file).stem
     merge(values, sources, from_filename(stem).values, "filename")
+    found = {k: (clean_text(v) if isinstance(v, str) else v) for k, v in (lookup or {}).items()}
+    merge(values, sources, found, "lookup")
     tags = read_tags(source_file)
     merge(values, sources, tags.values, "tag")
     given = {k: (clean_text(v) if isinstance(v, str) else v) for k, v in (user or {}).items()}

@@ -61,6 +61,27 @@ Jobs:
 
 Jobs run one at a time, in order: the models want the whole GPU. Requests from another machine are refused.
 
+## Finding a song online
+
+```
+uv sync --extra models --extra online     # adds yt-dlp
+```
+
+- `POST /v1/search` with `{"query": "words", "site": "youtube" or "soundcloud", "limit": 10}` answers at once
+  with each result's title, channel, length and address. It fetches no audio, and it does not wait behind a job.
+- `{"kind": "download", "url": a result's address, "out_dir": "/full/path"}` fetches that result's audio as the
+  site serves it. Its result says where the file is, what the page calls it, and `names`: the title and artist to
+  give the importer as `"lookup"` (ranked under the file's own tags, over its name).
+- An import with `"source_url"` in its options records it in the song as `downloaded_from`.
+
+Only https addresses on youtube.com, youtu.be and soundcloud.com are fetched: this is not a general downloader.
+A download is refused over 600 MB or an hour, and a live stream is refused. A failed or cancelled download
+leaves nothing behind. Searches and downloads are for the machine the engine runs on, not for a paired one.
+
+Sites change, and yt-dlp then fails until it is updated (`uv lock --upgrade-package yt-dlp`). The failure is
+reported as the site's, with yt-dlp's reason. Whoever downloads is responsible for having the right to use what
+they download, and for the site's terms; the app says so before the first download.
+
 ## Which model does a step
 
 `GET /v1/models` lists every model with its step, licence, whether that licence allows commercial use, and
@@ -158,6 +179,9 @@ install.
 
 MIT, as quickRS. Defaults are only models whose licence allows commercial use: Demucs (MIT, with its MIT
 `htdemucs` weights) and Beat This (MIT). `GET /v1/models` lists each one's licence.
+
+Online search uses [yt-dlp](https://github.com/yt-dlp/yt-dlp) (The Unlicense), an optional extra, pinned in
+`uv.lock`.
 
 Tags are read with [tinytag](https://github.com/tinytag/tinytag) (MIT, pure Python, no dependencies of its
 own), pinned in `uv.lock`.
