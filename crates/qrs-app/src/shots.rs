@@ -267,9 +267,9 @@ impl Shots {
             ("20b_settings_input_level", Page::Settings("audio_level"), mid),
             // (new in this fork: the Sound page's MIDI keyboards card, with a made-up keyboard connected)
             ("73m_midi_settings", Page::Settings("audio_midi"), mid),
-            ("73m_midi_shortcuts", Page::Settings("audio_midi"), mid),
-            ("73m_midi_shortcuts-learn", Page::Settings("audio_midi"), mid),
-            ("73m_midi_shortcuts-clash", Page::Settings("audio_midi"), mid),
+            ("73m_midi_shortcuts", Page::Settings("audio_midi_keys"), mid),
+            ("73m_midi_shortcuts-learn", Page::Settings("audio_midi_keys"), mid),
+            ("73m_midi_shortcuts-clash", Page::Settings("audio_midi_keys"), mid),
             ("20d_settings_low_latency", Page::Settings("audio_lowlat"), mid),
             // (issue #1: All devices open, where an ASIO driver left out is said; QUICKRS_ASIO_CRASH=<driver> shows one)
             ("20f_settings_all_devices", Page::Settings("audio_devices"), mid),

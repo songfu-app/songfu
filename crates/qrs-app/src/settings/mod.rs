@@ -148,6 +148,10 @@ struct TileDrag {
 pub struct SettingsView {
     /// The MIDI keyboards card's height, as it last drew (new in this fork).
     midi_h: f32,
+    /// Where the MIDI shortcuts card starts on its page, as it last drew; and whether a screenshot wants the page
+    /// scrolled to it.
+    midi_keys_top: f32,
+    shot_midi_keys: bool,
     pub section: &'static str,
     /// The next `switch_row`'s hint in this colour (a highlighted row: Low-latency output), then cleared.
     hint_color: Option<egui::Color32>,
@@ -215,6 +219,8 @@ impl SettingsView {
     pub fn new(section: &str) -> SettingsView {
         let mut v = SettingsView {
             midi_h: 0.0,
+            midi_keys_top: 0.0,
+            shot_midi_keys: false,
             hint_color: None,
             section: nav::resolve(section, theme::classic()).unwrap_or(sound_id()),
             closed: false,
@@ -275,6 +281,7 @@ impl SettingsView {
     /// Show another section.
     pub fn show(&mut self, section: &str) {
         self.setup = None;
+        self.shot_midi_keys = false;
         // the guided guitar setup on the Audio page (the first-run prompt's Set up); "setup_<step>": a screenshot
         // of that step, made up as it would be
         // (and "setup_measure": calibrating, held mid-strum; "calibrate" / "calibrate_<step>": the Audio page's own
@@ -331,6 +338,13 @@ impl SettingsView {
             self.section = sound_id();
             self.folds.open("trim");
             self.scroll = 2000.0;
+            return;
+        }
+        if section == "audio_midi_keys" {
+            // (the screenshots: the Sound page scrolled to the MIDI shortcuts card's top, once it has drawn)
+            self.section = sound_id();
+            self.scroll = 2000.0;
+            self.shot_midi_keys = true;
             return;
         }
         if section == "audio_midi" {
@@ -1045,6 +1059,13 @@ impl SettingsView {
         );
         self.max_scroll = (bottom - y0 - content.height()).max(0.0);
         self.scroll = self.scroll.clamp(0.0, self.max_scroll);
+        if self.shot_midi_keys && self.midi_keys_top > 0.0 {
+            let want = (self.midi_keys_top - px(6.0)).clamp(0.0, self.max_scroll);
+            if (want - self.scroll).abs() > 0.5 {
+                self.scroll = want;
+                ui.ctx().request_repaint();
+            }
+        }
         if let Some((msg, at)) = &self.message
             && at.elapsed() < Duration::from_secs(5)
         {
