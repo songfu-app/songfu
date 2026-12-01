@@ -48,6 +48,25 @@ folder (and a `feedpak` folder next to it) found by itself.
   ~/Library/Application Support/Steam/steamapps/common/Rocksmith2014/dlc
   ```
 
+  [RS Re-ARMed](https://github.com/bbelgg/rs-rearmed) (Rocksmith 2014 on
+  Apple silicon Macs) has its own `dlc` folder outside Steam, which quickRS
+  does not find by itself. Add it with *Add folder...*:
+
+  ```
+  ~/Library/Application Support/RS Re-ARMed/game/dlc
+  ```
+
+  for the Mac edition, and for **RS Re-ARMed Learn & Play**:
+
+  ```
+  ~/Library/Application Support/RS Re-ARMed/learn-play/game/dlc
+  ```
+
+  The Mac edition's songs are Mac archives (`_m.psarc`), which also need the
+  Mac SNG key (see [the keys](#psarcs-and-the-keys)). Learn & Play's are PC
+  archives (`_p.psarc`). The Library folder is hidden in Finder: in the
+  folder picker, press `Cmd+Shift+G` and paste the path.
+
   Turn it off when you have converted your songs to feedpaks and only want
   those: the `dlc` folder and `songs.psarc` are then left alone, while a
   `feedpak` folder next to `dlc` and the folders you added are still read.
