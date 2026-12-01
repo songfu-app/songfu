@@ -7,7 +7,13 @@ use qrs_formats::model::{Arrangement, Techs};
 use serde::{Deserialize, Serialize};
 
 /// Bumped whenever the sums below change: songs indexed with an older one are read again (kept on the list meanwhile).
-pub const LEVEL_VERSION: u32 = 1;
+pub const LEVEL_VERSION: u32 = 2; // (2: a part with nothing charted has no level, it's a play-along)
+
+/// Whether a part has anything charted to play: at least one note or chord. A part with none is a play-along
+/// (a song made from audio alone has one): it has no level and nothing to score.
+pub fn charted(arr: &Arrangement) -> bool {
+    arr.notes.iter().any(|n| !n.has(Techs::IGNORE)) || !arr.chords.is_empty()
+}
 
 /// What the level was made of (kept in the index for the library's tooltip).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

@@ -27,9 +27,13 @@ pub struct PartEntry {
     pub tuning: String,
     #[serde(default)]
     pub bonus: bool,
-    /// How hard the part is (P37.6b, D137); None when its chart couldn't be read.
+    /// How hard the part is (P37.6b, D137); None when its chart couldn't be read, or it's a play-along.
     #[serde(default)]
     pub level: Option<crate::difficulty::PartLevel>,
+    /// Nothing is charted in this part (no notes, no chords): the song's audio to play along with, with its bars,
+    /// loops and speed. It has no level and no score.
+    #[serde(default)]
+    pub playalong: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -98,6 +102,11 @@ impl SongEntry {
 
     pub fn playable(&self) -> bool {
         self.error.is_empty() && !self.needs_keys && !self.arrangements.is_empty()
+    }
+
+    /// Every part is a play-along: the song has audio and nothing charted.
+    pub fn playalong(&self) -> bool {
+        !self.arrangements.is_empty() && self.arrangements.iter().all(|a| a.playalong)
     }
 
     pub fn search_text(&self) -> String {
@@ -201,9 +210,11 @@ fn entry_of(pkg: &mut Package, path: &Path, size: u64, mtime: f64, song_key: &st
     let infos = pkg.arrangements.clone();
     for a in &infos {
         // the part's level from its full chart (D137: read once here, kept in the index)
-        let level = pkg
-            .load_info(a, 1.0)
-            .ok()
+        let arr = pkg.load_info(a, 1.0).ok();
+        // (a part with nothing charted is a play-along: no level to work out)
+        let playalong = arr.as_ref().is_some_and(|arr| !crate::difficulty::charted(arr));
+        let level = arr
+            .filter(|_| !playalong)
             .map(|arr| crate::difficulty::part_level(&arr));
         e.arrangements.push(PartEntry {
             key: a.key.clone(),
@@ -211,6 +222,7 @@ fn entry_of(pkg: &mut Package, path: &Path, size: u64, mtime: f64, song_key: &st
             tuning: a.tuning_name(),
             bonus: a.bonus,
             level,
+            playalong,
         });
     }
     e.level_v = crate::difficulty::LEVEL_VERSION;
@@ -452,6 +464,76 @@ mod tests {
             lib.done.load(Ordering::Acquire),
             lib.total.load(Ordering::Acquire)
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A folder feedpak with these parts (name, the chart's notes as JSON); the audio isn't needed to list it.
+    fn write_pack(dir: &Path, title: &str, parts: &[(&str, &str)]) {
+        std::fs::create_dir_all(dir.join("arrangements")).unwrap();
+        let mut manifest = format!(
+            "feedpak_version: \"1.0.0\"\ntitle: \"{title}\"\nartist: \"Example Artist\"\nduration: 8.0\narrangements:\n"
+        );
+        for (name, notes) in parts {
+            let id = name.to_lowercase().replace(' ', "");
+            manifest += &format!(
+                "  - id: {id}\n    name: {name}\n    file: arrangements/{id}.json\n    tuning: [0, 0, 0, 0, 0, 0]\n    capo: 0\n"
+            );
+            std::fs::write(
+                dir.join(format!("arrangements/{id}.json")),
+                format!(
+                    "{{\"name\": \"{name}\", \"tuning\": [0,0,0,0,0,0], \"capo\": 0, \"notes\": {notes}, \"chords\": [], \
+                     \"anchors\": [], \"handshapes\": [], \"templates\": []}}"
+                ),
+            )
+            .unwrap();
+        }
+        manifest += "stems:\n  - id: full\n    file: stems/full.ogg\n    default: true\n";
+        std::fs::write(dir.join("manifest.yaml"), manifest).unwrap();
+    }
+
+    #[test]
+    fn a_part_with_nothing_charted_is_a_play_along_with_no_level() {
+        let dir = std::env::temp_dir().join(format!("qrs-scan-playalong-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let songs = dir.join("songs");
+        let notes = r#"[{"t": 1.0, "s": 0, "f": 0, "sus": 0.25}, {"t": 1.5, "s": 1, "f": 2, "sus": 0.25}]"#;
+        // a song made from audio alone: one part, nothing in it
+        write_pack(
+            &songs.join("Audio Only.feedpak"),
+            "Audio Only",
+            &[("Play along", "[]")],
+        );
+        // a song with a charted part beside an empty one
+        write_pack(
+            &songs.join("Half Charted.feedpak"),
+            "Half Charted",
+            &[("Play along", "[]"), ("Lead", notes)],
+        );
+        let lib = Library::new();
+        lib.scan(
+            &Keys::default(),
+            std::slice::from_ref(&songs),
+            &dir.join("library.json"),
+        );
+        let all = lib.snapshot();
+        let song = |t: &str| {
+            all.iter()
+                .find(|e| e.title == t)
+                .unwrap_or_else(|| panic!("{t} not listed"))
+        };
+
+        let audio = song("Audio Only");
+        assert!(audio.playable() && audio.error.is_empty(), "{:?}", audio.error);
+        assert!(audio.playalong(), "every part is a play-along");
+        assert_eq!(audio.arrangements.len(), 1);
+        assert!(audio.arrangements[0].playalong && audio.arrangements[0].level.is_none());
+
+        let half = song("Half Charted");
+        assert!(half.playable() && !half.playalong(), "one part is charted");
+        let part = |n: &str| half.arrangements.iter().find(|a| a.name == n).unwrap();
+        assert!(part("Play along").playalong && part("Play along").level.is_none());
+        assert!(!part("Lead").playalong);
+        assert!(part("Lead").level.as_ref().is_some_and(|l| l.level >= 1));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

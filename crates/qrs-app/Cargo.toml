@@ -27,6 +27,8 @@ qrs-library.workspace = true
 qrs-ui.workspace = true
 # a FeedForge account as a library source (off unless turned on in Settings); its key in the system keychain
 qrs-feedforge = { workspace = true, features = ["keychain"] }
+# the song engine's jobs (stems and beats for a song made from audio); nothing happens with no engine running
+qrs-engine.workspace = true
 anyhow.workspace = true
 eframe.workspace = true
 image.workspace = true

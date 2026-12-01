@@ -470,6 +470,12 @@ impl Chart {
         idx
     }
 
+    /// Nothing is charted in this part: a play-along (the song's audio, with its bars, loops and speed). There is
+    /// nothing to score and no note to show.
+    pub fn playalong(&self) -> bool {
+        self.glyphs.is_empty()
+    }
+
     pub fn synth_notes(&self) -> Vec<SynthNote> {
         self.glyphs
             .iter()

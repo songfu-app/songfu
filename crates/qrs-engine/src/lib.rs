@@ -1,0 +1,271 @@
+//! A client for the song engine (new in this fork): the Python service in `engine/` that makes a song from an audio
+//! file (stems with Demucs, a beat grid with Beat This) and finds the beats of a song that has none. Every task is a
+//! job with a state, a named step and a fraction done; this crate starts jobs, reads where they are, cancels them.
+//!
+//! The engine runs on this computer and answers on the loopback address. A job names files by their paths: nothing
+//! is uploaded, and nothing leaves the computer.
+
+use std::fmt;
+use std::time::Duration;
+
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+/// Where a local engine answers unless told otherwise.
+pub const LOCAL: &str = "http://127.0.0.1:47616";
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Error {
+    /// No engine answers there (it isn't running, or isn't installed).
+    Offline(String),
+    /// The engine said no, in its own words.
+    Refused { status: u16, message: String },
+    /// An answer that isn't what the engine gives.
+    Malformed(String),
+    /// An address a job's file paths would mean nothing to: only this computer's own engine is a local one.
+    NotLocal(String),
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Error::Offline(m) => write!(f, "the song engine isn't answering ({m})"),
+            Error::Refused { message, .. } => write!(f, "{message}"),
+            Error::Malformed(m) => write!(f, "the song engine's answer made no sense: {m}"),
+            Error::NotLocal(b) => write!(f, "{b} isn't this computer's own address"),
+        }
+    }
+}
+
+impl std::error::Error for Error {}
+
+/// Where a job is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum State {
+    Queued,
+    Running,
+    Done,
+    Failed,
+    Cancelled,
+}
+
+impl State {
+    pub fn finished(self) -> bool {
+        matches!(self, State::Done | State::Failed | State::Cancelled)
+    }
+}
+
+/// A job as the engine reports it.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct Job {
+    pub id: String,
+    pub kind: String,
+    pub state: State,
+    /// What it is doing now, in words ("Separating the instruments").
+    pub step: String,
+    /// 0 to 1.
+    pub progress: f32,
+    /// Why it failed, or what it made.
+    #[serde(default)]
+    pub message: String,
+    /// What a finished job made (an import: `pack`, `title`, `stems`...).
+    #[serde(default)]
+    pub result: Value,
+}
+
+impl Job {
+    /// The song package a finished import or beat job wrote.
+    pub fn pack(&self) -> Option<&str> {
+        self.result.get("pack").and_then(Value::as_str)
+    }
+}
+
+/// What the engine says of itself.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Health {
+    pub version: String,
+    /// The models that are installed, by name ("demucs", "beat_this").
+    pub installed: Vec<String>,
+    /// Those that are missing.
+    pub missing: Vec<String>,
+    pub busy: bool,
+}
+
+/// One model the engine can use for a step.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct Model {
+    pub step: String,
+    pub id: String,
+    pub name: String,
+    pub licence: String,
+    /// The licence allows commercial use (only these are ever a default).
+    pub commercial: bool,
+    pub default: bool,
+    pub installed: bool,
+    #[serde(default)]
+    pub about: String,
+}
+
+/// What an import makes besides the song's audio.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ImportOptions {
+    pub stems: bool,
+    pub beats: bool,
+    /// The stem model's id (None: the engine's default).
+    pub stem_model: Option<String>,
+}
+
+impl Default for ImportOptions {
+    fn default() -> ImportOptions {
+        ImportOptions {
+            stems: true,
+            beats: true,
+            stem_model: None,
+        }
+    }
+}
+
+pub struct Client {
+    agent: ureq::Agent,
+    base: String,
+}
+
+impl Client {
+    /// The engine on this computer, at its usual address.
+    pub fn local() -> Client {
+        Client::at(LOCAL).expect("the usual address is local")
+    }
+
+    /// An engine at another loopback address (another port, the tests' stand-in).
+    pub fn at(base: &str) -> Result<Client, Error> {
+        let base = base.trim_end_matches('/').to_string();
+        let local = ["http://127.0.0.1", "http://localhost", "http://[::1]"]
+            .iter()
+            .any(|p| base == *p || base.starts_with(&format!("{p}:")));
+        if !local {
+            return Err(Error::NotLocal(base));
+        }
+        let agent: ureq::Agent = ureq::Agent::config_builder()
+            .timeout_connect(Some(Duration::from_secs(2)))
+            .timeout_global(Some(Duration::from_secs(15)))
+            .http_status_as_error(false)
+            .max_redirects(0)
+            .build()
+            .into();
+        Ok(Client { agent, base })
+    }
+
+    pub fn base(&self) -> &str {
+        &self.base
+    }
+
+    fn call(&self, method: &str, path: &str, body: Option<Value>) -> Result<Value, Error> {
+        let url = format!("{}{path}", self.base);
+        let sent = match (method, body) {
+            ("GET", _) => self.agent.get(&url).call(),
+            ("DELETE", _) => self.agent.delete(&url).call(),
+            (_, Some(b)) => self
+                .agent
+                .post(&url)
+                .header("Content-Type", "application/json")
+                .send(b.to_string().as_bytes()),
+            (_, None) => self.agent.post(&url).send_empty(),
+        };
+        let mut resp = sent.map_err(|e| Error::Offline(e.to_string()))?;
+        let status = resp.status().as_u16();
+        let text = resp
+            .body_mut()
+            .with_config()
+            .limit(4 * 1024 * 1024)
+            .read_to_string()
+            .map_err(|e| Error::Offline(e.to_string()))?;
+        let v: Value = serde_json::from_str(&text).map_err(|e| Error::Malformed(e.to_string()))?;
+        if !(200..300).contains(&status) || v.get("ok").and_then(Value::as_bool) != Some(true) {
+            return Err(Error::Refused {
+                status,
+                message: v
+                    .get("error")
+                    .and_then(Value::as_str)
+                    .unwrap_or("the engine refused")
+                    .to_string(),
+            });
+        }
+        Ok(v)
+    }
+
+    fn job_of(v: &Value) -> Result<Job, Error> {
+        serde_json::from_value(v["job"].clone()).map_err(|e| Error::Malformed(e.to_string()))
+    }
+
+    pub fn health(&self) -> Result<Health, Error> {
+        let v = self.call("GET", "/v1/health", None)?;
+        // (another program can hold the port: only the engine says it is the engine)
+        if v["name"].as_str() != Some("songengine") {
+            return Err(Error::Malformed("another program answers at that address".into()));
+        }
+        let mut h = Health {
+            version: v["version"].as_str().unwrap_or_default().to_string(),
+            busy: v["busy"].as_bool().unwrap_or(false),
+            ..Default::default()
+        };
+        if let Some(m) = v["models"].as_object() {
+            for (name, have) in m {
+                if have.as_bool() == Some(true) {
+                    h.installed.push(name.clone());
+                } else {
+                    h.missing.push(name.clone());
+                }
+            }
+        }
+        Ok(h)
+    }
+
+    pub fn models(&self) -> Result<Vec<Model>, Error> {
+        let v = self.call("GET", "/v1/models", None)?;
+        serde_json::from_value(v["models"].clone()).map_err(|e| Error::Malformed(e.to_string()))
+    }
+
+    /// Make a song from an audio file, into `out_dir`. Both are full paths on this computer.
+    pub fn import(&self, source: &str, out_dir: &str, options: &ImportOptions) -> Result<Job, Error> {
+        let mut opts = json!({"stems": options.stems, "beats": options.beats});
+        if let Some(m) = &options.stem_model {
+            opts["stem_model"] = json!(m);
+        }
+        let v = self.call(
+            "POST",
+            "/v1/jobs",
+            Some(json!({"kind": "import", "source": source, "out_dir": out_dir, "options": opts})),
+        )?;
+        Client::job_of(&v)
+    }
+
+    /// Find the beats of a song that exists (a folder pack or a zipped one), written into the pack.
+    pub fn find_beats(&self, pack: &str) -> Result<Job, Error> {
+        let v = self.call("POST", "/v1/jobs", Some(json!({"kind": "beats", "pack": pack})))?;
+        Client::job_of(&v)
+    }
+
+    /// Put the song's own beats back.
+    pub fn restore_beats(&self, pack: &str) -> Result<Job, Error> {
+        let v = self.call(
+            "POST",
+            "/v1/jobs",
+            Some(json!({"kind": "beats_undo", "pack": pack})),
+        )?;
+        Client::job_of(&v)
+    }
+
+    pub fn job(&self, id: &str) -> Result<Job, Error> {
+        Client::job_of(&self.call("GET", &format!("/v1/jobs/{id}"), None)?)
+    }
+
+    pub fn cancel(&self, id: &str) -> Result<Job, Error> {
+        Client::job_of(&self.call("POST", &format!("/v1/jobs/{id}/cancel"), None)?)
+    }
+
+    /// Have the engine forget a finished job.
+    pub fn forget(&self, id: &str) -> Result<(), Error> {
+        self.call("DELETE", &format!("/v1/jobs/{id}"), None).map(|_| ())
+    }
+}

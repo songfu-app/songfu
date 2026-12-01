@@ -59,6 +59,18 @@ pub fn pick_capture_file() -> Option<PathBuf> {
     noted(|| d.pick_file())
 }
 
+/// An audio file to make a song from (Add a song).
+pub fn pick_audio_file() -> Option<PathBuf> {
+    if let Some(got) = crate::drive::pick("Add a song from an audio file") {
+        return got;
+    }
+    let d = rfd::FileDialog::new()
+        .set_title("Add a song from an audio file")
+        .add_filter("Audio", &qrs_library::audio_pack::AUDIO_EXTS)
+        .add_filter("All files", &["*"]);
+    noted(|| d.pick_file())
+}
+
 /// A keys file (keys.json, or Notepad's keys.json.txt).
 pub fn pick_keys_file() -> Option<PathBuf> {
     if let Some(got) = crate::drive::pick("Load a keys file") {

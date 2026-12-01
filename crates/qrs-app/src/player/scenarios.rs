@@ -115,6 +115,7 @@ impl H {
                 tuning: "E Standard".into(),
                 bonus: false,
                 level: None,
+                playalong: false,
             }],
             ..Default::default()
         };

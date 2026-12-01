@@ -573,7 +573,7 @@ impl HomeView {
             cx = chip.max.x + px(10.0);
         }
         y += px(34.0) + px(22.0);
-        let label = format!("Play {}", arr.name);
+        let label = crate::library::levels::play_label(Some(&arr));
         let pw = (button_width(&ctx, &label, "Enter", 16.0, true) + px(16.0)).min(tw);
         let play = Rect::from_min_size(pos2(x, y), vec2(pw, px(52.0)));
         let kw = button_width(&ctx, "Pick a part", "P", 15.0, false) + px(12.0);

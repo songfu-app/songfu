@@ -147,6 +147,8 @@ pub struct QuickRs {
     hwnd: Option<isize>,
     /// A dialog's frosted backdrop wasn't captured in time: the dialog goes over the page as it is until it closes.
     dlg_gave_up: bool,
+    /// Songs being made from audio files (Add a song).
+    adding: Vec<crate::addsong::Adding>,
     /// The song being loaded opens paused (a double-click in the library).
     open_paused: bool,
     /// ...with its last review up (Home's Carry on card).
@@ -260,6 +262,7 @@ impl QuickRs {
             lib: LibView::default(),
             home: HomeView::default(),
             loading: None,
+            adding: Vec::new(),
             player: None,
             settings: None,
             room: None,
@@ -346,6 +349,14 @@ impl QuickRs {
                     }
                 }
                 Req::Settings(section) => self.open_settings(section),
+                Req::AddSong => {
+                    if let Some(file) = crate::dialogs::pick_audio_file() {
+                        self.add_song(file);
+                    } else if crate::dialogs::unavailable() {
+                        self.state.say(crate::dialogs::NO_PICKER);
+                    }
+                }
+                Req::FindBeats { g } => self.find_beats(g),
                 Req::Setup => self.open_setup(),
                 Req::Room => self.open_room(),
             }
@@ -432,6 +443,77 @@ impl QuickRs {
         }
     }
 
+    /// Make a song from an audio file (Add a song, or the file dropped on the window): it's decoded and written
+    /// on its own thread, and said when it's in the library (`poll_adding`).
+    fn add_song(&mut self, file: std::path::PathBuf) {
+        match crate::addsong::songs_dir(&mut self.state) {
+            // with the song engine running: stems and a beat grid too (its card says how far along it is)
+            Ok(dir)
+                if qrs_library::audio_pack::audio_ext(&file).is_some()
+                    && crate::enginejobs::ready(&self.state.config) =>
+            {
+                crate::enginejobs::import(&self.state.config, &file, &dir, self.state.ctx.clone());
+            }
+            Ok(dir) => {
+                let adding = crate::addsong::start(file, dir, self.state.ctx.clone());
+                self.state.say(format!("Adding {}\u{2026}", adding.name));
+                self.adding.push(adding);
+            }
+            Err(e) => self.state.say_error(format!("Not added: {e}")),
+        }
+    }
+
+    /// Find the beats of a song with the song engine: its timeline is written into its pack, and the library
+    /// reads it again. The card's Undo puts the song's own beats back.
+    fn find_beats(&mut self, g: usize) {
+        let e = self.state.song(g).clone();
+        if !e.is_feedpak() {
+            self.state
+                .say("Beats can be found for feedpak songs: convert this one first");
+            return;
+        }
+        match crate::enginejobs::health(&self.state.config) {
+            Ok(h) if h.missing.iter().any(|m| m == "beat_this") => self.state.say(
+                "The song engine is running without its models: install them with uv sync --extra models",
+            ),
+            Ok(_) => {
+                crate::enginejobs::find_beats(
+                    &self.state.config,
+                    std::path::Path::new(&e.path),
+                    &e.display_title(),
+                    self.state.ctx.clone(),
+                );
+            }
+            Err(_) => self
+                .state
+                .say("The song engine isn't running: start it in Settings \u{203a} Library"),
+        }
+    }
+
+    /// Songs being made from audio files: each said once it's in the library, or why it isn't.
+    fn poll_adding(&mut self) {
+        let mut i = 0;
+        while i < self.adding.len() {
+            match self.adding[i].poll() {
+                Some(Ok(pack)) => {
+                    self.adding.remove(i);
+                    let name = pack
+                        .file_stem()
+                        .map(|s| s.to_string_lossy().into_owned())
+                        .unwrap_or_default();
+                    self.state.scan_soon();
+                    self.state
+                        .say(format!("Added {name}: it's in your library, to play along with"));
+                }
+                Some(Err(e)) => {
+                    self.adding.remove(i);
+                    self.state.say_error(e);
+                }
+                None => i += 1,
+            }
+        }
+    }
+
     /// A song file dropped on the window: its part picker (like the Python app's drag and drop).
     fn open_dropped(&mut self, path: std::path::PathBuf) {
         let name = path
@@ -453,6 +535,11 @@ impl QuickRs {
                 Ok(msg) => self.state.say(msg),
                 Err(e) => self.state.say_error(format!("{name}: {e}")),
             }
+            return;
+        }
+        // an audio file: a song is made from it (to play along with)
+        if path.is_file() && qrs_library::audio_pack::audio_ext(&path).is_some() {
+            self.add_song(path);
             return;
         }
         match self.state.add_dropped(&path) {
@@ -873,6 +960,7 @@ impl QuickRs {
         {
             crate::downloads::stage_shot(&name);
             crate::feedforge::stage_shot(&name);
+            crate::enginejobs::stage_shot(&name);
         }
         theme::set_theme(shot_theme);
         self.setup = match page {
@@ -1535,6 +1623,11 @@ impl eframe::App for QuickRs {
         if crate::feedforge::take_rescan() {
             self.state.scan_soon();
         }
+        self.poll_adding();
+        // the song engine made or changed a song: its folder is read
+        if crate::enginejobs::take_rescan() {
+            self.state.scan_soon();
+        }
         self.state.refresh();
         self.check_setup();
         // the screen stays on while a song plays or a recording runs (issue #7: it went dark mid-song)
@@ -1735,6 +1828,8 @@ impl eframe::App for QuickRs {
                     if let Some(act) = crate::downloads::ui(ui, rect, compact, self.setup.is_none(), gap) {
                         self.download_act(act);
                     }
+                    // the song engine's jobs: a card at the other corner
+                    crate::enginejobs::ui(ui, &self.state.config, rect, gap);
                 }
                 // a recording that stopped by itself; the "Saved" notice over whatever page is up (P23.9)
                 if let Some((a, b)) = crate::recording::poll(&mut self.state) {
@@ -1829,6 +1924,8 @@ impl eframe::App for QuickRs {
     }
 
     fn on_exit(&mut self) {
+        // (a song engine started from Settings ends with the app)
+        crate::enginejobs::stop_engine();
         let _ = crate::recording::stop(&mut self.state); // (a recording running: saved)
         if let Some(p) = &mut self.player {
             p.coach_close(&mut self.state); // a lesson's riff: where it got to

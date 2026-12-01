@@ -319,6 +319,12 @@ pub enum Req {
         riff: String,
     },
     Settings(&'static str),
+    /// Add a song from an audio file: the file picker, then the song is made (`crate::addsong`).
+    AddSong,
+    /// Find the beats of row g's song with the song engine (`crate::enginejobs`).
+    FindBeats {
+        g: usize,
+    },
     /// The first-time setup (P23.14; the getting-started welcome's place, P20.2).
     Setup,
     Fullscreen,
@@ -1137,6 +1143,12 @@ impl LibView {
                 self.ensure_visible(st, area);
             }
             "settings" => self.reqs.push(Req::Settings("audio")),
+            "add_song" => self.reqs.push(Req::AddSong),
+            "find_beats" => {
+                if let Some(g) = song {
+                    self.reqs.push(Req::FindBeats { g });
+                }
+            }
             "fullscreen" => self.reqs.push(Req::Fullscreen),
             "lick_open" => self.open_lick(st),
             "lick_delete" => self.delete_lick(st),
@@ -1349,6 +1361,7 @@ impl LibView {
                     Key::Enter => self.act(st, area, if modifiers.shift { "play" } else { "play_now" }),
                     Key::Tab => self.act(st, area, "sort"),
                     Key::F5 => self.act(st, area, "rescan"),
+                    Key::O if ctrl => self.act(st, area, "add_song"),
                     _ => return false,
                 }
                 self.sel = self.sel.min(self.items.len().saturating_sub(1));
@@ -1785,6 +1798,12 @@ impl LibView {
             ("Fullscreen", vec!["F11"], "fullscreen", "dim"),
             ("Settings", vec!["F2"], "settings", "dim"),
         ];
+        // Add a song from an audio file (new in this fork): on the song lists
+        if self.view != View::Licks && self.view != View::Lessons && self.view != View::FeedForge {
+            right.insert(0, ("Add a song", vec!["Ctrl", "O"], "add_song", "dim"));
+            // (the song engine's: the selected song's beats and bar lines found again from its audio)
+            right.insert(1, ("Find the beats", vec![], "find_beats", "dim"));
+        }
         let h = px(46.0);
         let cy = centery(bar);
         let width = |label: &str, keys: &[&str], kind: &str| -> f32 {
@@ -2250,15 +2269,16 @@ impl LibView {
                         );
                     }
                     None => {
+                        // (a song with nothing charted says so where the others have their level)
                         txt(
                             &lp,
-                            "–",
+                            if e.playalong() { levels::PLAYALONG } else { "–" },
                             pos2(c_lvl, cy),
-                            13.0,
+                            if e.playalong() { 12.0 } else { 13.0 },
                             th.caption,
-                            500,
+                            if e.playalong() { 700 } else { 500 },
                             Align2::LEFT_CENTER,
-                            None,
+                            Some(c_best - c_lvl - px(6.0)),
                         );
                     }
                 }
@@ -2610,8 +2630,7 @@ impl LibView {
         let bcy = centery(block);
         let art_r = Rect::from_min_size(pos2(block.min.x + pad, bcy - snap(size / 2.0)), Vec2::splat(size));
         crate::covers::draw(p, &st.covers, e, ipx(size), art_r, 16.0, true);
-        let part = last_part(st, e).map(|a| a.name.clone()).unwrap_or_default();
-        let play_label = format!("Play {part}");
+        let play_label = levels::play_label(last_part(st, e));
         let bw = button_width(ctx, &play_label, "Enter", 15.0, true).max(button_width(
             ctx,
             "Pick a part",
@@ -3355,16 +3374,13 @@ impl LibView {
             .collect();
         let play_w = pw - 2.0 * pad - ow.iter().sum::<f32>() - px(12.0) * others.len() as f32;
         let play = Rect::from_min_size(pos2(panel.min.x + pad, by), vec2(play_w, bh));
-        let part_name = rows
-            .get(self.picker_sel)
-            .map(|a| a.name.clone())
-            .unwrap_or_default();
+        let play_label = levels::play_label(rows.get(self.picker_sel));
         let mut act: Option<&str> = None;
         if button(
             ui,
             play,
             "picker-play",
-            &format!("Play {part_name}"),
+            &play_label,
             "Enter",
             ButtonStyle {
                 primary: true,
@@ -3680,6 +3696,8 @@ fn static_str(s: &str) -> &'static str {
         "delete_pl" => "delete_pl",
         "select_preview" => "select_preview",
         "rescan" => "rescan",
+        "add_song" => "add_song",
+        "find_beats" => "find_beats",
         "fullscreen" => "fullscreen",
         "settings" => "settings",
         "lick_open" => "lick_open",

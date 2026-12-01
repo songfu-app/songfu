@@ -18,6 +18,7 @@ shows its key (on a Mac, Ctrl is Cmd); `F1` (or `?`) shows every key on one shee
 * [Recording](#recording)
 * [Synth or real guitar](#synth-or-real-guitar)
 * [Pitch and stems](#pitch-and-stems)
+* [Play-along songs](#play-along-songs)
 * [What's switched on](#whats-switched-on)
 * [Tiles](#tiles)
 
@@ -304,6 +305,30 @@ pack's own mix (when the pack has a full mixdown, that plays then).
 Psarcs have one mixed track, so they have pitch but no stems.
 
 The pitch and the mix are remembered per song.
+
+
+### Play-along songs
+
+A song can have audio and nothing charted: a recording you want to play over,
+with no tab made for it yet. Its pack has one part with no notes in it, and
+quickRS treats any such part as a **play-along**.
+
+![A play-along song in the library](../screenshots/play-along-library.png)
+
+* In the library the song says *play-along* where others have their level. It
+  is in no difficulty band, and its key reads *Play along*.
+* In the song, everything that does not need notes works as ever: the stems,
+  loops (`[` and `]`), slowing down, the bar numbers, sections, lyrics, the
+  tuner and recording.
+* There is nothing to score, so the Score tile says so, no results card comes
+  up at the end, and nothing is added to your history.
+* A song with a charted part beside an empty one has that part's level; only
+  the empty part is a play-along.
+
+![A play-along part in the song](../screenshots/play-along-player.png)
+
+The song in these pictures is "Funkorama" by Kevin MacLeod (incompetech.com),
+licensed under Creative Commons BY 4.0.
 
 
 ### What's switched on

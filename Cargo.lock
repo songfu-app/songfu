@@ -3518,6 +3518,7 @@ dependencies = [
  "image",
  "qrs-analysis",
  "qrs-audio",
+ "qrs-engine",
  "qrs-feedforge",
  "qrs-formats",
  "qrs-library",
@@ -3586,6 +3587,15 @@ dependencies = [
  "qrs-ui",
  "rfd",
  "winresource",
+]
+
+[[package]]
+name = "qrs-engine"
+version = "0.5.6"
+dependencies = [
+ "serde",
+ "serde_json",
+ "ureq",
 ]
 
 [[package]]

@@ -28,6 +28,7 @@
 //! matters (`centre_x`, `centre_y`, `centred`, `inflate`).
 
 mod audio;
+mod engine;
 pub mod fastout;
 mod feedforge;
 mod guide;
@@ -200,6 +201,8 @@ pub struct SettingsView {
     nam: nam::NamPage,
     /// The Library page's FeedForge card (the key being typed, Replace key).
     ff: feedforge::FeedForgeCard,
+    /// The Library page's Song engine card (what it last found).
+    engine: engine::EngineCard,
 }
 
 impl SettingsView {
@@ -242,6 +245,7 @@ impl SettingsView {
             outputs_all: Vec::new(),
             nam: nam::NamPage::default(),
             ff: feedforge::FeedForgeCard::default(),
+            engine: engine::EngineCard::default(),
         };
         v.show(section);
         v
@@ -555,6 +559,7 @@ impl SettingsView {
             "update" => crate::update::act(st, arg),
             "nam" => self.nam_act(st, arg),
             "ff" => self.ff_act(st, arg),
+            "engine" => self.engine_act(st, arg),
             "set" => {
                 if let Some((k, v)) = arg.split_once(':') {
                     st.config.set(k, v);
