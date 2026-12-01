@@ -185,6 +185,7 @@ Any recording can be a song to play along with, with no tab made for it:
 
 * In the library, *Add a song* (`Ctrl+O`) at the foot of the page picks an MP3,
   FLAC, WAV or Ogg file. Dropping the file on the quickRS window does the same.
+  Several files picked or dropped together each become a song.
 
   ![The library's Add a song key](../screenshots/add-a-song-key.png)
 
