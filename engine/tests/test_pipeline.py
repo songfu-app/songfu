@@ -59,6 +59,13 @@ def test_a_song_that_is_there_already_is_not_made_again(tmp_path, steps):
     again = wait(store.submit("import", lambda j: pipeline.import_song(j, src, tmp_path / "s", {}, steps)))
     assert first.state == "done" and again.state == "failed"
     assert "already" in again.message
+    # asked for a copy: a second song beside the first, which is untouched
+    before = (tmp_path / "s" / "A - B.feedpak" / "manifest.yaml").read_bytes()
+    for n in (2, 3):
+        copy = wait(store.submit("import", lambda j: pipeline.import_song(j, src, tmp_path / "s", {"if_exists": "copy"}, steps)))
+        assert copy.state == "done", copy.message
+        assert copy.result["pack"].endswith(f"A - B ({n}).feedpak") and copy.result["title"] == f"B ({n})"
+    assert (tmp_path / "s" / "A - B.feedpak" / "manifest.yaml").read_bytes() == before
 
 
 def test_a_file_that_is_not_audio_fails_and_leaves_nothing(tmp_path, steps):
