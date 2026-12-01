@@ -70,7 +70,8 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"{a.unpair} is forgotten." if n else f"No paired machine is called {a.unpair}. Paired: {', '.join(w.paired()) or 'none'}")
                 return 0 if n else 1
             return 0
-        engine = Engine(worker=Worker(port=a.port)) if a.lan else Engine()
+        say = lambda line: print(line, flush=True)  # noqa: E731 (each job, as it arrives and as it ends)
+        engine = Engine(worker=Worker(port=a.port), log=say) if a.lan else Engine(log=say)
         try:
             httpd = serve(a.port, engine, lan=a.lan)
         except OSError as e:
