@@ -14,8 +14,10 @@ import hashlib
 import hmac
 import json
 import os
+import ipaddress
 import secrets
 import shutil
+import socket
 import threading
 import time
 import zipfile
@@ -27,12 +29,67 @@ MAX_UPLOAD = 600 * 1024 * 1024
 WRONG_CODES = 5
 
 
+DEFAULT_PORT = 47616
+
+
 def default_home() -> Path:
     return Path(os.environ.get("SONGENGINE_HOME") or Path.home() / ".songengine")
 
 
+def addresses() -> list[str]:
+    """This machine's addresses on its own network, the one it reaches other machines from first. Found without
+    sending anything: a UDP socket is pointed at an address reserved for documentation and asked which of this
+    machine's addresses it would use, and the machine's own name is looked up. Empty when it is on no network."""
+    found: list[str] = []
+    for family, probe in ((socket.AF_INET, "192.0.2.1"), (socket.AF_INET6, "2001:db8::1")):
+        try:
+            with socket.socket(family, socket.SOCK_DGRAM) as s:
+                s.connect((probe, 9))  # (no packet leaves: UDP only notes where it would go)
+                found.append(s.getsockname()[0])
+        except OSError:
+            pass
+    try:
+        found += [info[4][0] for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET)]
+    except OSError:
+        pass
+    out: list[str] = []
+    for a in found:
+        try:
+            ip = ipaddress.ip_address(a.split("%")[0])
+        except ValueError:
+            continue
+        # only an address another machine on a home network can use, and only IPv4 (what people type)
+        if ip.version == 4 and not ip.is_loopback and not ip.is_unspecified and str(ip) not in out:
+            out.append(str(ip))
+    return out
+
+
+def local_name() -> str:
+    """This machine's name as other machines on a home network may know it ("spark.local"), or ""."""
+    name = socket.gethostname().split(".")[0].strip()
+    return f"{name}.local" if name and name.lower() != "localhost" else ""
+
+
+def pairing_message(code: str, found: list[str], name: str = "", port: int = DEFAULT_PORT) -> str:
+    """What the worker shows for pairing: where to type it in quickRS, this machine's address and the code."""
+    tail = "" if port == DEFAULT_PORT else f":{port}"
+    if found:
+        address = found[0] + tail
+        others = [a + tail for a in found[1:]] + ([name + tail] if name else [])
+        if others:
+            address += f"   (or {', '.join(others)})"
+    else:
+        address = "not found: look up this machine's address in its network settings"
+    return (
+        "To pair, in quickRS: Settings > Library > Song engine > A worker on another computer\n"
+        f"  Address: {address}\n"
+        f"  Code:    {code}"
+    )
+
+
 class Worker:
-    def __init__(self, home: Path | None = None, announce=print) -> None:
+    def __init__(self, home: Path | None = None, announce=print, port: int = DEFAULT_PORT) -> None:
+        self.port = port
         self.home = Path(home or default_home())
         self.work = self.home / "work"
         self.announce = announce
@@ -59,7 +116,7 @@ class Worker:
     def new_code(self) -> str:
         self.code = f"{secrets.randbelow(1_000_000):06d}"
         self._wrong = 0
-        self.announce(f"Pairing code: {self.code}   (type it in quickRS, Settings > Library > Song engine)")
+        self.announce(pairing_message(self.code, addresses(), local_name(), self.port))
         return self.code
 
     @staticmethod
