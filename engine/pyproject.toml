@@ -16,8 +16,11 @@ dependencies = [
 models = [
     "beat-this>=1.1.0",
     "demucs==4.0.1",
-    "torch>=2.4,<2.9",
-    "torchaudio>=2.4,<2.9",
+    # Tested: 2.8 on Apple silicon, 2.15 with CUDA on an NVIDIA GB10 (arm64 Linux, PyTorch's cu130 index).
+    "torch>=2.4,<2.9; sys_platform == 'darwin'",
+    "torchaudio>=2.4,<2.9; sys_platform == 'darwin'",
+    "torch>=2.4; sys_platform != 'darwin'",
+    "torchaudio>=2.4; sys_platform != 'darwin'",
 ]
 
 [project.scripts]

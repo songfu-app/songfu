@@ -13,6 +13,12 @@ uv sync --extra models        # the service and the models (Demucs, Beat This, P
 uv run songengine serve       # http://127.0.0.1:8765, this machine only
 ```
 
+On an NVIDIA machine, install PyTorch from the index for its CUDA version first, as PyTorch's own instructions
+say. An arm64 NVIDIA box such as a GB10 needs `--index https://download.pytorch.org/whl/cu130`.
+
+Measured on one 3 minute 21 second MP3, whole import with six stems and beats: 46 seconds on an Apple M5,
+15 seconds on a GB10.
+
 Without `--extra models` the service starts and answers, and a job that needs a model says how to install it.
 FFmpeg must be on the PATH: it reads the audio.
 
