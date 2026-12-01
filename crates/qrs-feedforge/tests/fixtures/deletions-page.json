@@ -1,0 +1,18 @@
+{
+ "ok": true,
+ "data": [
+  {
+   "songId": "example-songId-20",
+   "deletedAt": "2026-01-01T00:00:00.000Z"
+  },
+  {
+   "songId": "example-songId-21",
+   "deletedAt": "2026-01-01T00:00:00.000Z"
+  }
+ ],
+ "pagination": {
+  "limit": 100,
+  "hasMore": false,
+  "nextCursor": null
+ }
+}

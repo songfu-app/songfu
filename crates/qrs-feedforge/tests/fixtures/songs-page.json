@@ -1,0 +1,92 @@
+{
+ "ok": true,
+ "data": [
+  {
+   "id": "example-id-4",
+   "title": "example-title-5",
+   "artist": "example-artist-6",
+   "album": "example-album-7",
+   "year": 1,
+   "durationSec": 1,
+   "tuning": "Drop C Tuning",
+   "version": "1.0",
+   "coverPath": "/covers/example.jpg",
+   "chartAuthor": "example-chartAuthor-8",
+   "averageTempoBpm": 1,
+   "timeSignature": "4/4",
+   "difficultyLabel": "Intermediate",
+   "difficultyScore": 1,
+   "noteDensity": 1,
+   "techniques": [
+    "bends",
+    "harmonics"
+   ],
+   "parts": [
+    "lead",
+    "rhythm"
+   ],
+   "stems": [
+    "guitar",
+    "other"
+   ],
+   "tags": [],
+   "downloadCount": 1,
+   "fileSizeBytes": "12345678",
+   "createdAt": "2026-01-01T00:00:00.000Z",
+   "updatedAt": "2026-01-01T00:00:00.000Z",
+   "uploader": "example-uploader-9",
+   "uploaderId": "example-uploaderId-10",
+   "uploaderUsername": "example-uploaderUsername-11",
+   "uploaderProfileUrl": "https://example.invalid/uploaderProfileUrl",
+   "coverUrl": "https://example.invalid/coverUrl",
+   "detailUrl": "https://example.invalid/detailUrl",
+   "apiDetailUrl": "https://example.invalid/apiDetailUrl"
+  },
+  {
+   "id": "example-id-12",
+   "title": "example-title-13",
+   "artist": "example-artist-14",
+   "album": "example-album-15",
+   "year": 1,
+   "durationSec": 1,
+   "tuning": "Drop C Tuning",
+   "version": "1.0",
+   "coverPath": "/covers/example.jpg",
+   "chartAuthor": "example-chartAuthor-16",
+   "averageTempoBpm": 1,
+   "timeSignature": "4/4",
+   "difficultyLabel": "Intermediate",
+   "difficultyScore": 1,
+   "noteDensity": 1,
+   "techniques": [
+    "bends",
+    "harmonics"
+   ],
+   "parts": [
+    "rhythm",
+    "bass"
+   ],
+   "stems": [
+    "guitar",
+    "other"
+   ],
+   "tags": [],
+   "downloadCount": 1,
+   "fileSizeBytes": "12345678",
+   "createdAt": "2026-01-01T00:00:00.000Z",
+   "updatedAt": "2026-01-01T00:00:00.000Z",
+   "uploader": "example-uploader-17",
+   "uploaderId": "example-uploaderId-18",
+   "uploaderUsername": "example-uploaderUsername-19",
+   "uploaderProfileUrl": "https://example.invalid/uploaderProfileUrl",
+   "coverUrl": "https://example.invalid/coverUrl",
+   "detailUrl": "https://example.invalid/detailUrl",
+   "apiDetailUrl": "https://example.invalid/apiDetailUrl"
+  }
+ ],
+ "pagination": {
+  "limit": 5,
+  "nextCursor": "CURSOR_EXAMPLE",
+  "hasMore": true
+ }
+}

@@ -1,0 +1,19 @@
+{
+ "ok": true,
+ "data": {
+  "user": {
+   "id": "example-id-1",
+   "username": "example-username-2",
+   "displayName": "example-displayName-3",
+   "role": "USER"
+  },
+  "token": {
+   "scopes": [
+    "catalog:read",
+    "feedpaks:download"
+   ],
+   "expiresAt": "2026-01-01T00:00:00.000Z",
+   "lastUsedAt": "2026-01-01T00:00:00.000Z"
+  }
+ }
+}
