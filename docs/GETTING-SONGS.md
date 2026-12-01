@@ -342,7 +342,13 @@ To pair, in quickRS: Settings > Library > Song engine > A worker on another comp
 ```
 
 Leave it running. The first song downloads the models, which takes a few
-minutes once.
+minutes once. Its window then shows each job as it arrives and as it ends,
+with the song, the computer that asked, and how long it took:
+
+```
+10:42:07  Add a song "A Song.mp3" for studio-mac: received
+10:42:21  Add a song "A Song.mp3" for studio-mac: done in 14.2 s
+```
 
 *Copy its command* in quickRS's Settings puts this line on the clipboard, to
 paste into a terminal on the worker. (The card does not print it: quickRS's
