@@ -12,6 +12,7 @@
 // was started from (see `attach_console`)
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+mod addsong;
 mod ampbutton;
 mod app;
 mod applog;

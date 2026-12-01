@@ -18,6 +18,7 @@ everything here is also in Settings (`F2`) > *Library*.
 * [Feedpaks](#feedpaks)
 * [Psarcs and the keys](#psarcs-and-the-keys)
 * [The converter](#the-converter)
+* [A song from an audio file](#a-song-from-an-audio-file)
 
 
 ### Song folders
@@ -175,3 +176,30 @@ console. From a command prompt:
 ```
 quickrs-cli.exe convert-folder "C:\...\Rocksmith2014\dlc" "C:\...\Rocksmith2014\feedpak"
 ```
+
+
+### A song from an audio file
+
+Any recording can be a song to play along with, with no tab made for it:
+
+* In the library, *Add a song* (`Ctrl+O`) at the foot of the page picks an MP3,
+  FLAC, WAV or Ogg file. Dropping the file on the quickRS window does the same.
+
+  ![The library's Add a song key](../screenshots/add-a-song-key.png)
+
+* quickRS reads the file to check it is audio, then makes a feedpak for it in
+  your first songs folder. The audio is copied in as it is; your own file is
+  not moved or changed. With no songs folder yet, one is made in quickRS's
+  data folder and added to the library.
+* The title and artist come from the file's name: `Artist - Title.mp3`. A
+  track number in front (`03 - `) and a video site's id in square brackets at
+  the end are left out. With no ` - ` in the name, the whole name is the title.
+* The song has one part, *Play along*, with nothing charted. It plays with
+  loops, slowing down and recording, and has no level and no score: see
+  [Play-along songs](PLAYING.md#play-along-songs).
+* A file that isn't audio, or a song that is already in the folder, is said so
+  and nothing is written.
+
+Nothing leaves your computer and no model runs. The pack is an ordinary
+feedpak folder, so a tab, stems or a beat grid can be added to it later.
+

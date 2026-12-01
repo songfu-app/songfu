@@ -147,6 +147,8 @@ pub struct QuickRs {
     hwnd: Option<isize>,
     /// A dialog's frosted backdrop wasn't captured in time: the dialog goes over the page as it is until it closes.
     dlg_gave_up: bool,
+    /// Songs being made from audio files (Add a song).
+    adding: Vec<crate::addsong::Adding>,
     /// The song being loaded opens paused (a double-click in the library).
     open_paused: bool,
     /// ...with its last review up (Home's Carry on card).
@@ -258,6 +260,7 @@ impl QuickRs {
             lib: LibView::default(),
             home: HomeView::default(),
             loading: None,
+            adding: Vec::new(),
             player: None,
             settings: None,
             room: None,
@@ -344,6 +347,13 @@ impl QuickRs {
                     }
                 }
                 Req::Settings(section) => self.open_settings(section),
+                Req::AddSong => {
+                    if let Some(file) = crate::dialogs::pick_audio_file() {
+                        self.add_song(file);
+                    } else if crate::dialogs::unavailable() {
+                        self.state.say(crate::dialogs::NO_PICKER);
+                    }
+                }
                 Req::Setup => self.open_setup(),
                 Req::Room => self.open_room(),
             }
@@ -430,6 +440,43 @@ impl QuickRs {
         }
     }
 
+    /// Make a song from an audio file (Add a song, or the file dropped on the window): it's decoded and written
+    /// on its own thread, and said when it's in the library (`poll_adding`).
+    fn add_song(&mut self, file: std::path::PathBuf) {
+        match crate::addsong::songs_dir(&mut self.state) {
+            Ok(dir) => {
+                let adding = crate::addsong::start(file, dir, self.state.ctx.clone());
+                self.state.say(format!("Adding {}\u{2026}", adding.name));
+                self.adding.push(adding);
+            }
+            Err(e) => self.state.say_error(format!("Not added: {e}")),
+        }
+    }
+
+    /// Songs being made from audio files: each said once it's in the library, or why it isn't.
+    fn poll_adding(&mut self) {
+        let mut i = 0;
+        while i < self.adding.len() {
+            match self.adding[i].poll() {
+                Some(Ok(pack)) => {
+                    self.adding.remove(i);
+                    let name = pack
+                        .file_stem()
+                        .map(|s| s.to_string_lossy().into_owned())
+                        .unwrap_or_default();
+                    self.state.scan_soon();
+                    self.state
+                        .say(format!("Added {name}: it's in your library, to play along with"));
+                }
+                Some(Err(e)) => {
+                    self.adding.remove(i);
+                    self.state.say_error(e);
+                }
+                None => i += 1,
+            }
+        }
+    }
+
     /// A song file dropped on the window: its part picker (like the Python app's drag and drop).
     fn open_dropped(&mut self, path: std::path::PathBuf) {
         let name = path
@@ -451,6 +498,11 @@ impl QuickRs {
                 Ok(msg) => self.state.say(msg),
                 Err(e) => self.state.say_error(format!("{name}: {e}")),
             }
+            return;
+        }
+        // an audio file: a song is made from it (to play along with)
+        if path.is_file() && qrs_library::audio_pack::audio_ext(&path).is_some() {
+            self.add_song(path);
             return;
         }
         match self.state.add_dropped(&path) {
@@ -1518,6 +1570,7 @@ impl eframe::App for QuickRs {
                 self.open_settings("audio");
             }
         }
+        self.poll_adding();
         self.state.refresh();
         self.check_setup();
         // the screen stays on while a song plays or a recording runs (issue #7: it went dark mid-song)

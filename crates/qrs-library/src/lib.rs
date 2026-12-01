@@ -3,6 +3,7 @@
 //! Also the psarc -> feedpak exporter (`feedpak_export`, P9.3), and the lessons and their progress (P13.3).
 
 pub mod art;
+pub mod audio_pack;
 pub mod config;
 pub mod difficulty;
 pub mod feedpak_export;

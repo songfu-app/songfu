@@ -315,6 +315,8 @@ pub enum Req {
         riff: String,
     },
     Settings(&'static str),
+    /// Add a song from an audio file: the file picker, then the song is made (`crate::addsong`).
+    AddSong,
     /// The first-time setup (P23.14; the getting-started welcome's place, P20.2).
     Setup,
     Fullscreen,
@@ -1116,6 +1118,7 @@ impl LibView {
                 self.ensure_visible(st, area);
             }
             "settings" => self.reqs.push(Req::Settings("audio")),
+            "add_song" => self.reqs.push(Req::AddSong),
             "fullscreen" => self.reqs.push(Req::Fullscreen),
             "lick_open" => self.open_lick(st),
             "lick_delete" => self.delete_lick(st),
@@ -1309,6 +1312,7 @@ impl LibView {
                     Key::Enter => self.act(st, area, if modifiers.shift { "play" } else { "play_now" }),
                     Key::Tab => self.act(st, area, "sort"),
                     Key::F5 => self.act(st, area, "rescan"),
+                    Key::O if ctrl => self.act(st, area, "add_song"),
                     _ => return false,
                 }
                 self.sel = self.sel.min(self.items.len().saturating_sub(1));
@@ -1719,6 +1723,10 @@ impl LibView {
             ("Fullscreen", vec!["F11"], "fullscreen", "dim"),
             ("Settings", vec!["F2"], "settings", "dim"),
         ];
+        // Add a song from an audio file (new in this fork): on the song lists
+        if self.view != View::Licks && self.view != View::Lessons {
+            right.insert(0, ("Add a song", vec!["Ctrl", "O"], "add_song", "dim"));
+        }
         let h = px(46.0);
         let cy = centery(bar);
         let width = |label: &str, keys: &[&str], kind: &str| -> f32 {
@@ -3600,6 +3608,7 @@ fn static_str(s: &str) -> &'static str {
         "delete_pl" => "delete_pl",
         "select_preview" => "select_preview",
         "rescan" => "rescan",
+        "add_song" => "add_song",
         "fullscreen" => "fullscreen",
         "settings" => "settings",
         "lick_open" => "lick_open",
