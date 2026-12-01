@@ -157,3 +157,52 @@ def test_an_engine_that_is_not_a_worker_takes_no_uploads_and_no_pairing(steps):
             srv.serve(0, Engine(steps), lan=True)
     finally:
         httpd.shutdown()
+
+
+def test_the_worker_says_its_address_with_the_code(tmp_path):
+    from songengine.worker import pairing_message
+
+    # the address to type and the code, with where in quickRS to type them
+    said = pairing_message("123456", ["192.168.1.20"], "studio.local")
+    assert "Address: 192.168.1.20   (or studio.local)" in said
+    assert "Code:    123456" in said
+    assert "A worker on another computer" in said
+    # another port is part of the address; several addresses are all offered
+    said = pairing_message("123456", ["192.168.1.20", "10.0.0.5"], "", port=47700)
+    assert "Address: 192.168.1.20:47700   (or 10.0.0.5:47700)" in said
+    # on no network: said, and the code is still shown
+    said = pairing_message("123456", [])
+    assert "not found" in said and "123456" in said
+
+    # a worker shows it when it starts, and again whenever it makes a new code
+    lines: list[str] = []
+    w = Worker(tmp_path / "home", announce=lines.append, port=47700)
+    assert w.code in lines[-1] and "Address:" in lines[-1]
+    first = w.code
+    w.new_code()
+    assert w.code in lines[-1] and (w.code != first or len(lines) == 2)
+
+
+def test_the_addresses_offered_are_ones_another_machine_can_use():
+    import ipaddress
+
+    from songengine.worker import addresses
+
+    for a in addresses():  # (none on a machine with no network: nothing to check then)
+        ip = ipaddress.ip_address(a)
+        assert ip.version == 4 and not ip.is_loopback and not ip.is_unspecified
+
+
+def test_after_pairing_the_worker_says_who_paired_before_the_next_code(tmp_path):
+    lines: list[str] = []
+    w = Worker(tmp_path / "home", announce=lines.append)
+    first = w.code
+    w.pair(first, "a Mac\x1b[2J")
+    said = lines[-1]
+    # who paired comes first, then why there is another code, then the code itself
+    assert said.startswith("Paired with a Mac[2J. That code is used up.")
+    assert "To pair another computer" in said
+    assert said.index("Paired with") < said.index(w.code)
+    assert first not in said or first == w.code
+    # (the name is shown in a terminal: nothing in it can steer the terminal)
+    assert "\x1b" not in said
