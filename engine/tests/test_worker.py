@@ -191,3 +191,18 @@ def test_the_addresses_offered_are_ones_another_machine_can_use():
     for a in addresses():  # (none on a machine with no network: nothing to check then)
         ip = ipaddress.ip_address(a)
         assert ip.version == 4 and not ip.is_loopback and not ip.is_unspecified
+
+
+def test_after_pairing_the_worker_says_who_paired_before_the_next_code(tmp_path):
+    lines: list[str] = []
+    w = Worker(tmp_path / "home", announce=lines.append)
+    first = w.code
+    w.pair(first, "a Mac\x1b[2J")
+    said = lines[-1]
+    # who paired comes first, then why there is another code, then the code itself
+    assert said.startswith("Paired with a Mac[2J. That code is used up.")
+    assert "To pair another computer" in said
+    assert said.index("Paired with") < said.index(w.code)
+    assert first not in said or first == w.code
+    # (the name is shown in a terminal: nothing in it can steer the terminal)
+    assert "\x1b" not in said

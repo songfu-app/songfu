@@ -46,6 +46,9 @@ def main(argv: list[str] | None = None) -> int:
     b.add_argument("--device")
     u = sub.add_parser("beats-undo", help="put a song's own beats back")
     u.add_argument("pack", type=Path)
+    t = sub.add_parser("tags", help="read an audio file's tags and cover into a song that exists")
+    t.add_argument("pack", type=Path)
+    t.add_argument("source", type=Path, help="the audio file whose tags to read")
     a = ap.parse_args(argv)
 
     steps = pipeline.Steps()
@@ -79,6 +82,8 @@ def main(argv: list[str] | None = None) -> int:
         return _run("import", lambda j: pipeline.import_song(j, a.source.resolve(), a.out_dir.resolve(), opts, steps))
     if a.cmd == "beats":
         return _run("beats", lambda j: pipeline.find_beats(j, a.pack.resolve(), {"device": a.device}, steps))
+    if a.cmd == "tags":
+        return _run("tags", lambda j: pipeline.read_tags_into(j, a.pack.resolve(), a.source.resolve()))
     return _run("beats_undo", lambda j: pipeline.restore_beats(j, a.pack.resolve()))
 
 

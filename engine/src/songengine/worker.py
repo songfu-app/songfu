@@ -70,8 +70,9 @@ def local_name() -> str:
     return f"{name}.local" if name and name.lower() != "localhost" else ""
 
 
-def pairing_message(code: str, found: list[str], name: str = "", port: int = DEFAULT_PORT) -> str:
-    """What the worker shows for pairing: where to type it in quickRS, this machine's address and the code."""
+def pairing_message(code: str, found: list[str], name: str = "", port: int = DEFAULT_PORT, why: str = "") -> str:
+    """What the worker shows for pairing: where to type it in quickRS, this machine's address and the code.
+    `why` leads it when this is not the first code ("Paired with ...", "Several wrong codes ...")."""
     tail = "" if port == DEFAULT_PORT else f":{port}"
     if found:
         address = found[0] + tail
@@ -80,11 +81,10 @@ def pairing_message(code: str, found: list[str], name: str = "", port: int = DEF
             address += f"   (or {', '.join(others)})"
     else:
         address = "not found: look up this machine's address in its network settings"
-    return (
-        "To pair, in quickRS: Settings > Library > Song engine > A worker on another computer\n"
-        f"  Address: {address}\n"
-        f"  Code:    {code}"
-    )
+    head = "To pair, in quickRS: Settings > Library > Song engine > A worker on another computer"
+    if why:
+        head = f"{why}\nTo pair another computer, the same place in quickRS:"
+    return f"{head}\n  Address: {address}\n  Code:    {code}"
 
 
 class Worker:
@@ -113,10 +113,11 @@ class Worker:
 
     # -- pairing -----------------------------------------------------------------------------------------------
 
-    def new_code(self) -> str:
+    def new_code(self, why: str = "") -> str:
+        """Make the code to pair with and show it. `why`: what happened to the last one, when there was one."""
         self.code = f"{secrets.randbelow(1_000_000):06d}"
         self._wrong = 0
-        self.announce(pairing_message(self.code, addresses(), local_name(), self.port))
+        self.announce(pairing_message(self.code, addresses(), local_name(), self.port, why))
         return self.code
 
     @staticmethod
@@ -129,14 +130,16 @@ class Worker:
             if not hmac.compare_digest(str(code).strip(), self.code):
                 self._wrong += 1
                 if self._wrong >= WRONG_CODES:
-                    self.new_code()
+                    self.new_code("Several wrong codes were tried, so the code was changed.")
                     raise JobError("That code is wrong, and after several tries the worker made a new one: read it again")
                 raise JobError("That pairing code is wrong")
             token = secrets.token_hex(32)
-            self._tokens[self._hash(token)] = {"name": str(name)[:80] or "quickRS", "paired": int(time.time())}
+            # (the other machine's name is shown in this terminal: printable characters only)
+            shown = "".join(c for c in str(name) if c.isprintable())[:80].strip() or "quickRS"
+            self._tokens[self._hash(token)] = {"name": shown, "paired": int(time.time())}
             self._save()
-            self.new_code()
-            self.announce(f"Paired with {self._tokens[self._hash(token)]['name']}")
+            # a code works once: said after who it paired, with the next one
+            self.new_code(f"Paired with {shown}. That code is used up.")
             return token
 
     def _save(self) -> None:
