@@ -34,7 +34,8 @@ def main(argv: list[str] | None = None) -> int:
     s = sub.add_parser("serve", help="run the job service on this machine")
     s.add_argument("--port", type=int, default=47616)
     s.add_argument("--lan", action="store_true", help="be a worker: answer other machines you pair with a code")
-    s.add_argument("--unpair", action="store_true", help="forget every machine paired with this worker, then exit")
+    s.add_argument("--unpair", nargs="?", const="*", metavar="NAME", help="forget a machine paired with this worker by its name (every one, with no name), then exit")
+    s.add_argument("--paired", action="store_true", help="list the machines paired with this worker, then exit")
     i = sub.add_parser("import", help="make a song from an audio file")
     i.add_argument("source", type=Path)
     i.add_argument("out_dir", type=Path)
@@ -55,9 +56,19 @@ def main(argv: list[str] | None = None) -> int:
         from .server import Engine
         from .worker import Worker
 
-        if a.unpair:
-            Worker(announce=lambda _m: None).unpair_all()
-            print("Every paired machine is forgotten.")
+        if a.paired or a.unpair:
+            # (the list only: a worker that is running keeps its work folder and takes the change up by itself)
+            w = Worker(announce=lambda _m: None, keep_work=True)
+            if a.paired:
+                names = w.paired()
+                print("\n".join(names) if names else "No machine is paired with this worker.")
+            elif a.unpair == "*":
+                w.unpair_all()
+                print("Every paired machine is forgotten.")
+            else:
+                n = w.unpair(a.unpair)
+                print(f"{a.unpair} is forgotten." if n else f"No paired machine is called {a.unpair}. Paired: {', '.join(w.paired()) or 'none'}")
+                return 0 if n else 1
             return 0
         engine = Engine(worker=Worker(port=a.port)) if a.lan else Engine()
         try:

@@ -36,6 +36,8 @@ class Job:
     result: dict[str, Any] | None = None
     created: float = field(default_factory=time.time)
     finished: float | None = None
+    # who asked for it, when that was another machine (a worker's paired one); None for this machine itself
+    owner: str | None = None
     _cancel: threading.Event = field(default_factory=threading.Event, repr=False)
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
@@ -76,8 +78,14 @@ class JobStore:
         self._lock = threading.Lock()
         self._turn = threading.Semaphore(1)
 
-    def submit(self, kind: str, fn: Callable[[Job], dict[str, Any] | None], params: dict[str, Any] | None = None) -> Job:
-        job = Job(id=uuid.uuid4().hex[:12], kind=kind, params=params or {})
+    def submit(
+        self,
+        kind: str,
+        fn: Callable[[Job], dict[str, Any] | None],
+        params: dict[str, Any] | None = None,
+        owner: str | None = None,
+    ) -> Job:
+        job = Job(id=uuid.uuid4().hex[:12], kind=kind, params=params or {}, owner=owner)
         with self._lock:
             self._jobs[job.id] = job
         threading.Thread(target=self._run, args=(job, fn), daemon=True, name=f"job-{job.id}").start()
