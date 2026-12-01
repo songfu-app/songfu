@@ -13,8 +13,15 @@ uv sync --extra models        # the service and the models (Demucs, Beat This, P
 uv run songengine serve       # http://127.0.0.1:47616, this machine only
 ```
 
-On an NVIDIA machine, install PyTorch from the index for its CUDA version first, as PyTorch's own instructions
-say. An arm64 NVIDIA box such as a GB10 needs `--index https://download.pytorch.org/whl/cu130`.
+On arm64 Linux (an NVIDIA GB10 machine) PyTorch comes from PyTorch's own CUDA 13 index, as `pyproject.toml` sets:
+PyPI's build for that platform has no CUDA in it. Every other machine takes PyPI's build. To see whether the
+graphics card is used:
+
+```
+uv run --extra models python -c "import torch; print(torch.__version__, torch.cuda.is_available())"
+```
+
+On a GB10 that printed `2.14.1+cu130 True`.
 
 Measured on one 3 minute 21 second MP3, whole import with six stems and beats: 46 seconds on an Apple M5,
 15 seconds on a GB10.
