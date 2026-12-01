@@ -237,7 +237,7 @@ def test_a_refused_youtube_download_says_what_this_computer_lacks(tmp_path):
         return wait(JobStore().submit("download", lambda j: online.download(j, url, tmp_path / "in", refused, needs)))
 
     # something is missing here: that is what to tell the person, not the site's number
-    lacks = "YouTube now needs Deno on this computer: install it from https://deno.com, then start the engine again"
+    lacks = "YouTube now needs more than this engine has (Deno): install it with uv sync --extra online"
     assert run(lambda: lacks).message == f"YouTube didn't give the audio ({lacks})"
     # nothing is missing: the site's own reason
     assert run(lambda: None).message == "YouTube didn't give the audio (unable to download video data: HTTP Error 403: Forbidden)"
@@ -254,11 +254,16 @@ def test_a_refused_youtube_download_says_what_this_computer_lacks(tmp_path):
     assert "HTTP Error 403" in job.message and asked == []
 
 
-def test_what_youtube_needs_is_the_scripts_and_then_deno(monkeypatch):
-    monkeypatch.setattr(online.importlib.util, "find_spec", lambda name: None)
-    assert "uv sync --extra online" in online.youtube_needs()
-    monkeypatch.setattr(online.importlib.util, "find_spec", lambda name: object())
+def test_what_youtube_needs_is_the_scripts_and_deno(monkeypatch, tmp_path):
     monkeypatch.setattr(online.shutil, "which", lambda name: None)
-    assert "https://deno.com" in online.youtube_needs()
+    monkeypatch.setattr(online.sysconfig, "get_path", lambda name: str(tmp_path))
+    monkeypatch.setattr(online.importlib.util, "find_spec", lambda name: None)
+    assert online.youtube_needs() == "YouTube now needs more than this engine has (its challenge scripts and Deno): install it with uv sync --extra online"
+    monkeypatch.setattr(online.importlib.util, "find_spec", lambda name: object())
+    assert "(Deno)" in online.youtube_needs()
+    # Deno beside this Python, where the online extra puts it, is found without a PATH
+    (tmp_path / "deno").write_text("")
+    assert online.youtube_needs() is None
+    (tmp_path / "deno").unlink()
     monkeypatch.setattr(online.shutil, "which", lambda name: "/usr/bin/deno")
     assert online.youtube_needs() is None

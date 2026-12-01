@@ -24,9 +24,9 @@ models = [
     "torchaudio>=2.4; sys_platform != 'darwin'",
 ]
 online = [
-    "yt-dlp>=2026.11.23",
-    # the scripts that answer YouTube's JavaScript challenges (run by Deno, Node or Bun on the computer): without
-    # them YouTube lists a song and then refuses its audio (HTTP 403)
+    "yt-dlp[deno]>=2026.11.23",
+    # (yt-dlp's `deno` extra: Deno itself, MIT, installed beside this Python.) And the scripts that answer YouTube's
+    # JavaScript challenges, which Deno runs: without both YouTube lists a song and then refuses its audio (HTTP 403)
     "yt-dlp-ejs",
 ]
 

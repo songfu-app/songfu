@@ -13,6 +13,7 @@ from __future__ import annotations
 import importlib.util
 import re
 import shutil
+import sysconfig
 from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import urlparse
@@ -39,14 +40,27 @@ def _need() -> None:
         raise JobError("This engine was installed without online search. Install it with: uv sync --extra online")
 
 
+def _deno() -> str | None:
+    """Where Deno is: on the PATH, or beside this Python (the `deno` package the online extra installs puts it
+    there, and yt-dlp looks there too)."""
+    found = shutil.which("deno")
+    if found:
+        return found
+    for name in ("deno", "deno.exe"):
+        beside = Path(sysconfig.get_path("scripts")) / name
+        if beside.is_file():
+            return str(beside)
+    return None
+
+
 def youtube_needs() -> str | None:
-    """What this computer lacks for YouTube's audio, in words, or None. YouTube answers a download with a
+    """What this engine lacks for YouTube's audio, in words, or None. YouTube answers a download with a
     JavaScript challenge: yt-dlp solves it with the scripts in the `yt-dlp-ejs` package, run by Deno (the one
-    runtime yt-dlp uses unasked, because it can be kept from the network and the disk)."""
-    if importlib.util.find_spec("yt_dlp_ejs") is None:
-        return "this engine lacks the scripts YouTube now asks for: install them with uv sync --extra online"
-    if shutil.which("deno") is None:
-        return "YouTube now needs Deno on this computer: install it from https://deno.com, then start the engine again"
+    runtime yt-dlp uses unasked, because it can be kept from the network and the disk). The online extra installs
+    both; an engine installed before it did lacks them."""
+    lacks = [n for n, there in (("its challenge scripts", importlib.util.find_spec("yt_dlp_ejs") is not None), ("Deno", _deno() is not None)) if not there]
+    if lacks:
+        return f"YouTube now needs more than this engine has ({' and '.join(lacks)}): install it with uv sync --extra online"
     return None
 
 

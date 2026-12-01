@@ -9,7 +9,7 @@
 use std::sync::{Arc, Mutex};
 
 use eframe::egui;
-use egui::{Align2, Event, Key, Rect, Sense, Ui, pos2, vec2};
+use egui::{Align2, Event, Key, Rect, Sense, Ui, Vec2, pos2, vec2};
 use qrs_engine::Hit;
 use qrs_ui::paint::{self, Fill};
 use qrs_ui::text::{self, Style};
@@ -291,34 +291,34 @@ impl LibView {
         if f.asking.is_none() && f.blocked.is_none() {
             paint::ring(&p, boxr, Some(16.0), 2.0, th.accent, true);
         }
-        let caret = if f.asking.is_none() && (ctx.input(|i| i.time) * 2.0) as i64 % 2 == 0 {
-            "|"
-        } else {
-            ""
-        };
-        ctx.request_repaint_after(std::time::Duration::from_millis(500));
-        if f.query.is_empty() {
+        let start = boxr.min.x + px(18.0);
+        let typed = if f.query.is_empty() {
+            // (the hint starts after the cursor, which stands where typing begins)
             txt(
                 &p,
-                &format!("{caret}a song, an artist, or both"),
-                pos2(boxr.min.x + px(18.0), centery(boxr)),
+                "a song, an artist, or both",
+                pos2(start + px(8.0), centery(boxr)),
                 16.0,
                 th.caption,
                 500,
                 Align2::LEFT_CENTER,
-                Some(boxr.width() - px(36.0)),
+                Some(boxr.width() - px(44.0)),
             );
+            Rect::from_min_size(pos2(start, centery(boxr)), Vec2::ZERO)
         } else {
             txt(
                 &p,
-                &format!("{}{caret}", f.query),
-                pos2(boxr.min.x + px(18.0), centery(boxr)),
+                &f.query,
+                pos2(start, centery(boxr)),
                 17.0,
                 th.text,
                 600,
                 Align2::LEFT_CENTER,
-                Some(boxr.width() - px(36.0)),
-            );
+                Some(boxr.width() - px(40.0)),
+            )
+        };
+        if f.asking.is_none() {
+            text::caret(&p, typed, start, centery(boxr), 17.0, th.accent);
         }
         y = boxr.max.y + px(14.0);
         let list = Rect::from_min_size(pos2(x, y), vec2(wd, list_h));

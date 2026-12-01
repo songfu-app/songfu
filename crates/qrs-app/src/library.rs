@@ -3653,22 +3653,17 @@ impl LibView {
         );
         paint::inset(&p, boxr, Some(16.0), 3.0, Fill::Base);
         paint::ring(&p, boxr, Some(16.0), 2.0, th.accent, true);
-        let caret = if (ctx.input(|i| i.time) * 2.0) as i64 % 2 == 0 {
-            "|"
-        } else {
-            ""
-        };
-        ctx.request_repaint_after(std::time::Duration::from_millis(500));
-        txt(
+        let typed = txt(
             &p,
-            &format!("{}{caret}", tb.text),
+            &tb.text,
             pos2(boxr.min.x + px(18.0), centery(boxr)),
             17.0,
             th.text,
             600,
             Align2::LEFT_CENTER,
-            Some(boxr.width() - px(36.0)),
+            Some(boxr.width() - px(40.0)),
         );
+        text::caret(&p, typed, boxr.min.x + px(18.0), centery(boxr), 17.0, th.accent);
         let verb = tb.verb.clone();
         let ow = button_width(&ctx, &verb, "Enter", 14.0, false);
         let cw = button_width(&ctx, "Cancel", "Esc", 14.0, false);
@@ -3824,23 +3819,17 @@ pub fn draw_search(p: &Painter, boxr: Rect, query: &str, hint: &str, keys: &[&st
     }
     let room = right - px(8.0) - x;
     if !query.is_empty() {
-        let caret = if (p.ctx().input(|i| i.time) * 2.0) as i64 % 2 == 0 {
-            "|"
-        } else {
-            ""
-        };
-        p.ctx()
-            .request_repaint_after(std::time::Duration::from_millis(500));
-        txt(
+        let typed = txt(
             p,
-            &format!("{query}{caret}"),
+            query,
             pos2(x, bcy),
             15.0,
             th.text,
             600,
             Align2::LEFT_CENTER,
-            Some(room),
+            Some(room - px(5.0)),
         );
+        text::caret(p, typed, x, bcy, 15.0, th.accent);
     } else {
         txt(
             p,
