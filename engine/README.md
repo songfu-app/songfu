@@ -147,8 +147,13 @@ A worker reads the tags from the audio it is sent, so a song comes out the same 
 uv run --extra models songengine serve --lan     # answers other machines, after pairing
 ```
 
-It prints this machine's address on your network and a six-digit pairing code, the two things to type in
-quickRS. The app sends the code once and gets a token; every later request carries the
+It prints which code it runs ("songengine 0.1.0 (6f944d2 2026-12-01)": the commit and its date, with "with
+changes" when files differ from it), this machine's address on your network and a six-digit pairing code, the two
+things to type in quickRS. `songengine --version` and `GET /v1/health` (`build`) say the same.
+
+To put the engine on the worker, or bring it up to date, copy it from a clone with `engine/copy-to.sh
+you@host:songengine/`. It writes the commit into the copy (a `BUILD` file) and leaves the worker's `.venv` alone;
+start the worker again afterwards. A copy made another way says "build unknown". The app sends the code once and gets a token; every later request carries the
 token. A paired machine uploads a song's audio (`POST /v1/uploads`), starts an import on it
 (`{"kind": "import", "upload": id}`), follows the job, and collects the finished song as one zipped feedpak
 (`GET /v1/jobs/{id}/result`). When the song is collected, or the job is cancelled or fails, the worker deletes the
