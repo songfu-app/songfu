@@ -8,7 +8,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import __version__, pipeline
+from . import __version__, pipeline, version_line
 from .jobs import JobStore
 
 
@@ -29,7 +29,7 @@ def _run(kind: str, fn) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="songengine", description=__doc__)
-    ap.add_argument("--version", action="version", version=__version__)
+    ap.add_argument("--version", action="version", version=version_line())
     sub = ap.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("serve", help="run the job service on this machine")
     s.add_argument("--port", type=int, default=47616)
@@ -81,9 +81,9 @@ def main(argv: list[str] | None = None) -> int:
             print(f"songengine: port {a.port} on this machine is taken by another program ({e}). Try --port with another number, and set engine_url in quickRS's config.json to match.", file=sys.stderr)
             return 2
         if a.lan:
-            print(f"songengine {__version__} is running as a worker on port {httpd.server_address[1]}. Leave this window open.", flush=True)
+            print(f"{version_line()} is running as a worker on port {httpd.server_address[1]}. Leave this window open.", flush=True)
         else:
-            print(f"songengine {__version__} on http://127.0.0.1:{httpd.server_address[1]} (this machine only)", flush=True)
+            print(f"{version_line()} on http://127.0.0.1:{httpd.server_address[1]} (this machine only)", flush=True)
         try:
             httpd.serve_forever()
         except KeyboardInterrupt:
