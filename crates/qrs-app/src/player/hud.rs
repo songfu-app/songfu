@@ -562,6 +562,9 @@ impl super::PlayerView {
         );
         let resp = qrs_ui::widgets::interact(ui, hit, "song-synth", egui::Sense::click());
         let hot = resp.hovered();
+        // with the synth on, the words by the key open the list of sounds (and so does a right click)
+        let words = Rect::from_min_max(hit.min, pos2(key.min.x - px(3.0), hit.max.y));
+        let on_words = on && !compact && resp.hover_pos().is_some_and(|q| words.contains(q));
         if !compact {
             let w1 = text::width(&ctx, "synth", synth_st);
             let ws = text::width(&ctx, " / ", name);
@@ -594,28 +597,40 @@ impl super::PlayerView {
         if hot {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
             let part = self.part_name.clone();
+            let sound = self.synth_sound_words();
             let tip = match status {
+                _ if on_words => format!(
+                    "The {part} plays on {sound}  \u{b7}  click: pick its sound (Shift+G: the next one)"
+                ),
                 Status::Preparing(f) => format!(
                     "Preparing the synth guitar for the {part}\u{2026} {}%",
                     (f * 100.0).round() as i64
                 ),
                 Status::Off => format!(
-                    "Real guitar: the song as recorded  \u{b7}  click: the synth plays the {part} in its place"
+                    "Real: the song as recorded  \u{b7}  click: the synth plays the {part} in its place"
                 ),
                 Status::On => match self.synth_how() {
                     (How::Stem, stems) => format!(
-                        "Synth guitar: the {part} on the synth in place of the {} stem  \u{b7}  click: the real one",
+                        "Synth: the {part} on {sound}, in place of the {} stem  \u{b7}  click: the real one",
                         stems.join(" and ")
                     ),
                     (How::Over, _) => format!(
-                        "Synth guitar: the {part} on the synth over the song, turned down (its guitar can't be \
-                         taken out)  \u{b7}  click: the real one"
+                        "Synth: the {part} on {sound}, over the song turned down (it can't be taken out of \
+                         it)  \u{b7}  click: the real one"
                     ),
                 },
             };
             self.tip = Some((tip, "G".into(), pos2(x, hit.min.y - px(4.0)), Align2::LEFT_BOTTOM));
         }
-        if resp.clicked() {
+        if std::mem::take(&mut self.song_synth.menu_shot) {
+            self.song_synth.menu = Some(hit);
+        }
+        if (resp.clicked() && on_words) || resp.secondary_clicked() {
+            self.song_synth.menu = match self.song_synth.menu {
+                Some(_) => None,
+                None => Some(hit),
+            };
+        } else if resp.clicked() {
             self.acts.push("song_synth".into());
         }
     }

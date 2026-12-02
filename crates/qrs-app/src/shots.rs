@@ -176,7 +176,7 @@ impl Shots {
             ("31_results_practice", Page::PlayerAt("results_practice")),
             ("32_no_audio", Page::PlayerAt("no_audio")),
         ];
-        let own: [(&str, Page, ThemeName); 138] = [
+        let own: [(&str, Page, ThemeName); 142] = [
             // (new in this fork: the Keyboard tile on a piano's hand, and with keys held on a MIDI keyboard)
             ("13k_keys_tile", Page::PlayerAt("keys_tile"), mid),
             ("13k_keys_tile-midi", Page::PlayerAt("keys_tile_midi"), mid),
@@ -279,6 +279,11 @@ impl Shots {
             ("74w_watch_on", Page::Settings("library_watch"), mid),
             ("74w_watch_arrived", Page::Settings("library_watch"), mid),
             ("74w_watch_away", Page::Settings("library_watch"), mid),
+            // the synth's instrument sounds (new in this fork): the sound set's card, and a part's list of sounds
+            ("74s_sounds_none", Page::Settings("audio_sounds"), mid),
+            ("74s_sounds_getting", Page::Settings("audio_sounds"), mid),
+            ("74s_sounds_ready", Page::Settings("audio_sounds"), mid),
+            ("74s_synth_menu", Page::PlayerAt("synth_menu"), mid),
             ("20d_settings_low_latency", Page::Settings("audio_lowlat"), mid),
             // (issue #1: All devices open, where an ASIO driver left out is said; QUICKRS_ASIO_CRASH=<driver> shows one)
             ("20f_settings_all_devices", Page::Settings("audio_devices"), mid),
