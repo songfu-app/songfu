@@ -73,6 +73,23 @@ impl Lead {
 }
 
 /// The rows of a chorus: indices into `bars`, four a row, a new row at each section mark.
+/// The bars inside a loop from `a` to `b` seconds: those whose middle is in it.
+pub fn looped_bars(bars: &[PartBar], bpm: f64, ab: Option<(f64, f64)>) -> Vec<usize> {
+    let Some((a, b)) = ab.filter(|(a, b)| b > a) else {
+        return Vec::new();
+    };
+    (0..bars.len())
+        .filter(|&i| {
+            let end = bars
+                .get(i + 1)
+                .map(|n| n.time)
+                .unwrap_or(bars[i].time + bars[i].beats.max(1) as f64 * 60.0 / bpm.max(1.0));
+            let mid = (bars[i].time + end) / 2.0;
+            mid >= a && mid <= b
+        })
+        .collect()
+}
+
 pub fn rows(bars: &[PartBar], chorus: u32) -> Vec<Vec<usize>> {
     let mut out: Vec<Vec<usize>> = Vec::new();
     for (i, b) in bars.iter().enumerate().filter(|(_, b)| b.chorus == chorus) {
@@ -336,6 +353,8 @@ impl super::PlayerView {
         // the row playing second from the top, once there's more than fits
         let first = cur_row.saturating_sub(1).min(rows.len().saturating_sub(fit));
         let bar_w = grid.width() / PER_ROW as f32;
+        // the looped bars, as the song overview marks them
+        let looped = looped_bars(&part.bars, part.bpm, self.loop_a.zip(self.loop_b));
         for (k, row) in rows.iter().enumerate().skip(first).take(fit) {
             let y = grid.min.y + (k - first) as f32 * row_h;
             for (j, &bi) in row.iter().enumerate() {
@@ -345,6 +364,18 @@ impl super::PlayerView {
                     vec2(bar_w, row_h - px(26.0)),
                 );
                 let playing = cur == Some(bi);
+                if looped.contains(&bi) {
+                    let lr = r.shrink2(vec2(px(1.0), px(2.0)));
+                    p.rect_filled(lr, px(8.0), th.accent.gamma_multiply(0.14));
+                    // its edges at the loop's first and last bar
+                    let edge = egui::Stroke::new(px(2.0), th.accent);
+                    if looped.first() == Some(&bi) {
+                        p.line_segment([lr.left_top(), lr.left_bottom()], edge);
+                    }
+                    if looped.last() == Some(&bi) {
+                        p.line_segment([lr.right_top(), lr.right_bottom()], edge);
+                    }
+                }
                 if playing {
                     paint::raised(&p, r.shrink(px(2.0)), Some(10.0), 4.0, Fill::Base, 0.0);
                     paint::ring(&p, r.shrink(px(2.0)), Some(10.0), 2.0, th.accent, true);
@@ -465,6 +496,19 @@ mod tests {
                 .into(),
         };
         ChordPart::new(&chart, 120.0, 2).unwrap()
+    }
+
+    #[test]
+    fn the_looped_bars_are_those_whose_middle_is_in_the_loop() {
+        let p = part();
+        let t = |i: usize| p.bars[i].time;
+        assert!(looped_bars(&p.bars, p.bpm, None).is_empty());
+        // from just after bar 1 starts to just before bar 3 ends: bars 1 to 3
+        let a = t(1) + 0.1;
+        let b = t(4) - 0.1;
+        assert_eq!(looped_bars(&p.bars, p.bpm, Some((a, b))), vec![1, 2, 3]);
+        // a loop inside half a bar holds none of it
+        assert!(looped_bars(&p.bars, p.bpm, Some((t(2), t(2) + 0.2))).is_empty());
     }
 
     #[test]
