@@ -724,6 +724,8 @@ pub struct PlayerView {
     sec_menu: Option<SecMenu>,
     /// A chord-chart song's lead sheet, drawn in place of the tab (new in this fork).
     pub lead: Option<leadsheet::Lead>,
+    /// The lead sheet put away while another part of the song is shown (back when Chords is picked again).
+    lead_off: Option<leadsheet::Lead>,
     /// The song is to be opened again (its chord chart was made again at a new tempo): the app does it.
     pub reopen: bool,
     /// The piano roll is shown in the tab's place (Shift+N; new in this fork, plan item 13).
@@ -837,9 +839,10 @@ impl PlayerView {
             chords,
         } = loaded;
         // a chord-chart part is drawn as a lead sheet in the tab's place (new in this fork)
-        let lead = chords
-            .filter(|_| part == "chords")
-            .map(|c| leadsheet::Lead::new(c, &st.config));
+        let (lead, lead_off) = match chords.map(|c| leadsheet::Lead::new(c, &st.config)) {
+            Some(l) if part == "chords" => (Some(l), None),
+            off => (None, off),
+        };
         let nota = Nota::from_config(st);
         let mut audio_error = audio_error;
         let transport = match (st.audio.as_ref().map(|a| a.engine.clone()), song) {
@@ -997,6 +1000,7 @@ impl PlayerView {
             tip: None,
             sec_menu: None,
             lead,
+            lead_off,
             reopen: false,
             roll: false,
             sec_jump: None,
@@ -1214,6 +1218,10 @@ impl PlayerView {
             }
         };
         self.part_key = key.to_string();
+        // a chord chart's part is its lead sheet; any other part, the tab (new in this fork)
+        if (key == "chords") != self.lead.is_some() {
+            std::mem::swap(&mut self.lead, &mut self.lead_off);
+        }
         self.mastery = mastery;
         self.part_name = info.name.clone();
         self.nbn_release(true); // the note waited at was the old chart's
@@ -2286,6 +2294,11 @@ impl PlayerView {
                 }
             }
             n if n.starts_with("lead_real:") => self.switch_real(&n["lead_real:".len()..]),
+            n if n.starts_with("lead_seek:") => {
+                if let Ok(t) = n["lead_seek:".len()..].parse::<f64>() {
+                    self.seek(t);
+                }
+            }
             n if n.starts_with("lead_start:") || n.starts_with("lead_key:") => {
                 // a chart on a recording: moved a bar, or a half step, laid again and the song opened again
                 let (start, key) = if let Some(d) = n.strip_prefix("lead_start:") {
@@ -3906,16 +3919,30 @@ impl PlayerView {
             .zip(self.part_labels())
             .collect();
         let pkeys = keys_tile::part_keys(&parts, &self.part_key);
-        let lrefs: Vec<&str> = pkeys.iter().map(|k| k.label.as_str()).collect();
-        let keys: Vec<String> = pkeys.iter().map(|k| k.to.clone()).collect();
-        let psel = pkeys.iter().position(|k| k.on).unwrap_or(0);
+        let mut lrefs: Vec<&str> = pkeys.iter().map(|k| k.label.as_str()).collect();
+        let mut keys: Vec<String> = pkeys.iter().map(|k| k.to.clone()).collect();
+        let mut psel = pkeys.iter().position(|k| k.on).unwrap_or(0);
         // neu.segment_widths(f, labels, 15): each label, 2 * px(17) and px(15)
-        let widths: Vec<f32> = lrefs
-            .iter()
-            .map(|l| text::width(&ctx, l, Style::new(15.0, 800, th.text)) + 2.0 * pxr(17.0) + pxr(15.0))
-            .collect();
-        let pw =
-            snap(widths.iter().sum::<f32>() + px(4.0) * (widths.len().max(1) - 1) as f32 + 2.0 * px(5.0));
+        let seg_w = |ls: &[&str]| -> Vec<f32> {
+            ls.iter()
+                .map(|l| text::width(&ctx, l, Style::new(15.0, 800, th.text)) + 2.0 * pxr(17.0) + pxr(15.0))
+                .collect()
+        };
+        let total = |ws: &[f32]| snap(ws.iter().sum::<f32>() + px(4.0) * (ws.len().max(1) - 1) as f32 + 2.0 * px(5.0));
+        let mut widths = seg_w(&lrefs);
+        // (new in this fork: too many parts to show side by side ran over the song's name and off the window. Then
+        // the part playing, with the one before and after: 1-9 still pick any)
+        let shown;
+        if total(&widths) > main.width() * 0.4 && keys.len() > 2 {
+            let n = keys.len();
+            let (prev, next) = ((psel + n - 1) % n, (psel + 1) % n);
+            shown = format!("{}  {} of {n}", lrefs[psel], psel + 1);
+            lrefs = vec!["\u{2039}", shown.as_str(), "\u{203a}"];
+            keys = vec![keys[prev].clone(), keys[psel].clone(), keys[next].clone()];
+            psel = 1;
+            widths = seg_w(&lrefs);
+        }
+        let pw = total(&widths);
         let pick = Rect::from_min_size(ipos(main.max.x - pw, main.min.y), vec2(pw, px(52.0)));
         let mut seg = Segmented::new(&lrefs, Some(psel));
         seg.widths = Some(widths);

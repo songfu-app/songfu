@@ -563,6 +563,10 @@ pub struct LibView {
     /// preview waiting for its key (owner request, 2026-11-03).
     opened: Option<String>,
     pub picker_sel: usize,
+    /// How far the picker's list is scrolled, and the row it was last scrolled to show (new in this fork: a song
+    /// with many parts ran off the window).
+    picker_scroll: f32,
+    picker_shown: Option<usize>,
     pub menu: Option<usize>,
     /// The `AppState::regroups` the row numbers here belong to.
     rows_of: u64,
@@ -644,6 +648,8 @@ impl Default for LibView {
             picker_rows: 0,
             opened: None,
             picker_sel: 0,
+            picker_scroll: 0.0,
+            picker_shown: None,
             menu: None,
             rows_of: 0,
             text_box: None,
@@ -3276,8 +3282,11 @@ impl LibView {
         let (pad, rh, gap) = (px(28.0), px(62.0), px(6.0));
         let pw = trunc_px((560.0 * s).min(w - 40.0 * s));
         let n = rows.len() as f32;
-        let list_h = 2.0 * px(8.0) + n * rh + (n - 1.0) * gap;
-        let ph = pad + px(96.0) + px(18.0) + px(16.0) + px(14.0) + list_h + px(20.0) + px(52.0) + pad;
+        let full_h = 2.0 * px(8.0) + n * rh + (n - 1.0) * gap;
+        let fixed = pad + px(96.0) + px(18.0) + px(16.0) + px(14.0) + px(20.0) + px(52.0) + pad;
+        // (more parts than fit: the list scrolls, with the wheel or the arrow keys)
+        let list_h = full_h.min((area.height() - px(32.0) - fixed).max(rh * 2.0 + px(16.0)));
+        let ph = fixed + list_h;
         let panel = Rect::from_min_size(
             area.min
                 + vec2(
@@ -3337,11 +3346,33 @@ impl LibView {
         y += px(16.0) + px(14.0);
         let well = Rect::from_min_size(pos2(panel.min.x + pad, y), vec2(pw - 2.0 * pad, list_h));
         paint::well(&p, well, 20.0);
-        let mut ry = well.min.y + px(8.0);
+        let max_scroll = (full_h - list_h).max(0.0);
+        if ui.rect_contains_pointer(well) {
+            self.picker_scroll -= ui.input(|i| i.smooth_scroll_delta.y);
+        }
+        if self.picker_shown != Some(self.picker_sel) {
+            // the chosen row in view
+            let top = self.picker_sel as f32 * (rh + gap);
+            let bottom = top + rh + 2.0 * px(8.0);
+            if top < self.picker_scroll {
+                self.picker_scroll = top;
+            } else if bottom > self.picker_scroll + list_h {
+                self.picker_scroll = bottom - list_h;
+            }
+            self.picker_shown = Some(self.picker_sel);
+        }
+        self.picker_scroll = self.picker_scroll.clamp(0.0, max_scroll);
+        let p_all = p.clone();
+        let p = p.with_clip_rect(well);
+        let mut ry = well.min.y + px(8.0) - self.picker_scroll;
         let mut chose: Option<usize> = None;
         for (i, a) in rows.iter().enumerate() {
             let rect = Rect::from_min_size(pos2(well.min.x + px(8.0), ry), vec2(well.width() - px(16.0), rh));
-            let resp = interact(ui, rect, ("picker-row", i), Sense::click());
+            if rect.max.y < well.min.y || rect.min.y > well.max.y {
+                ry += rh + gap;
+                continue;
+            }
+            let resp = interact(ui, rect.intersect(well), ("picker-row", i), Sense::click());
             let on = i == self.picker_sel;
             let hot = resp.hovered();
             if on {
@@ -3438,6 +3469,20 @@ impl LibView {
                 );
             }
             ry += rh + gap;
+        }
+        let p = p_all;
+        if max_scroll > 0.0 {
+            // where the list is: a thin bar at the well's right edge
+            let track = well.shrink2(vec2(0.0, px(10.0)));
+            let frac = list_h / full_h;
+            let bh_ = (track.height() * frac).max(px(24.0));
+            let by_ = track.min.y + (track.height() - bh_) * (self.picker_scroll / max_scroll);
+            p.rect_filled(
+                Rect::from_min_size(pos2(well.max.x - px(5.0), by_), vec2(px(3.0), bh_)),
+                px(2.0),
+                th.caption,
+            );
+            ctx.request_repaint();
         }
         let fav = st.userdata.is_favorite(&ids);
         let by = well.max.y + px(20.0);

@@ -364,6 +364,17 @@ impl super::PlayerView {
                     vec2(bar_w, row_h - px(26.0)),
                 );
                 let playing = cur == Some(bi);
+                // a click on a bar goes there
+                let resp = interact(ui, r, ("lead-bar", bi), Sense::click());
+                if resp.hovered() {
+                    ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                    if !playing {
+                        p.rect_filled(r.shrink(px(2.0)), px(10.0), th.text.gamma_multiply(0.05));
+                    }
+                }
+                if resp.clicked() {
+                    acts.push(format!("lead_seek:{}", b.time));
+                }
                 if looped.contains(&bi) {
                     let lr = r.shrink2(vec2(px(1.0), px(2.0)));
                     p.rect_filled(lr, px(8.0), th.accent.gamma_multiply(0.14));

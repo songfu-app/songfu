@@ -1265,7 +1265,8 @@ impl QuickRs {
             shots::Page::Picker => {
                 // as the Python tool: "here without" searched, the first song's part picker
                 self.lib.view = View::All;
-                self.lib.query = "here without".into();
+                // (QUICKRS_SHOT_SONG searches another: a song of many parts, its list scrolled)
+                self.lib.query = std::env::var("QUICKRS_SHOT_SONG").unwrap_or_else(|_| "here without".into());
                 self.lib.sel = 0;
                 self.lib.top = 0;
                 self.lib.refresh(&self.state);
