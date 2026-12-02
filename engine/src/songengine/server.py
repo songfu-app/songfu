@@ -30,7 +30,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Callable
 
-from . import __version__, pipeline
+from . import __version__, build, pipeline
 from .jobs import Job, JobError, JobStore
 from .worker import Worker
 
@@ -214,6 +214,7 @@ def make_handler(engine: Engine):
                         "ok": True,
                         "name": "songengine",
                         "version": __version__,
+                        "build": build(),
                         "models": pipeline.models_installed(),
                         "busy": engine.jobs.busy(),
                         "worker": engine.worker is not None,
