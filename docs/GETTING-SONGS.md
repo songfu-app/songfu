@@ -282,11 +282,14 @@ sending and bringing back included.
 
 #### On the worker, once
 
-1. Copy the `engine` folder there, for example from the computer you play on:
+1. Copy the `engine` folder there from your copy of quickRS's source, on the
+   computer you play on:
 
    ```
-   rsync -a engine/ you@192.168.1.20:songengine/
+   engine/copy-to.sh you@192.168.1.20:songengine/
    ```
+
+   It also writes which commit the copy is of, so the worker can say it.
 
 2. In that folder on the worker, install it with its models:
 
@@ -310,13 +313,21 @@ In the same folder on the worker:
 uv run --extra models songengine serve --lan
 ```
 
-It prints its address and a six-digit pairing code, and waits:
+It prints which code it runs, its address and a six-digit pairing code, and
+waits:
 
 ```
+songengine 0.1.0 (6f944d2 2026-12-01) is running as a worker on port 47616.
 To pair, in quickRS: Settings > Library > Song engine > A worker on another computer
   Address: 192.168.1.20   (or studio.local)
   Code:    123456
 ```
+
+The part in brackets is the commit the copy was made from, and its date. If
+it is older than the quickRS you play on, the worker is out of date: run
+`copy-to.sh` again, then stop the worker (`Ctrl+C`) and start it again. "with
+changes" means the copy had edits that weren't committed, and "build unknown"
+means it was copied another way.
 
 Leave it running. The first song downloads the models, which takes a few
 minutes once. Its window then shows each job as it arrives and as it ends,
