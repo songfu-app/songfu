@@ -1,0 +1,1248 @@
+//! iReal Pro chord charts (new in this fork, plan item 16): the `irealbook://` and `irealb://` links iReal Pro shares
+//! songs and playlists in, read into charts, and a chart's form spelled out bar by bar.
+//!
+//! Written from iReal Pro's own description of the format (https://www.irealpro.com/ireal-pro-custom-chord-chart-protocol/).
+//! The `irealb://` links its app shares hide the chords: they start with `1r34LbKcu7` and are scrambled in blocks of 50
+//! characters. That rule is not on the page; it is the one the MIT readers `ireal-reader` and `pyRealParser` undo,
+//! written here again from its description.
+//!
+//! - `read_links(text)`: every link in some text (a page, a paste), each a playlist of one song or many.
+//! - `parse_progression(text)`: a chart's chords as written, into bars with their marks.
+//! - `spell(bars)`: the form played through once, repeats, endings, segno, coda and D.C. taken, into bars in order.
+
+/// A chord as written: its root, its quality as iReal spells it ("-7", "^7#11", "7b9"), and a bass note.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Chord {
+    /// "C", "F#", "Bb". An empty root is "N.C.".
+    pub root: String,
+    pub quality: String,
+    pub bass: Option<String>,
+}
+
+impl Chord {
+    pub fn no_chord() -> Chord {
+        Chord {
+            root: String::new(),
+            quality: String::new(),
+            bass: None,
+        }
+    }
+
+    pub fn is_no_chord(&self) -> bool {
+        self.root.is_empty()
+    }
+
+    /// As iReal writes it: "C-7/Bb", or "n" for no chord.
+    pub fn text(&self) -> String {
+        if self.is_no_chord() {
+            return "n".into();
+        }
+        match &self.bass {
+            Some(b) => format!("{}{}/{}", self.root, self.quality, b),
+            None => format!("{}{}", self.root, self.quality),
+        }
+    }
+
+    /// As a person reads it: "C-7" becomes "Cm7", "^7" "maj7", "h7" "m7b5", "o7" "dim7", "N.C." for no chord.
+    pub fn display(&self) -> String {
+        if self.is_no_chord() {
+            return "N.C.".into();
+        }
+        let q = self.quality.as_str();
+        let q = match q {
+            "^" => "maj".to_string(),
+            "-" => "m".to_string(),
+            "h" => "m7b5".to_string(),
+            "o" => "dim".to_string(),
+            _ => q
+                .replacen("-^", "m(maj)", 1)
+                .replacen("min", "m", 1)
+                .replacen('^', "maj", 1)
+                .replacen('-', "m", 1)
+                .replacen("h7", "m7b5", 1)
+                .replacen("h9", "m9b5", 1)
+                .replacen("o7", "dim7", 1)
+                .replacen('o', "dim", 1),
+        };
+        match &self.bass {
+            Some(b) => format!("{}{}/{}", self.root, q, b),
+            None => format!("{}{}", self.root, q),
+        }
+    }
+
+    /// Moved by `semis` half steps, spelled with sharps or flats as `flats` says.
+    pub fn transposed(&self, semis: i32, flats: bool) -> Chord {
+        if self.is_no_chord() || semis.rem_euclid(12) == 0 {
+            return self.clone();
+        }
+        let mv = |n: &str| note_name(note_number(n).map_or(0, |p| p + semis), flats);
+        Chord {
+            root: mv(&self.root),
+            quality: self.quality.clone(),
+            bass: self.bass.as_deref().map(mv),
+        }
+    }
+}
+
+/// A note name's pitch class (C = 0): "C", "C#", "Db" ... "B". None for anything else.
+pub fn note_number(name: &str) -> Option<i32> {
+    let mut c = name.chars();
+    let base = match c.next()? {
+        'C' => 0,
+        'D' => 2,
+        'E' => 4,
+        'F' => 5,
+        'G' => 7,
+        'A' => 9,
+        'B' => 11,
+        _ => return None,
+    };
+    let acc: i32 = match c.next() {
+        None => 0,
+        Some('#') => 1,
+        Some('b') => -1,
+        Some(_) => return None,
+    };
+    if c.next().is_some() {
+        return None;
+    }
+    Some((base + acc).rem_euclid(12))
+}
+
+/// A pitch class's name, with sharps or flats.
+pub fn note_name(pc: i32, flats: bool) -> String {
+    const SHARP: [&str; 12] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+    const FLAT: [&str; 12] = ["C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"];
+    let i = pc.rem_euclid(12) as usize;
+    if flats { FLAT[i] } else { SHARP[i] }.to_string()
+}
+
+/// Whether a key is written with flats ("F", "Bb", "D-", "C-") rather than sharps ("G", "E", "A-").
+pub fn key_uses_flats(key: &str) -> bool {
+    let minor = key.ends_with('-');
+    let root = key.trim_end_matches('-');
+    let Some(pc) = note_number(root) else { return true };
+    // the major key it shares its signature with
+    let major = if minor { (pc + 3) % 12 } else { pc };
+    root.contains('b') || matches!(major, 5 | 10 | 3 | 8 | 1 | 6) || (major == 0 && !root.contains('#'))
+}
+
+/// A bar as written, with its marks.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Bar {
+    /// Its chords and the beat each starts on (0 = the bar's first).
+    pub chords: Vec<(f32, Chord)>,
+    /// Beats in it, and the note a beat is (4/4: (4, 4); 6/8: (6, 8)).
+    pub time: (u8, u8),
+    /// A rehearsal mark: "A", "B", "Verse", "Intro".
+    pub section: Option<String>,
+    /// It opens a repeat ({) / closes one (}); it starts a numbered ending (N1: 1; N0, an ending with no number: 0).
+    pub open_repeat: bool,
+    pub close_repeat: bool,
+    pub ending: Option<u8>,
+    pub segno: bool,
+    pub coda: bool,
+    pub fermata: bool,
+    /// It ends the chart (Z).
+    pub last: bool,
+    /// Staff text under it ("D.C. al Fine", "Solo Section:", "8x").
+    pub text: Vec<String>,
+    /// It said "repeat the bar before" (x) or "the two bars before" (r): its chords were taken from them.
+    pub repeat: u8,
+}
+
+impl Bar {
+    fn has_text(&self, t: &str) -> bool {
+        self.text.iter().any(|x| x.trim().eq_ignore_ascii_case(t))
+    }
+    /// How many times its repeat is played when it closes one: "<3x>" in the repeat says, else twice.
+    fn times_text(&self) -> Option<u32> {
+        self.text.iter().find_map(|t| {
+            let t = t.trim();
+            t.strip_suffix('x')
+                .or_else(|| t.strip_suffix('X'))
+                .and_then(|n| n.trim().parse::<u32>().ok())
+                .filter(|n| (1..=99).contains(n))
+        })
+    }
+}
+
+/// A chart read from a link.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Chart {
+    pub title: String,
+    /// As iReal keeps it, last name first ("Coltrane John").
+    pub composer: String,
+    /// "Medium Swing", "Bossa Nova", "Ballad".
+    pub style: String,
+    /// "Eb", "C-" (a minor key ends in "-").
+    pub key: String,
+    /// The accompaniment style iReal Pro's player uses (often empty: the style's own).
+    pub comp_style: String,
+    /// Beats a minute (0: the style's own).
+    pub bpm: u32,
+    /// How many times the form is played (0: iReal's default).
+    pub repeats: u32,
+    /// The chords as iReal wrote them, unscrambled.
+    pub progression: String,
+}
+
+impl Chart {
+    /// The composer as a person writes it: "Coltrane John" becomes "John Coltrane".
+    pub fn composer_display(&self) -> String {
+        let c = self.composer.trim();
+        match c.split_once(' ') {
+            Some((last, first)) if !first.contains(' ') && !c.contains(',') => format!("{first} {last}"),
+            _ => c.to_string(),
+        }
+    }
+
+    /// The title as a person writes it: "Girl From Ipanema, The" becomes "The Girl From Ipanema".
+    pub fn title_display(&self) -> String {
+        let t = self.title.trim();
+        for art in [", The", ", A", ", An"] {
+            if let Some(rest) = t.strip_suffix(art) {
+                return format!("{} {rest}", &art[2..]);
+            }
+        }
+        t.to_string()
+    }
+
+    /// Its bars as written.
+    pub fn bars(&self) -> Result<Vec<Bar>, String> {
+        parse_progression(&self.progression)
+    }
+}
+
+/// A song a link held that couldn't be read, and why.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Refused {
+    pub title: String,
+    pub why: String,
+}
+
+/// What one link held: a playlist's name (a link of one song has none) and its songs.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Playlist {
+    pub name: Option<String>,
+    pub songs: Vec<Chart>,
+    pub refused: Vec<Refused>,
+}
+
+/// The start of a scrambled chord progression.
+const MAGIC: &str = "1r34LbKcu7";
+
+/// Every iReal Pro link in `text` (a web page, a paste, a saved file), each read into a playlist. A link that holds
+/// nothing readable is left out; songs that can't be read are listed in their playlist's `refused`.
+pub fn read_links(text: &str) -> Vec<Playlist> {
+    let mut out = Vec::new();
+    let mut rest = text;
+    while let Some(i) = rest.find("irealb") {
+        let tail = &rest[i..];
+        // irealb:// or irealbook://
+        let after = if let Some(t) = tail.strip_prefix("irealbook://") {
+            Some((t, false))
+        } else {
+            tail.strip_prefix("irealb://").map(|t| (t, true))
+        };
+        let Some((body, scrambled)) = after else {
+            rest = &tail[6..];
+            continue;
+        };
+        // a link in quotes (a page's href) ends at its quote; one pasted bare ends at the line's end or a bracket
+        // (a bare plain link can have spaces in it: iReal Pro's own example has)
+        let quote = rest[..i].chars().last().filter(|c| *c == '"' || *c == '\'');
+        let end = match quote {
+            Some(q) => body.find(q),
+            None => {
+                body.find(|c: char| c == '"' || c == '\'' || c == '<' || c == '>' || c == '\n' || c == '\r')
+            }
+        }
+        .unwrap_or(body.len());
+        let raw = &body[..end];
+        let decoded = percent_decode(&html_unescape(raw));
+        let list = if scrambled {
+            read_scrambled(&decoded)
+        } else {
+            read_plain(&decoded)
+        };
+        if !list.songs.is_empty() || !list.refused.is_empty() {
+            out.push(list);
+        }
+        rest = &body[end..];
+    }
+    out
+}
+
+/// `irealbook://Title=Composer=Style=Key=n=Chords`, songs one after the other, the playlist's name last.
+fn read_plain(s: &str) -> Playlist {
+    let fields: Vec<&str> = s.split('=').collect();
+    let mut list = Playlist::default();
+    let mut chunks = fields.chunks(6);
+    for c in chunks.by_ref() {
+        if c.len() < 6 {
+            let name = c.join("=");
+            if !name.trim().is_empty() {
+                list.name = Some(name.trim().to_string());
+            }
+            break;
+        }
+        let chart = Chart {
+            title: c[0].trim().to_string(),
+            composer: c[1].trim().to_string(),
+            style: c[2].trim().to_string(),
+            key: c[3].trim().to_string(),
+            comp_style: String::new(),
+            bpm: 0,
+            repeats: 0,
+            progression: c[5].to_string(),
+        };
+        take(&mut list, chart);
+    }
+    list
+}
+
+/// `irealb://`: songs separated by "===", each "Title=Composer=?=Style=Key=?=1r34LbKcu7...=Comp=Bpm=Repeats", the
+/// playlist's name last.
+fn read_scrambled(s: &str) -> Playlist {
+    let mut list = Playlist::default();
+    let parts: Vec<&str> = s.split("===").collect();
+    for (i, part) in parts.iter().enumerate() {
+        let fields: Vec<&str> = part.split('=').collect();
+        let Some(m) = fields.iter().position(|f| f.starts_with(MAGIC)) else {
+            // the last part, with no chords, is the playlist's name
+            if i == parts.len() - 1 && !part.trim().is_empty() && !part.contains('=') {
+                list.name = Some(part.trim().to_string());
+            } else if !part.trim().is_empty() {
+                list.refused.push(Refused {
+                    title: fields.first().map(|t| t.trim().to_string()).unwrap_or_default(),
+                    why: "no chords in it".into(),
+                });
+            }
+            continue;
+        };
+        let f = |k: usize| fields.get(k).map(|x| x.trim().to_string()).unwrap_or_default();
+        // before the chords: title, composer, (unused), style, key, (unused); some links leave the unused ones out
+        let (style, key) = if m >= 5 { (f(3), f(4)) } else { (f(2), f(3)) };
+        let chart = Chart {
+            title: f(0),
+            composer: f(1),
+            style,
+            key,
+            comp_style: f(m + 1),
+            bpm: f(m + 2).parse().unwrap_or(0),
+            repeats: f(m + 3).parse().unwrap_or(0),
+            progression: unscramble(&fields[m][MAGIC.len()..]),
+        };
+        take(&mut list, chart);
+    }
+    list
+}
+
+/// A song is kept when its chords read into bars; else it's refused, with why.
+fn take(list: &mut Playlist, chart: Chart) {
+    let title = if chart.title.is_empty() {
+        "(no title)".to_string()
+    } else {
+        chart.title.clone()
+    };
+    match chart.bars() {
+        Ok(_) if chart.title.trim().is_empty() => list.refused.push(Refused {
+            title,
+            why: "it has no title".into(),
+        }),
+        Ok(_) => list.songs.push(chart),
+        Err(why) => list.refused.push(Refused { title, why }),
+    }
+}
+
+/// Undo the scrambling of an `irealb://` progression (after its `1r34LbKcu7`): each whole block of 50 characters
+/// with 2 or more characters after it has its characters 0-4 swapped with 49-45 and 10-23 with 39-26; the rest is
+/// as it is. Then the short forms are written out: "XyQ" is three empty cells, "LZ" a bar line, "Kcl" a repeated bar.
+pub fn unscramble(s: &str) -> String {
+    let chars: Vec<char> = s.chars().collect();
+    let mut out: Vec<char> = Vec::with_capacity(chars.len());
+    let mut i = 0;
+    while chars.len() - i > 50 {
+        let block = &chars[i..i + 50];
+        i += 50;
+        if chars.len() - i < 2 {
+            out.extend_from_slice(block);
+        } else {
+            let mut b = block.to_vec();
+            for k in (0..5).chain(10..24) {
+                b[k] = block[49 - k];
+                b[49 - k] = block[k];
+            }
+            out.extend(b);
+        }
+    }
+    out.extend_from_slice(&chars[i..]);
+    let s: String = out.into_iter().collect();
+    s.replace("XyQ", "   ").replace("LZ", " |").replace("Kcl", "| x")
+}
+
+fn percent_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%'
+            && i + 2 < b.len()
+            && let (Some(h), Some(l)) = ((b[i + 1] as char).to_digit(16), (b[i + 2] as char).to_digit(16))
+        {
+            out.push((h * 16 + l) as u8);
+            i += 3;
+        } else {
+            out.push(b[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn html_unescape(s: &str) -> String {
+    s.replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+}
+
+// -- the chords, as written ------------------------------------------------------------------------------------------
+
+/// One thing in a bar, as written: a chord, an empty cell (a space), no chord (n), or the chord before again (p).
+#[derive(Clone, Debug, PartialEq)]
+enum Cell {
+    Chord(Chord),
+    Empty,
+    Same,
+}
+
+/// Read a chart's chords into its bars as written. `Err` says what couldn't be read.
+pub fn parse_progression(text: &str) -> Result<Vec<Bar>, String> {
+    let s: Vec<char> = text.chars().collect();
+    let mut bars: Vec<Bar> = Vec::new();
+    let mut cur = Bar {
+        time: (4, 4),
+        ..Default::default()
+    };
+    let mut cells: Vec<Cell> = Vec::new();
+    let mut time = (4u8, 4u8);
+    let mut unknown: Vec<char> = Vec::new();
+    let mut i = 0;
+    // close the bar being written, if it has anything in it
+    fn finish(bars: &mut Vec<Bar>, cur: &mut Bar, cells: &mut Vec<Cell>, time: (u8, u8)) {
+        // nothing but empty cells between two bar lines is the chart's layout, not a bar (except the bar after an
+        // "r", which the r fills): its closing marks go on the bar before, the rest on the bar after
+        let nothing = cells.iter().all(|c| *c == Cell::Empty) && cur.repeat == 0;
+        let after_r = bars.last().is_some_and(|b| b.repeat == 2) && !cells.is_empty();
+        if nothing && !after_r {
+            if let Some(prev) = bars.last_mut() {
+                prev.close_repeat |= cur.close_repeat;
+                prev.last |= cur.last;
+                if cur.fermata && cur.section.is_none() {
+                    prev.fermata = true;
+                }
+            }
+            let keep = Bar {
+                time,
+                section: cur.section.take(),
+                ending: cur.ending.take(),
+                segno: cur.segno,
+                coda: cur.coda,
+                text: std::mem::take(&mut cur.text),
+                open_repeat: cur.open_repeat,
+                ..Default::default()
+            };
+            *cur = keep;
+            cells.clear();
+            return;
+        }
+        // the cells into chords on beats: each cell an equal share of the bar
+        let n = cells.len().max(1) as f32;
+        let beats = cur.time.0 as f32;
+        let mut last: Option<Chord> = bars
+            .iter()
+            .rev()
+            .flat_map(|b| b.chords.last())
+            .map(|(_, c)| c.clone())
+            .next();
+        for (k, c) in cells.iter().enumerate() {
+            let at = k as f32 * beats / n;
+            match c {
+                Cell::Chord(ch) => {
+                    cur.chords.push((at, ch.clone()));
+                    last = Some(ch.clone());
+                }
+                Cell::Same => {
+                    if let Some(l) = &last {
+                        cur.chords.push((at, l.clone()));
+                    }
+                }
+                Cell::Empty => {}
+            }
+        }
+        bars.push(std::mem::replace(
+            cur,
+            Bar {
+                time,
+                ..Default::default()
+            },
+        ));
+        cells.clear();
+    }
+    while i < s.len() {
+        let c = s[i];
+        match c {
+            '|' | '[' | ']' | '{' | '}' | 'Z' => {
+                match c {
+                    '}' => cur.close_repeat = true,
+                    'Z' => cur.last = true,
+                    _ => {}
+                }
+                finish(&mut bars, &mut cur, &mut cells, time);
+                if c == '{' {
+                    cur.open_repeat = true;
+                }
+                // (a closing mark carried onto a bar that hasn't started is the bar before's: done in finish)
+                cur.close_repeat = false;
+                cur.last = false;
+                i += 1;
+            }
+            'T' if i + 2 < s.len() && s[i + 1].is_ascii_digit() && s[i + 2].is_ascii_digit() => {
+                let (a, b) = (
+                    s[i + 1].to_digit(10).unwrap_or(4) as u8,
+                    s[i + 2].to_digit(10).unwrap_or(4) as u8,
+                );
+                // T12 is 12/8
+                time = if (a, b) == (1, 2) { (12, 8) } else { (a, b) };
+                cur.time = time;
+                i += 3;
+            }
+            '*' if i + 1 < s.len() => {
+                cur.section = Some(match s[i + 1] {
+                    'V' => "Verse".to_string(),
+                    'i' => "Intro".to_string(),
+                    x => x.to_string(),
+                });
+                i += 2;
+            }
+            'S' => {
+                cur.segno = true;
+                i += 1;
+            }
+            'Q' => {
+                cur.coda = true;
+                i += 1;
+            }
+            'f' => {
+                cur.fermata = true;
+                i += 1;
+            }
+            'N' if i + 1 < s.len() && s[i + 1].is_ascii_digit() => {
+                cur.ending = s[i + 1].to_digit(10).map(|d| d as u8);
+                i += 2;
+            }
+            '<' => {
+                let end = s[i..]
+                    .iter()
+                    .position(|&x| x == '>')
+                    .map(|p| i + p)
+                    .unwrap_or(s.len());
+                let mut t: String = s[i + 1..end.min(s.len())].iter().collect();
+                // "<*36text>": raised text; the height is left out
+                if t.starts_with('*') && t.len() >= 3 && t[1..3].chars().all(|d| d.is_ascii_digit()) {
+                    t = t[3..].to_string();
+                }
+                if !t.trim().is_empty() {
+                    cur.text.push(t.trim().to_string());
+                }
+                i = end + 1;
+            }
+            'Y' | 's' | 'l' | ',' | 'U' => i += 1,
+            ' ' => {
+                cells.push(Cell::Empty);
+                i += 1;
+            }
+            'x' => {
+                cur.repeat = 1;
+                i += 1;
+            }
+            'r' => {
+                cur.repeat = 2;
+                i += 1;
+            }
+            'n' => {
+                cells.push(Cell::Chord(Chord::no_chord()));
+                i += 1;
+            }
+            'p' => {
+                cells.push(Cell::Same);
+                i += 1;
+            }
+            '(' => {
+                // an alternate chord, shown small above: left out
+                let end = s[i..]
+                    .iter()
+                    .position(|&x| x == ')')
+                    .map(|p| i + p)
+                    .unwrap_or(s.len());
+                i = end + 1;
+            }
+            'A'..='G' | 'W' => {
+                let (chord, used) = read_chord(&s[i..]);
+                match chord {
+                    Some(ch) => cells.push(Cell::Chord(ch)),
+                    // "W": a chord with its root not shown (an inversion over the chord before): the chord before
+                    None => cells.push(Cell::Same),
+                }
+                i += used.max(1);
+            }
+            _ => {
+                unknown.push(c);
+                i += 1;
+            }
+        }
+    }
+    finish(&mut bars, &mut cur, &mut cells, time);
+    if bars.is_empty() {
+        return Err("it has no bars".into());
+    }
+    if unknown.len() > 3 {
+        let mut u = unknown.clone();
+        u.sort_unstable();
+        u.dedup();
+        let shown: String = u.iter().take(6).collect();
+        return Err(format!(
+            "{} symbols this app doesn't know ({shown})",
+            unknown.len()
+        ));
+    }
+    // x: the bar before again; r: the two bars before again (written across two bars, the second left empty)
+    let mut k = 0;
+    while k < bars.len() {
+        match bars[k].repeat {
+            1 if k >= 1 && bars[k].chords.is_empty() => bars[k].chords = bars[k - 1].chords.clone(),
+            2 if k >= 2 && bars[k].chords.is_empty() => {
+                let (a, b) = (bars[k - 2].chords.clone(), bars[k - 1].chords.clone());
+                bars[k].chords = a;
+                if let Some(next) = bars.get_mut(k + 1)
+                    && next.chords.is_empty()
+                    && next.repeat == 0
+                {
+                    next.chords = b;
+                }
+            }
+            _ => {}
+        }
+        k += 1;
+    }
+    Ok(bars)
+}
+
+/// A chord at the start of `s`: (the chord, characters used). "W/C" (no root shown) gives None.
+fn read_chord(s: &[char]) -> (Option<Chord>, usize) {
+    let mut i = 0;
+    let mut root = String::new();
+    let hidden = s[0] == 'W';
+    root.push(s[0]);
+    i += 1;
+    if i < s.len() && (s[i] == '#' || s[i] == 'b') {
+        root.push(s[i]);
+        i += 1;
+    }
+    let stop = |c: char| {
+        matches!(
+            c,
+            ' ' | ','
+                | '|'
+                | '['
+                | ']'
+                | '{'
+                | '}'
+                | 'Z'
+                | '/'
+                | '('
+                | '<'
+                | 'T'
+                | 'N'
+                | 'Q'
+                | 'S'
+                | 'Y'
+                | 'n'
+                | 'p'
+                | 'x'
+                | 'r'
+                | 'f'
+                | 'l'
+                | 's'
+                | 'U'
+                | '*'
+        )
+    };
+    let mut quality = String::new();
+    // a quality written out by the chart's author between asterisks ("C*-^*"): kept as it is
+    if i < s.len() && s[i] == '*' {
+        if let Some(end) = s[i + 1..].iter().position(|&c| c == '*') {
+            quality.extend(&s[i + 1..i + 1 + end]);
+            i += end + 2;
+        }
+    }
+    // the quality: anything up to a divider. A few qualities hold letters that are symbols elsewhere ("sus", "alt",
+    // "add", "maj", "min"): read whole.
+    while i < s.len() {
+        let c = s[i];
+        let rest: String = s[i..s.len().min(i + 3)].iter().collect();
+        if ["sus", "alt", "add", "maj", "min"].contains(&rest.as_str()) {
+            quality.push_str(&rest);
+            i += 3;
+            continue;
+        }
+        if stop(c) {
+            break;
+        }
+        quality.push(c);
+        i += 1;
+    }
+    let mut bass = None;
+    if i < s.len() && s[i] == '/' {
+        let mut b = String::new();
+        let mut j = i + 1;
+        if j < s.len() && ('A'..='G').contains(&s[j]) {
+            b.push(s[j]);
+            j += 1;
+            if j < s.len() && (s[j] == '#' || s[j] == 'b') {
+                b.push(s[j]);
+                j += 1;
+            }
+            bass = Some(b);
+            i = j;
+        }
+    }
+    if hidden {
+        return (None, i);
+    }
+    (Some(Chord { root, quality, bass }), i)
+}
+
+// -- the form, spelled out -------------------------------------------------------------------------------------------
+
+/// A bar as it is played: which written bar it is, and its chords (an empty list holds the chord before).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Played {
+    /// The bar as written (an index into the chart's bars).
+    pub written: usize,
+    pub chords: Vec<(f32, Chord)>,
+    pub time: (u8, u8),
+    pub section: Option<String>,
+}
+
+/// The form played through once: repeats played their number of times with their endings in turn, then D.C. or
+/// D.S. taken once (al Coda: on to the coda at the "to coda" sign; al Fine: ending at Fine), with no repeats
+/// played again after it and the last ending taken.
+pub fn spell(bars: &[Bar]) -> Vec<Played> {
+    let mut out = Vec::new();
+    let n = bars.len();
+    if n == 0 {
+        return out;
+    }
+    let segno = bars.iter().position(|b| b.segno);
+    // the bars of an ending group that starts after bar i: up to (not into) a new repeat with no ending of its own
+    let group_end = |i: usize| -> usize {
+        (i + 1..n)
+            .find(|&k| bars[k].open_repeat && bars[k].ending.is_none())
+            .unwrap_or(n)
+    };
+    // the passes a repeat is played: what its text says, else as many as its endings (twice at least)
+    let times_of = |start: usize, close: usize| -> u32 {
+        let said = bars[start..=close].iter().find_map(|b| b.times_text());
+        let endings = bars[start..group_end(close)]
+            .iter()
+            .filter_map(|b| b.ending)
+            .max()
+            .unwrap_or(0) as u32;
+        said.unwrap_or_else(|| endings.max(2))
+    };
+    // how many times each repeat has sent the walk back (each only its number of times: no endless loop)
+    let mut taken: std::collections::HashMap<usize, u32> = Default::default();
+    let mut i = 0usize;
+    let mut repeat_start = 0usize;
+    let mut pass = 1u32;
+    let mut jumped = false;
+    let mut to_coda = false;
+    let mut fine = false;
+    let mut coda_done = false;
+    while i < n && out.len() < 4000 {
+        let b = &bars[i];
+        // an ending that isn't this pass's: on to the one that is, in the same group (after D.C./D.S., the last)
+        if let Some(e) = b.ending.filter(|e| *e > 0) {
+            let end = group_end(i);
+            let next = if jumped {
+                (i + 1..end)
+                    .filter(|&k| bars[k].ending.is_some_and(|y| y > e))
+                    .max_by_key(|&k| (bars[k].ending, std::cmp::Reverse(k)))
+            } else if e as u32 != pass {
+                (i + 1..end).find(|&k| bars[k].ending == Some(pass as u8))
+            } else {
+                None
+            };
+            if let Some(k) = next {
+                i = k;
+                continue;
+            }
+        }
+        // a repeat starts here (a new one, not the one being played again)
+        if b.open_repeat && !jumped && i != repeat_start {
+            repeat_start = i;
+            pass = 1;
+        }
+        out.push(Played {
+            written: i,
+            chords: b.chords.clone(),
+            time: b.time,
+            section: b.section.clone(),
+        });
+        // after D.C./D.S. al Fine: the end at Fine
+        if jumped && fine && b.has_text("Fine") {
+            break;
+        }
+        // after D.C./D.S. al Coda: at the "to coda" sign, on to the coda (the next coda sign after it)
+        if jumped && to_coda && b.coda && !coda_done {
+            if let Some(k) = (i + 1..n).find(|&k| bars[k].coda) {
+                coda_done = true;
+                i = k;
+                continue;
+            }
+        }
+        // the end of a repeat, while it has passes to go
+        if b.close_repeat && !jumped {
+            // (counted per repeat, so a later ending's own repeat sign carries on from the pass it is)
+            let times = times_of(repeat_start, i);
+            let t = taken.entry(repeat_start).or_insert(0);
+            if *t + 1 < times {
+                *t += 1;
+                pass = *t + 1;
+                i = repeat_start;
+                continue;
+            }
+        }
+        // D.C. / D.S., once
+        if !jumped
+            && let Some(t) = b
+                .text
+                .iter()
+                .find(|t| t.starts_with("D.C.") || t.starts_with("D.S."))
+        {
+            jumped = true;
+            to_coda = t.contains("Coda");
+            fine = t.contains("Fine");
+            i = if t.starts_with("D.S.") {
+                segno.unwrap_or(0)
+            } else {
+                0
+            };
+            pass = 1;
+            continue;
+        }
+        // the final bar line ends it, unless a coda is still to come after it
+        if b.last && !(to_coda && !coda_done) {
+            break;
+        }
+        i += 1;
+    }
+    out
+}
+
+/// Starting tempos by style, when a chart has none of its own (its tempo is 0 in all of iReal's own sets).
+pub fn style_tempo(style: &str) -> u32 {
+    let s = style.to_lowercase();
+    let table: [(&str, u32); 18] = [
+        ("up tempo swing", 240),
+        ("medium up swing", 190),
+        ("medium swing", 140),
+        ("slow swing", 90),
+        ("ballad", 70),
+        ("bossa", 130),
+        ("samba", 180),
+        ("latin", 150),
+        ("afro", 160),
+        ("waltz", 150),
+        ("jazz waltz", 150),
+        ("even 8", 120),
+        ("rock", 120),
+        ("funk", 100),
+        ("pop", 110),
+        ("shuffle", 120),
+        ("bebop", 260),
+        ("gypsy", 180),
+    ];
+    table
+        .iter()
+        .find(|(k, _)| s.contains(k))
+        .map(|(_, t)| *t)
+        .unwrap_or(if s.contains("swing") { 140 } else { 120 })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn chords(b: &Bar) -> Vec<(f32, String)> {
+        b.chords.iter().map(|(t, c)| (*t, c.text())).collect()
+    }
+
+    /// iReal Pro's own example, from its protocol page.
+    const WALKIN: &str = "irealbook://A Walkin Thing=Carter Benny=Medium Swing=D-=n={*AT44D- D-/C |Bh7, Bb7(A7b9) |D-/A G-7 |D-/F sEh,A7,|Y|lD- D-/C |Bh7, Bb7(A7b9) |D-/A G-7 |N1D-/F sEh,A7} Y|N2sD-,G-,lD- ][*BC-7 F7 |Bb^7 |C-7 F7 |Bb^7 n ||C-7 F7 |Bb^7 |B-7 E7 |A7,p,p,p,][*AD- D-/C |Bh7, Bb7(A7b9) |D-/A G-7 |D-/F sEh,A7,||lD- D-/C |Bh7, Bb7(A7b9) |D-/A G-7 |D-/F sEh,A7Z";
+
+    #[test]
+    fn the_protocol_pages_example_reads() {
+        let lists = read_links(&format!("<a href=\"{WALKIN}\">A Walkin Thing</a>"));
+        assert_eq!(lists.len(), 1);
+        let c = &lists[0].songs[0];
+        assert_eq!(
+            (
+                c.title.as_str(),
+                c.composer_display().as_str(),
+                c.style.as_str(),
+                c.key.as_str()
+            ),
+            ("A Walkin Thing", "Benny Carter", "Medium Swing", "D-")
+        );
+        let bars = c.bars().unwrap();
+        // A (8 bars, the 8th two endings), B (8), A (8): 25 bars written
+        assert_eq!(bars.len(), 25);
+        assert_eq!(bars[0].section.as_deref(), Some("A"));
+        assert!(bars[0].open_repeat);
+        assert_eq!(chords(&bars[0]), [(0.0, "D-".into()), (2.0, "D-/C".into())]);
+        // "Bh7, Bb7(A7b9) ": the alternate chord left out
+        assert_eq!(chords(&bars[1]), [(0.0, "Bh7".into()), (2.0, "Bb7".into())]);
+        // "D-/F sEh,A7,": three chords' cells and a space: the last two on beats 2 and 3
+        assert_eq!(
+            chords(&bars[3]),
+            [(0.0, "D-/F".into()), (2.0, "Eh".into()), (3.0, "A7".into())]
+        );
+        assert_eq!((bars[7].ending, bars[7].close_repeat), (Some(1), true));
+        assert_eq!(bars[8].ending, Some(2));
+        assert_eq!(bars[9].section.as_deref(), Some("B"));
+        // "A7,p,p,p,": the chord on each beat
+        let a7 = &bars[16];
+        assert_eq!(a7.chords.len(), 4);
+        assert!(a7.chords.iter().all(|(_, c)| c.text() == "A7"));
+        // "Bb^7 n ": no chord on beat 3
+        assert_eq!(chords(&bars[12]), [(0.0, "Bb^7".into()), (2.0, "n".into())]);
+        assert!(bars[24].last);
+        // spelled out: the A twice with its two endings, B, A: 32 bars
+        let form = spell(&bars);
+        assert_eq!(form.len(), 32);
+        let written: Vec<usize> = form.iter().map(|p| p.written).collect();
+        assert_eq!(&written[..9], &[0, 1, 2, 3, 4, 5, 6, 7, 0]);
+        assert_eq!(&written[8..17], &[0, 1, 2, 3, 4, 5, 6, 8, 9]);
+    }
+
+    /// The 26-2 link Nate gave on 2026-12-01, its chords as decoded that day.
+    const TWENTY_SIX_TWO: &str = "irealb://26%2D2=Coltrane%20John==Medium%20Up%20Swing=F==1r34LbKcu7ZL7bD4F%5E7%20ZL7F%207%2DCZL7C%207A%5EZL7E%207%5EbDZL7bABb%5E7%204T%5BA%2A%207%5EAZA7LZD%5EbDZL7bA%207%5EF%5BA%5D%2A%207C%207%2DGZL7G%207%2D7%20E7L%207%5EbGC%5BB%2A%5D%2D7%20F7FZL7C%207%5EAZL7E%20%5E7bDZL7bA%207%5EbBZL%5E7XyQCZL7C7%5EbD%7CLZE%2D7A%7CQyX7%2DbE%7CQyX7b%5EBZL7F%207%5EDZL7A%20b7XyQ7F%207%2DBZL7F%2D7%20C7L7C%207%5EAZL7E%207%5EDbZL7bA%207%5EF%5BA%2A%5D%20ZC%2D7%20G%7CQyXb%5E7%20Ab7LZDb%5E7%20E7LZA%5E7%20C7LZF%5E7%20%20%20Z==0=0===";
+
+    #[test]
+    fn a_scrambled_link_reads_as_decoded() {
+        let lists = read_links(TWENTY_SIX_TWO);
+        assert_eq!(lists.len(), 1);
+        let l = &lists[0];
+        assert_eq!((l.songs.len(), l.refused.len(), l.name.clone()), (1, 0, None));
+        let c = &l.songs[0];
+        assert_eq!(
+            (
+                c.title.as_str(),
+                c.composer_display().as_str(),
+                c.style.as_str(),
+                c.key.as_str(),
+                c.bpm
+            ),
+            ("26-2", "John Coltrane", "Medium Up Swing", "F", 0)
+        );
+        assert!(
+            c.progression
+                .starts_with("*A[T44F^7 Ab7 |Db^7 E7 |A^7 C7 |C-7 F7 |"),
+            "{}",
+            c.progression
+        );
+        let bars = c.bars().unwrap();
+        // AABA, eight bars each
+        assert_eq!(bars.len(), 32);
+        let sections: Vec<Option<&str>> = bars.iter().step_by(8).map(|b| b.section.as_deref()).collect();
+        assert_eq!(sections, [Some("A"), Some("A"), Some("B"), Some("A")]);
+        assert_eq!(chords(&bars[0]), [(0.0, "F^7".into()), (2.0, "Ab7".into())]);
+        assert_eq!(spell(&bars).len(), 32);
+    }
+
+    #[test]
+    fn a_playlist_keeps_its_name_and_reads_round_a_broken_song() {
+        // two made-up songs and one with no bars, in the plain form, the playlist's name last
+        let link = "irealbook://Made Up One=Tester Ann=Ballad=C=n=[T44C^7 |A-7 |D-7 |G7 Z=Broken=Tester Bo=Ballad=C=n=   =Made Up Two=Tester Cy=Bossa Nova=F=n=[T44F^7 |G-7 C7 Z=My Set";
+        let lists = read_links(link);
+        assert_eq!(lists.len(), 1);
+        let l = &lists[0];
+        assert_eq!(l.name.as_deref(), Some("My Set"));
+        let titles: Vec<&str> = l.songs.iter().map(|c| c.title.as_str()).collect();
+        assert_eq!(titles, ["Made Up One", "Made Up Two"]);
+        assert_eq!(
+            l.refused,
+            [Refused {
+                title: "Broken".into(),
+                why: "it has no bars".into()
+            }]
+        );
+    }
+
+    #[test]
+    fn unscrambling_swaps_within_whole_blocks_only() {
+        let block: String = (0..50).map(|i| char::from(b'!' + i as u8)).collect();
+        // a block with fewer than 2 characters after it is left as it is
+        assert_eq!(unscramble(&format!("{block}x")), format!("{block}x"));
+        let u = unscramble(&format!("{block}xy"));
+        let b: Vec<char> = block.chars().collect();
+        let got: Vec<char> = u.chars().collect();
+        assert_eq!(got[0], b[49]);
+        assert_eq!(got[49], b[0]);
+        assert_eq!(got[5], b[5]); // 5-9 and 24-25 stay
+        assert_eq!(got[10], b[39]);
+        assert_eq!(got[24], b[24]);
+        assert_eq!(&u[50..], "xy");
+        assert_eq!(unscramble("C^7XyQLZKcl"), "C^7    || x");
+    }
+
+    fn bars(p: &str) -> Vec<Bar> {
+        parse_progression(p).unwrap()
+    }
+
+    #[test]
+    fn every_symbol_on_the_protocol_page() {
+        // bar lines, the time signatures, a final bar
+        let b = bars("T34{C |A- }[T68D- |T12G7 Z");
+        assert_eq!(
+            b.iter().map(|x| x.time).collect::<Vec<_>>(),
+            [(3, 4), (3, 4), (6, 8), (12, 8)]
+        );
+        assert!(b[0].open_repeat && b[1].close_repeat && b[3].last);
+        // rehearsal marks, segno, coda, fermata
+        let b = bars("*A[C |*BA- |*CSD- |*DG7 |*VC |*iC Q|fC Z");
+        let marks: Vec<Option<&str>> = b.iter().map(|x| x.section.as_deref()).collect();
+        assert_eq!(
+            marks,
+            [
+                Some("A"),
+                Some("B"),
+                Some("C"),
+                Some("D"),
+                Some("Verse"),
+                Some("Intro"),
+                None
+            ]
+        );
+        assert!(b[2].segno && b[5].coda && b[6].fermata);
+        // endings, N0 too
+        let b = bars("{C |N1D- }N2G7 |N0C Z");
+        assert_eq!(
+            b.iter().map(|x| x.ending).collect::<Vec<_>>(),
+            [None, Some(1), Some(2), Some(0)]
+        );
+        // staff text, raised, and a repeat count
+        let b = bars("[T44<*74Solo Section:>C |<D.C. al Fine>A- |<8x>D- Z");
+        assert_eq!(b[0].text, ["Solo Section:"]);
+        assert_eq!(b[1].text, ["D.C. al Fine"]);
+        assert_eq!(b[2].times_text(), Some(8));
+        // vertical space and chord size marks are ignored
+        assert_eq!(bars("[C |Y|YYsD-,lG7 Z").len(), 2);
+        // every root, a root and a quality, inversions
+        for root in [
+            "C", "C#", "Db", "D", "D#", "Eb", "E", "F", "F#", "Gb", "G", "G#", "Ab", "A", "A#", "Bb", "B",
+        ] {
+            let b = bars(&format!("[{root}-7/{root} Z"));
+            assert_eq!(
+                b[0].chords[0].1,
+                Chord {
+                    root: root.into(),
+                    quality: "-7".into(),
+                    bass: Some(root.into())
+                }
+            );
+        }
+        // every quality on the page
+        let qualities = "5, 2, add9, +, o, h, sus, ^, -, ^7, -7, 7, 7sus, h7, o7, ^9, ^13, 6, 69, ^7#11, ^9#11, ^7#5, -6, -69, -^7, -^9, -9, -11, -7b5, h9, -b6, -#5, 9, 7b9, 7#9, 7#11, 7b5, 7#5, 9#11, 9b5, 9#5, 7b13, 7#9#5, 7#9b5, 7#9#11, 7b9#11, 7b9b5, 7b9#5, 7b9#9, 7b9b13, 7alt, 13, 13#11, 13b9, 13#9, 7b9sus, 7susadd3, 9sus, 13sus, 7b13sus, 11, min13, min^11, min^13, maj13#11, maj7b5, maj7#9, min7b6, min9b6, maj(add4), min(add4), 7(add13)";
+        for q in qualities.split(", ") {
+            // (the three with brackets: the bracket is read as an alternate chord, so only what's before it stays)
+            let want = q.split('(').next().unwrap();
+            let b = bars(&format!("[C{q} |G7 Z"));
+            assert_eq!(b[0].chords[0].1.quality, want, "quality {q}");
+            assert_eq!(b[1].chords[0].1.text(), "G7", "after {q}");
+        }
+        // no chord, the repeat signs, the slash
+        let b = bars("[T44C | x | x |D-7 |G7 | r| |C7ppF7|n Z");
+        assert_eq!(b.len(), 9);
+        assert_eq!(b[1].chords, b[0].chords);
+        assert_eq!(b[2].chords, b[0].chords);
+        assert_eq!(chords(&b[5]), chords(&b[3]));
+        assert_eq!(chords(&b[6]), chords(&b[4]));
+        assert_eq!(
+            chords(&b[7]),
+            [
+                (0.0, "C7".into()),
+                (1.0, "C7".into()),
+                (2.0, "C7".into()),
+                (3.0, "F7".into())
+            ]
+        );
+        assert!(b[8].chords[0].1.is_no_chord());
+    }
+
+    fn written(p: &str) -> Vec<usize> {
+        spell(&bars(p)).iter().map(|x| x.written).collect()
+    }
+
+    #[test]
+    fn the_form_is_spelled_out() {
+        // a repeat with two endings: 0 1 2(N1) 0 1 3(N2) 4
+        assert_eq!(written("{C |D- |N1E- }N2F |G7 Z"), [0, 1, 2, 0, 1, 3, 4]);
+        // a repeat played three times, said in its text
+        assert_eq!(written("{<3x>C |D- }E- Z"), [0, 1, 0, 1, 0, 1, 2]);
+        // three endings
+        assert_eq!(written("{C |N1D }N2E }N3F Z"), [0, 1, 0, 2, 0, 3]);
+        // D.C. al Fine: back to the start, the end at Fine
+        assert_eq!(written("[C |<Fine>D |E |<D.C. al Fine>F Z"), [0, 1, 2, 3, 0, 1]);
+        // D.S. al Coda: back to the segno, at the "to coda" sign on to the coda
+        assert_eq!(
+            written("[C |SD |E Q|<D.S. al Coda>F ]QG |A Z"),
+            [0, 1, 2, 3, 1, 2, 4, 5]
+        );
+        // after D.C. the repeats aren't played again and the last ending is taken
+        assert_eq!(
+            written("{C |N1D }N2E |<Fine>F |<D.C. al Fine>G Z"),
+            [0, 1, 0, 2, 3, 4, 0, 2, 3]
+        );
+        // two repeat groups each with two endings: each played twice, the endings found in their own group
+        assert_eq!(written("{C |N1D }N2E |{F |N1G }N2A Z"), [0, 1, 0, 2, 3, 4, 3, 5]);
+        // an ending that opens a repeat of its own (a vamp to end on)
+        assert_eq!(written("{C |N1D }{N2E }"), [0, 1, 0, 2, 2]);
+        // a custom quality between asterisks
+        assert_eq!(bars("[C*-^* |D Z")[0].chords[0].1.quality, "-^");
+        // a one-bar repeat
+        let b = bars("[C | x |D Z");
+        let s = spell(&b);
+        assert_eq!(s.len(), 3);
+        assert_eq!(s[1].chords, s[0].chords);
+    }
+
+    #[test]
+    fn chords_are_spelled_and_transposed() {
+        let c = Chord {
+            root: "Bb".into(),
+            quality: "-7".into(),
+            bass: Some("Ab".into()),
+        };
+        assert_eq!(c.display(), "Bbm7/Ab");
+        assert_eq!(c.transposed(2, false).text(), "C-7/A#");
+        assert_eq!(c.transposed(2, true).text(), "C-7/Bb");
+        assert_eq!(c.transposed(-1, true).text(), "A-7/G");
+        let q = |q: &str| {
+            Chord {
+                root: "C".into(),
+                quality: q.into(),
+                bass: None,
+            }
+            .display()
+        };
+        assert_eq!(
+            [q("^7"), q("h7"), q("o7"), q("-"), q("^"), q("7alt")],
+            ["Cmaj7", "Cm7b5", "Cdim7", "Cm", "Cmaj", "C7alt"]
+        );
+        assert!(key_uses_flats("F") && key_uses_flats("Eb") && key_uses_flats("D-") && key_uses_flats("C"));
+        // (C and A minor have neither: their chords are written with flats, Bb7 rather than A#7)
+        assert!(key_uses_flats("A-"));
+        assert!(!key_uses_flats("G") && !key_uses_flats("E") && !key_uses_flats("E-"));
+        assert_eq!(
+            Chart {
+                title: "Girl From Ipanema, The".into(),
+                composer: String::new(),
+                style: String::new(),
+                key: String::new(),
+                comp_style: String::new(),
+                bpm: 0,
+                repeats: 0,
+                progression: String::new()
+            }
+            .title_display(),
+            "The Girl From Ipanema"
+        );
+        assert_eq!(
+            (
+                style_tempo("Medium Swing"),
+                style_tempo("Ballad"),
+                style_tempo("Up Tempo Swing"),
+                style_tempo("Bossa Nova")
+            ),
+            (140, 70, 240, 130)
+        );
+    }
+}
+
+/// The check against iReal Pro's own sets (task 1.5): every link on a saved copy of its playlists page, read, with
+/// the songs refused and why. The page is kept outside the repository.
+/// QRS_IREAL_PAGE=/path/main-playlists.html cargo test -p qrs-formats ireal_sets -- --ignored --nocapture
+#[cfg(test)]
+#[test]
+#[ignore]
+fn ireal_sets() {
+    let page = std::fs::read_to_string(std::env::var("QRS_IREAL_PAGE").unwrap()).unwrap();
+    let lists = read_links(&page);
+    let mut why: std::collections::BTreeMap<String, usize> = Default::default();
+    for l in &lists {
+        let bars: usize = l.songs.iter().map(|c| spell(&c.bars().unwrap()).len()).sum();
+        let empty = l
+            .songs
+            .iter()
+            .filter(|c| spell(&c.bars().unwrap()).is_empty())
+            .count();
+        println!(
+            "{:<40} {:>5} read  {:>3} refused  {:>6} bars spelled out  {} with none",
+            l.name.as_deref().unwrap_or("(no name)"),
+            l.songs.len(),
+            l.refused.len(),
+            bars,
+            empty
+        );
+        for r in &l.refused {
+            *why.entry(r.why.clone()).or_default() += 1;
+        }
+    }
+    for (w, n) in &why {
+        println!("  {n:>4}  {w}");
+    }
+}
+
+#[cfg(test)]
+#[test]
+#[ignore]
+fn ireal_outliers() {
+    let page = std::fs::read_to_string(std::env::var("QRS_IREAL_PAGE").unwrap()).unwrap();
+    for l in read_links(&page) {
+        for r in &l.refused {
+            println!("REFUSED {} : {}", r.title, r.why);
+        }
+        let mut shown = 0;
+        for c in &l.songs {
+            let b = c.bars().unwrap();
+            let s = spell(&b);
+            if s.len() > 3 * b.len() + 16 && shown < 3 {
+                shown += 1;
+                println!(
+                    "{} | {} written {} spelled | {}",
+                    l.name.as_deref().unwrap_or(""),
+                    c.title,
+                    b.len(),
+                    s.len()
+                );
+                println!("   {}", &c.progression.chars().take(400).collect::<String>());
+            }
+        }
+    }
+}

@@ -10,6 +10,7 @@ pub mod error;
 pub mod feedpak;
 pub mod game_names;
 pub mod glob;
+pub mod ireal;
 pub mod keys;
 pub mod lyrics;
 pub mod model;
