@@ -38,6 +38,7 @@ mod pages;
 mod play_along;
 pub mod reset;
 mod setup;
+mod sounds;
 mod timing;
 mod timing_tool;
 mod tone;
@@ -159,6 +160,8 @@ pub struct SettingsView {
     tile_drag: Option<TileDrag>,
     scroll: f32,
     max_scroll: f32,
+    /// Screenshots: the Sound page is scrolled to put the instrument sounds card at its top, once it's drawn.
+    scroll_to_sounds: bool,
     /// Where each tone knob was drawn (for the wheel).
     knob_rects: Vec<(Rect, &'static str)>,
     tile_rows: Vec<(Rect, &'static str)>,
@@ -220,6 +223,7 @@ impl SettingsView {
             tile_rows: Vec::new(),
             tile_list_y: 0.0,
             content: Rect::NOTHING,
+            scroll_to_sounds: false,
             panel: Rect::NOTHING,
             acts: Vec::new(),
             inputs: Vec::new(),
@@ -319,6 +323,12 @@ impl SettingsView {
             self.section = sound_id();
             self.folds.open("trim");
             self.scroll = 2000.0;
+            return;
+        }
+        if section == "audio_sounds" {
+            // (the screenshots: the Sound page scrolled to the instrument sounds card, under the MIDI cards)
+            self.section = sound_id();
+            self.scroll_to_sounds = true;
             return;
         }
         if section == "audio_midi" {
@@ -557,6 +567,7 @@ impl SettingsView {
             "update" => crate::update::act(st, arg),
             "nam" => self.nam_act(st, arg),
             "midikey" => self.midikey_act(st, arg),
+            "sounds" => self.sounds_act(st, arg),
             "set" => {
                 if let Some((k, v)) = arg.split_once(':') {
                     st.config.set(k, v);

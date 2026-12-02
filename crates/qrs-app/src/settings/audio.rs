@@ -641,6 +641,8 @@ impl SettingsView {
         // MIDI keyboards (new in this fork): which are connected, and the last key
         y = self.draw_midi(ui, st, body, y) + gap;
         y = self.draw_midi_shortcuts(ui, st, body, y) + gap;
+        // the sounds the synth plays parts with (new in this fork)
+        y = self.draw_sounds(ui, st, body, y) + gap;
 
         // advanced, folded: the RS2014 setup, every device
         text::caps(

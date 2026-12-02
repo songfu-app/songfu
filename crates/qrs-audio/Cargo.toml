@@ -32,6 +32,7 @@ crossbeam-channel.workspace = true
 realfft.workspace = true
 parking_lot.workspace = true
 nam-rs = "0.4.0"
+rustysynth.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows-core.workspace = true

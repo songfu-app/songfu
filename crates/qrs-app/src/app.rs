@@ -870,6 +870,7 @@ impl QuickRs {
             .map(|s| s.name.clone())
         {
             crate::downloads::stage_shot(&name);
+            crate::sounds::stage_shot(&name);
             // (the MIDI keyboards card with a keyboard connected: made up, no port is opened in screenshots)
             self.state.midi.set_devices(Vec::new());
             // (and the shortcuts card: two keys mapped; one being learned; one that is in use already)

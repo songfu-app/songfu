@@ -281,8 +281,42 @@ its place. For a song without stems (every psarc), the song is turned down and
 the synth plays over it, since the recording's guitar can't be taken out.
 
 Speed, loops, seeking and pitch shift work as usual. After a change of part,
-difficulty or sync the synth is made again, which takes a moment; the old one
-plays until then.
+difficulty, sync or sound the synth is made again, which takes a moment; the
+old one plays until then.
+
+#### Instrument sounds
+
+The synth can play a part with a real instrument's sound instead of a plucked
+string: a piano part on a piano, a sax part on a sax, a bass part on an
+electric bass. The sounds come from a General MIDI sound set (an `.sf2` file).
+
+* Settings (`F2`) > *Sound* > *INSTRUMENT SOUNDS* > *Get it* fetches
+  [GeneralUser GS](https://www.schristiancollins.com/generaluser) (32 MB) into
+  quickRS's data folder, once. *Use an .sf2 file...* plays with any other
+  sound set instead.
+
+  ![The Instrument sounds card](../screenshots/instrument-sounds.png)
+
+* With the synth on, click the word *synth* by its key (or right-click the
+  key) to pick the part's sound. `Shift+G` goes to the next one. The pick is
+  kept for that part of that song.
+
+  ![The list of sounds](../screenshots/synth-sounds.png)
+
+* Each part starts with a sound from its name: piano, organ, sax, trumpet,
+  trombone, flute, violin or bass. A guitar part keeps the plucked string,
+  which goes through your guitar tone; a General MIDI guitar does too, and
+  the other sounds are dry.
+* A piano part takes the place of a piano stem, the way a guitar part takes
+  the guitar's.
+* Bends and slides bend only the note on their own string.
+* Without a sound set every part plays as the plucked string, as before.
+
+The sounds are played by [rustysynth](https://github.com/sinshu/rustysynth)
+(MIT). GeneralUser GS is by S. Christian Collins, free to use in software and
+for music, private or commercial (its own `LICENSE.txt`). quickRS fetches
+version 2.0.3 from a fixed revision of its author's GitHub and checks its
+SHA-256 before using it.
 
 
 ### Pitch and stems

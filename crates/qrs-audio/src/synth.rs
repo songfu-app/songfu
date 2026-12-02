@@ -228,7 +228,7 @@ pub fn pitch_curve(g: &SynthNote, dur: f64, rate: u32) -> Option<Vec<f64>> {
     )
 }
 
-fn note_pitch(g: &SynthNote, opens: &[i32]) -> f64 {
+pub(crate) fn note_pitch(g: &SynthNote, opens: &[i32]) -> f64 {
     let open = opens.get(g.string.max(0) as usize).copied().unwrap_or(40) as f64;
     if g.tech.has(Techs::HARMONIC) {
         return open
@@ -796,6 +796,18 @@ pub fn render_part(
     if !ok {
         return None;
     }
+    finish_part(buf, rate, tone, cancel, progress)
+}
+
+/// A rendered part made ready to play: its peak set at 0.35 (about guitar-input level), through `tone` when there is
+/// one, with a short fade at its end. None if cancelled.
+pub(crate) fn finish_part(
+    mut buf: Vec<f32>,
+    rate: u32,
+    tone: Option<ToneParams>,
+    cancel: &AtomicBool,
+    progress: &AtomicU32,
+) -> Option<Vec<f32>> {
     let peak = buf.iter().fold(0.0f32, |m, v| m.max(v.abs()));
     if peak > 0.0 {
         for v in &mut buf {

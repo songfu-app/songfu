@@ -56,6 +56,7 @@ mod setup;
 mod shotclock;
 mod shots;
 mod songtones;
+mod sounds;
 mod state;
 mod timing_cal;
 mod tones;

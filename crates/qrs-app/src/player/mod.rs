@@ -2161,6 +2161,9 @@ impl PlayerView {
                 self.say(format!("Sync offset {:+.0} ms", self.offset * 1000.0), "");
             }
             "song_synth" => self.toggle_song_synth(st),
+            n if n.starts_with("synth_sound:") => {
+                self.pick_synth_sound(st, &n["synth_sound:".len()..]);
+            }
             "monitor" => {
                 if let Some(e) = self.engine().cloned() {
                     let on = !e.monitor();
@@ -2489,6 +2492,7 @@ impl PlayerView {
             Key::W => "nbn",
             Key::N => "nota:show",
             Key::M => "monitor",
+            Key::G if shift && !ctrl => "synth_sound:next",
             Key::G if !ctrl => "song_synth",
             Key::T => "tone",
             Key::Num7 => "gvol-",
@@ -2737,7 +2741,7 @@ impl PlayerView {
             // keep the job (its buffer is the engine's) but stop showing progress
         }
         self.update_song_audio();
-        self.update_song_synth();
+        self.update_song_synth(st);
         if self.countdown_until.is_some_and(|t0| Instant::now() >= t0) {
             self.countdown_until = None;
             self.transport.play();
@@ -3300,6 +3304,13 @@ impl PlayerView {
                 // the synth guitar's key on, and being prepared (P23.11)
                 "song_synth" => self.song_synth.shot = Some(1.0),
                 "song_synth_prep" => self.song_synth.shot = Some(0.4),
+                // a part's list of sounds open, the piano picked (new in this fork)
+                "synth_menu" => {
+                    self.song_synth.shot = Some(1.0);
+                    self.song_synth.sound = qrs_audio::gm::Sound::Gm(0);
+                    self.song_synth.set = Some(std::path::PathBuf::from("GeneralUser-GS.sf2"));
+                    self.song_synth.menu_shot = true;
+                }
                 "recording" | "rec_paused" | "rec_saved" => {
                     let dir = st.config.recordings_dir(&st.data.root);
                     let what = what.strip_prefix("rec_").unwrap_or(what);
@@ -3683,6 +3694,13 @@ impl PlayerView {
                 self.sec_menu = None; // (it closes under the pedal's view and the results, as in the Python app)
             } else {
                 self.draw_section_menu(ui);
+            }
+        }
+        if self.song_synth.menu.is_some() {
+            if self.pedal_view_open() || self.overlay_up() {
+                self.song_synth.menu = None;
+            } else {
+                self.draw_sound_menu(ui);
             }
         }
         if self.rack.board.open {

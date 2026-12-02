@@ -1,0 +1,150 @@
+//! Settings > Sound > INSTRUMENT SOUNDS (new in this fork, plan item 14): the sound set the synth plays parts
+//! with. Get GeneralUser GS, or use another .sf2 file, and what the set in use is. The rest is `crate::sounds`.
+
+use eframe::egui;
+use egui::{Align2, Rect, Ui, pos2, vec2};
+use qrs_ui::paint;
+use qrs_ui::text::{self, Style};
+use qrs_ui::theme::t;
+use qrs_ui::units::px;
+use qrs_ui::widgets::{self, ButtonStyle};
+
+use super::{SettingsView, caption_lines, centre_y, line_h, snap};
+use crate::sounds;
+use crate::state::AppState;
+
+impl SettingsView {
+    /// The INSTRUMENT SOUNDS card. Returns its bottom.
+    pub(super) fn draw_sounds(&mut self, ui: &mut Ui, st: &mut AppState, body: Rect, y: f32) -> f32 {
+        let th = t();
+        let p = ui.painter().clone();
+        let ctx = ui.ctx().clone();
+        let pad = px(22.0);
+        let hh = Self::h_heading(&ctx);
+        let wd_all = snap(body.width().min(760.0));
+        let wd = wd_all - 2.0 * pad;
+        let v = sounds::view(&st.config, &st.data.root);
+        if v.present && v.known.is_none() {
+            sounds::load_soon(v.path.clone(), ctx.clone());
+        }
+        let (words, bad) = sounds::words(&v);
+        let about = "The synth (the synth / real key in a song) plays a part with a sound from a General MIDI sound \
+                     set: a piano part on a piano, a sax part on a sax. Click \u{201c}synth\u{201d} by the key to \
+                     pick a part's sound. Without a sound set every part plays as the plucked string.";
+        let l13 = line_h(&ctx, 13.0);
+        let about_h = text::wrap(&ctx, about, Style::new(13.0, 500, th.caption), wd)
+            .len()
+            .min(4) as f32
+            * l13;
+        let h = pad + hh + about_h + px(14.0) + px(56.0) + pad;
+        let card = Rect::from_min_size(pos2(body.min.x, y), vec2(wd_all, h));
+        if std::mem::take(&mut self.scroll_to_sounds) {
+            // (where the card is on the page, scrolled to the top less a little room)
+            self.scroll = (card.min.y - self.content.min.y + snap(self.scroll) - px(12.0)).max(0.0);
+            ctx.request_repaint();
+        }
+        paint::card(&p, card, 24.0, false);
+        let x = card.min.x + pad;
+        let mut yy = self.heading(
+            &p,
+            "INSTRUMENT SOUNDS",
+            x,
+            card.min.y + pad,
+            Some(card.max.x - pad),
+            "what the synth plays each part with",
+            "",
+        );
+        yy = caption_lines(&p, about, x, yy, wd, 13.0, 4) + px(14.0);
+        let bx = Rect::from_min_size(pos2(x, yy), vec2(wd, px(56.0)));
+        paint::display(&p, bx, Some(14.0), 4.0);
+        let bs = ButtonStyle {
+            size: 12.0,
+            r: Some(10.0),
+            ..Default::default()
+        };
+        let mut bxr = bx.max.x - px(10.0);
+        let mut place = |label: &str| {
+            let w = widgets::button_width(&ctx, label, "", 12.0, false);
+            let r = Rect::from_min_size(pos2(bxr - w, centre_y(bx) - px(15.0)), vec2(w, px(30.0)));
+            bxr = r.min.x - px(8.0);
+            r
+        };
+        let other = place("Use an .sf2 file\u{2026}");
+        self.button(ui, other, "Use an .sf2 file\u{2026}", "", "sounds:pick", bs);
+        let getting = matches!(v.fetch, sounds::Fetch::Running(_));
+        if v.picked {
+            let r = place("Back to GeneralUser GS");
+            self.button(ui, r, "Back to GeneralUser GS", "", "sounds:default", bs);
+        } else if !v.present && !getting {
+            let label = format!("Get it ({} MB)", sounds::GS_BYTES / 1_000_000);
+            let r = place(&label);
+            self.button(ui, r, &label, "", "sounds:get", bs);
+        }
+        let tw = bxr - (bx.min.x + px(14.0));
+        let title = if v.picked {
+            v.path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default()
+        } else {
+            "GeneralUser GS".into()
+        };
+        text::draw(
+            &p,
+            &title,
+            pos2(bx.min.x + px(14.0), centre_y(bx) - px(9.0)),
+            Align2::LEFT_CENTER,
+            Style::new(13.0, 700, th.text),
+            Some(tw),
+        );
+        text::draw(
+            &p,
+            &words,
+            pos2(bx.min.x + px(14.0), centre_y(bx) + px(10.0)),
+            Align2::LEFT_CENTER,
+            Style::new(11.0, 500, if bad { th.miss } else { th.caption }),
+            Some(tw),
+        );
+        if getting || (v.present && v.known.is_none()) {
+            ctx.request_repaint_after(std::time::Duration::from_millis(250));
+        }
+        card.max.y
+    }
+
+    /// Get GeneralUser GS, use another .sf2, or go back to GeneralUser GS.
+    pub(super) fn sounds_act(&mut self, st: &mut AppState, arg: &str) {
+        match arg {
+            "get" => {
+                sounds::fetch_gs(&st.data.root, st.ctx.clone());
+                self.say(format!(
+                    "Getting {}: the synth uses it once it's here",
+                    sounds::GS_NAME
+                ));
+            }
+            "pick" => {
+                if let Some(path) = crate::dialogs::pick_sf2_file() {
+                    st.config.set(sounds::KEY_SET, path.to_string_lossy().as_ref());
+                    st.save_config();
+                    sounds::load_soon(path.clone(), st.ctx.clone());
+                    self.say(format!(
+                        "The synth plays with {} now",
+                        path.file_name()
+                            .map(|n| n.to_string_lossy().into_owned())
+                            .unwrap_or_default()
+                    ));
+                } else if crate::dialogs::unavailable() {
+                    self.say(format!(
+                        "No file picker on this desktop: set it by hand in config.json ({})",
+                        sounds::KEY_SET
+                    ));
+                }
+            }
+            "default" => {
+                st.config.remove(sounds::KEY_SET);
+                st.save_config();
+                self.say("The synth plays with GeneralUser GS again");
+            }
+            _ => {}
+        }
+    }
+}

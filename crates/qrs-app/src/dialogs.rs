@@ -70,3 +70,15 @@ pub fn pick_keys_file() -> Option<PathBuf> {
         .add_filter("All files", &["*"]);
     noted(|| d.pick_file())
 }
+
+/// A sound set for the synth (an .sf2 file).
+pub fn pick_sf2_file() -> Option<PathBuf> {
+    if let Some(got) = crate::drive::pick("Use a sound set (.sf2)") {
+        return got;
+    }
+    let d = rfd::FileDialog::new()
+        .set_title("Use a sound set (.sf2)")
+        .add_filter("Sound set", &["sf2"])
+        .add_filter("All files", &["*"]);
+    noted(|| d.pick_file())
+}

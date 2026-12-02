@@ -8,6 +8,7 @@ pub mod clock;
 pub mod decode;
 pub mod devices;
 pub mod engine;
+pub mod gm;
 pub mod jam;
 pub mod recorder;
 pub mod rt;

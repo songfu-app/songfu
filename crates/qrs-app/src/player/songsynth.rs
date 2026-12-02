@@ -11,14 +11,22 @@
 //! - Otherwise (a full mix, or no matching stem): the song is turned down (`DUCK`) and the synth plays over it,
 //!   a little under the song's own loudness, since the guitar can't be taken out of a mixdown.
 //!
-//! A part, difficulty or sync offset change renders again; until it's ready the version playing plays on and the
+//! The part is played with its sound (new in this fork, plan item 14; `crate::sounds`): the plucked string built in,
+//! or a General MIDI sound from the sound set (a piano part on a piano, a sax part on a sax). Click "synth" by the
+//! key, or Shift+G, to pick another. A piano part takes the place of a piano stem the way a guitar part does a
+//! guitar's.
+//!
+//! A part, difficulty, sync offset or sound change renders again; until it's ready the version playing plays on and the
 //! key says "preparing". Switching it off puts the song back as it was. config.json `song_synth` remembers it.
 
 use std::sync::Arc;
+
+use eframe::egui;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
 use qrs_audio::decode::SongBuffer;
+use qrs_audio::gm::{OFFERED, Sound};
 use qrs_audio::stems::{StemMix, StemSet, effective_gains};
 
 use super::PlayerView;
@@ -40,6 +48,9 @@ struct Key {
     notes: usize,
     frames: usize,
     rate: u32,
+    /// The sound played with, and the sound set it comes from (None: the plucked string).
+    sound: Sound,
+    set: Option<std::path::PathBuf>,
 }
 
 /// The song buffer in the engine: the render it has in it and the stem mix it was made from.
@@ -95,6 +106,14 @@ pub struct SongSynth {
     pub mix_gen: u64,
     /// Screenshots: shown as this far prepared (no engine, no render).
     pub shot: Option<f32>,
+    /// The sound picked for the part on screen, and the sound set there is to play it (none: the plucked string
+    /// plays until there is one), as config.json had them this frame.
+    pub sound: Sound,
+    pub set: Option<std::path::PathBuf>,
+    /// The list of sounds is open, over this place (the words by the key).
+    pub menu: Option<egui::Rect>,
+    /// Screenshots: the list opens over the key as it is drawn.
+    pub menu_shot: bool,
 }
 
 /// config.json's key for it.
@@ -119,6 +138,7 @@ impl SongSynth {
 /// The stems that are the part: for bass the bass stem(s); for a guitar part the guitar stems, narrowed to the ones
 /// named for it when there are several (a "Lead" part and a "lead guitar" stem). `stems` is (id, name) each.
 pub fn part_stems(stems: &[(&str, &str)], part: &str, bass: bool) -> Vec<usize> {
+    let keys = !bass && matches!(qrs_audio::gm::default_for(part, ""), Sound::Gm(0..=7));
     let names: Vec<String> = stems
         .iter()
         .map(|(id, name)| format!("{id} {name}").to_lowercase())
@@ -128,6 +148,8 @@ pub fn part_stems(stems: &[(&str, &str)], part: &str, bass: bool) -> Vec<usize> 
         .filter(|&i| {
             if bass {
                 is(&names[i], &["bass"])
+            } else if keys {
+                is(&names[i], &["piano", "keys", "keyboard"])
             } else {
                 is(&names[i], &["guitar", "gtr"])
             }
@@ -301,7 +323,60 @@ impl PlayerView {
             notes: self.chart.glyphs.len(),
             frames,
             rate,
+            sound: if self.song_synth.set.is_some() {
+                self.song_synth.sound
+            } else {
+                Sound::Pluck
+            },
+            set: self
+                .song_synth
+                .set
+                .clone()
+                .filter(|_| self.song_synth.sound != Sound::Pluck),
         })
+    }
+
+    /// The sound the part plays with now, as said in a sentence: "Piano", or "the plucked string" (with why, when a
+    /// sound was picked that needs the sound set).
+    pub(super) fn synth_sound_words(&self) -> String {
+        let s = &self.song_synth;
+        match (s.sound, &s.set) {
+            (Sound::Pluck, _) => "the plucked string".into(),
+            (snd, Some(_)) => snd.name(),
+            (snd, None) => format!(
+                "the plucked string ({} needs a sound set: Settings \u{203a} Sound)",
+                snd.name()
+            ),
+        }
+    }
+
+    /// Pick the part's sound: "next" (Shift+G) or a sound's key ("gm:65"). Kept for this part of this song.
+    pub(super) fn pick_synth_sound(&mut self, st: &mut AppState, arg: &str) {
+        let cur = self.song_synth.sound;
+        let sound = if arg == "next" {
+            let i = OFFERED.iter().position(|(s, _)| *s == cur).map_or(0, |i| i + 1);
+            OFFERED[i % OFFERED.len()].0
+        } else {
+            match Sound::from_key(arg) {
+                Some(s) => s,
+                None => return,
+            }
+        };
+        crate::sounds::pick_sound(&mut st.config, &self.sid, &self.part_key, sound);
+        self.song_synth.sound = sound;
+        self.song_synth.menu = None;
+        if !self.song_synth.on {
+            self.song_synth.set(&mut st.config, true);
+        }
+        let words = if sound == Sound::Pluck || self.song_synth.set.is_some() {
+            sound.name()
+        } else {
+            format!(
+                "{} (plays as the plucked string until there's a sound set: Settings \u{203a} Sound)",
+                sound.name()
+            )
+        };
+        self.say("Synth sound: ", words);
     }
 
     /// What the key shows now.
@@ -345,11 +420,19 @@ impl PlayerView {
             self.say("The synth guitar needs the audio engine", "");
             return;
         }
+        let sound = self.synth_sound_words();
         let tail = match self.synth_how() {
-            (How::Stem, names) => format!("{} in place of the {} stem", self.part_name, names.join(" and ")),
-            (How::Over, _) => format!("{} over the song (its guitar can't be taken out)", self.part_name),
+            (How::Stem, names) => format!(
+                "{} on {sound}, in place of the {} stem",
+                self.part_name,
+                names.join(" and ")
+            ),
+            (How::Over, _) => format!(
+                "{} on {sound}, over the song (it can't be taken out of it)",
+                self.part_name
+            ),
         };
-        self.say("Synth guitar: ", tail);
+        self.say("Synth: ", tail);
     }
 
     /// The stem mixer changed: with the synth on, its version is mixed again (instead of the plain mix).
@@ -364,9 +447,21 @@ impl PlayerView {
 
     /// Every frame: renders the part when it changed, mixes it into the song when that's ready, and puts the song
     /// back when the synth goes off.
-    pub(super) fn update_song_synth(&mut self) {
+    pub(super) fn update_song_synth(&mut self, st: &AppState) {
         if self.song_synth.shot.is_some() || self.engine().is_none() {
             return;
+        }
+        // the part's sound and the sound set, as config.json has them now (a sound set fetched while the song is
+        // open is taken up at once)
+        self.song_synth.sound = crate::sounds::sound_for(
+            &st.config,
+            &self.sid,
+            &self.part_key,
+            &self.part_name,
+            self.chart.arr.is_bass,
+        );
+        if self.song_synth.on {
+            self.song_synth.set = crate::sounds::ready(&st.config, &st.data.root);
         }
         // a render done
         if let Some(r) = &self.song_synth.render {
@@ -446,6 +541,122 @@ impl PlayerView {
         }
     }
 
+    /// The list of sounds, over the synth key: two columns, the part's sound lit. A click picks one (and keeps it
+    /// for this part); Esc or a click elsewhere closes it.
+    pub(super) fn draw_sound_menu(&mut self, ui: &egui::Ui) {
+        use egui::{Align2, Pos2, Rect, Sense, pos2, vec2};
+        use qrs_ui::text::{self, Style};
+        use qrs_ui::theme::t;
+        use qrs_ui::units::px;
+        let Some(anchor) = self.song_synth.menu else {
+            return;
+        };
+        let ctx = ui.ctx().clone();
+        let th = t();
+        let rows = OFFERED.len().div_ceil(2);
+        let (pad, head, rh, cw) = (px(16.0), px(34.0), px(30.0), px(220.0));
+        let need_set = self.song_synth.set.is_none();
+        let foot = if need_set { px(40.0) } else { 0.0 };
+        let size = vec2(
+            2.0 * cw + 2.0 * pad + px(8.0),
+            head + rows as f32 * rh + foot + 2.0 * pad,
+        );
+        let screen = ctx.content_rect();
+        let x =
+            (anchor.max.x - size.x).clamp(screen.min.x + px(8.0), (screen.max.x - size.x - px(8.0)).max(0.0));
+        let y = (anchor.min.y - px(8.0) - size.y).max(screen.min.y + px(8.0));
+        let panel = Rect::from_min_size(pos2(x, y), size);
+        let mut picked: Option<Sound> = None;
+        let mut close = ctx.input(|i| i.key_pressed(egui::Key::Escape));
+        egui::Area::new(egui::Id::new("synth-sound-menu"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(panel.min)
+            .show(&ctx, |ui| {
+                let p = ui.painter().clone();
+                qrs_ui::paint::floating_opaque(&p, panel, Some(22.0));
+                text::caps(
+                    &p,
+                    "SYNTH SOUND",
+                    pos2(panel.min.x + pad + px(4.0), panel.min.y + pad + px(10.0)),
+                    12.0,
+                    th.caption,
+                    Align2::LEFT_CENTER,
+                    None,
+                );
+                text::draw(
+                    &p,
+                    &format!("for the {}  \u{b7}  Shift+G: the next one", self.part_name),
+                    pos2(panel.max.x - pad - px(4.0), panel.min.y + pad + px(10.0)),
+                    Align2::RIGHT_CENTER,
+                    Style::new(12.0, 500, th.caption),
+                    Some(2.0 * cw - px(130.0)),
+                );
+                for (i, (sound, name)) in OFFERED.iter().enumerate() {
+                    let (col, row) = (i / rows, i % rows);
+                    let r = Rect::from_min_size(
+                        pos2(
+                            panel.min.x + pad + col as f32 * (cw + px(8.0)),
+                            panel.min.y + pad + head + row as f32 * rh,
+                        ),
+                        vec2(cw, rh - px(2.0)),
+                    );
+                    let resp = ui.interact(r, egui::Id::new(("synth-sound", i)), Sense::click());
+                    let cur = *sound == self.song_synth.sound;
+                    if resp.hovered() || cur {
+                        qrs_ui::paint::raised(&p, r, Some(10.0), if cur { 4.0 } else { 2.0 }, qrs_ui::paint::Fill::Base, 0.0);
+                    }
+                    if resp.hovered() {
+                        ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                    }
+                    // (a General MIDI sound with no sound set plays as the plucked string: shown fainter)
+                    let faint = need_set && *sound != Sound::Pluck;
+                    let color = if cur {
+                        super::hud::Lit::Amber.color()
+                    } else if faint {
+                        th.caption
+                    } else {
+                        th.text
+                    };
+                    text::draw(
+                        &p,
+                        name,
+                        pos2(r.min.x + px(12.0), r.center().y),
+                        Align2::LEFT_CENTER,
+                        Style::new(13.0, if cur { 800 } else { 600 }, color),
+                        Some(cw - px(24.0)),
+                    );
+                    if resp.clicked() {
+                        picked = Some(*sound);
+                    }
+                }
+                if need_set {
+                    let line = "Piano and the others need a sound set: get GeneralUser GS in Settings \u{203a} Sound. \
+                                Until then the plucked string plays.";
+                    let mut ly = panel.max.y - pad - foot + px(6.0);
+                    for l in text::wrap(&ctx, line, Style::new(12.0, 500, th.text_2), 2.0 * cw).iter().take(2) {
+                        ly = text::draw(&p, l, pos2(panel.min.x + pad + px(4.0), ly), Align2::LEFT_TOP, Style::new(12.0, 500, th.text_2), None)
+                            .max
+                            .y;
+                    }
+                }
+            });
+        // a click outside the list and the key closes it
+        if ctx.input(|i| i.pointer.any_click())
+            && picked.is_none()
+            && ctx
+                .input(|i| i.pointer.interact_pos())
+                .is_some_and(|q: Pos2| !panel.contains(q) && !anchor.contains(q))
+        {
+            close = true;
+        }
+        if let Some(s) = picked {
+            self.acts.push(format!("synth_sound:{}", s.key()));
+            self.song_synth.menu = None;
+        } else if close {
+            self.song_synth.menu = None;
+        }
+    }
+
     fn start_part_render(&mut self, key: Key) {
         let Some(e) = self.engine() else { return };
         let notes = self.chart.synth_notes();
@@ -461,17 +672,38 @@ impl PlayerView {
             .name("qrs-song-synth".into())
             .spawn(move || {
                 let offset = k.offset_ms as f64 / 1000.0;
-                if let Some(v) = qrs_audio::synth::render_part(
-                    &notes,
-                    &opens,
-                    bass,
-                    Some(tone),
-                    k.rate,
-                    k.frames,
-                    offset,
-                    &c,
-                    &p,
-                ) {
+                // the part's sound from the sound set; the plucked string when it has none, or the set can't be read
+                let gm = match (k.sound, &k.set) {
+                    (Sound::Gm(prog), Some(path)) => crate::sounds::load(path).ok().map(|set| {
+                        qrs_audio::gm::render_part(
+                            &notes,
+                            &opens,
+                            &set,
+                            prog,
+                            Some(tone),
+                            k.rate,
+                            k.frames,
+                            offset,
+                            &c,
+                            &p,
+                        )
+                    }),
+                    _ => None,
+                };
+                let v = gm.unwrap_or_else(|| {
+                    qrs_audio::synth::render_part(
+                        &notes,
+                        &opens,
+                        bass,
+                        Some(tone),
+                        k.rate,
+                        k.frames,
+                        offset,
+                        &c,
+                        &p,
+                    )
+                });
+                if let Some(v) = v {
                     let _ = tx.send(v);
                 }
             });
@@ -513,6 +745,17 @@ mod tests {
         assert_eq!(part_stems(&two, "Combo", false), [0, 1]);
         assert!(part_stems(&[("other", "Other")], "Lead", false).is_empty());
         assert!(part_stems(&two, "Bass", true).is_empty());
+        // a piano part (either hand) takes the piano stem, never a guitar's
+        let six = [
+            ("guitar", "Guitar"),
+            ("piano", "Piano"),
+            ("bass", "Bass"),
+            ("other", "Other"),
+        ];
+        assert_eq!(part_stems(&six, "Piano RH (concert)", false), [1]);
+        assert_eq!(part_stems(&six, "Piano LH", false), [1]);
+        assert_eq!(part_stems(&six, "Keys", false), [1]);
+        assert_eq!(part_stems(&six, "Lead", false), [0]);
     }
 
     fn info(id: &str) -> StemInfo {
