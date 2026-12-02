@@ -24,6 +24,7 @@ use crate::state::AppState;
 mod lessons;
 pub mod levels;
 mod licks;
+pub mod charts;
 pub mod online;
 
 // -- the Python app's whole pixels ----------------------------------------------------------------------------------
@@ -560,6 +561,8 @@ pub struct LibView {
     pub text_box: Option<TextBox>,
     /// The Find a song online panel, when it is up (new in this fork).
     pub online: Option<online::Finder>,
+    /// The Add chord charts panel, when it is up (new in this fork).
+    pub charts: Option<charts::Charts>,
     grow: HashMap<String, f32>,
     sel_song: Option<usize>,
     sel_since: Instant,
@@ -633,6 +636,7 @@ impl Default for LibView {
             rows_of: 0,
             text_box: None,
             online: None,
+            charts: None,
             grow: HashMap::new(),
             sel_song: None,
             sel_since: Instant::now(),
@@ -1130,6 +1134,7 @@ impl LibView {
             "settings" => self.reqs.push(Req::Settings("audio")),
             "add_song" => self.reqs.push(Req::AddSong),
             "find_online" => self.open_online(st, None),
+            "chord_charts" => self.open_charts(st, None),
             "find_beats" => {
                 if let Some(g) = song {
                     self.reqs.push(Req::FindBeats { g });
@@ -1255,6 +1260,10 @@ impl LibView {
             self.handle_online(st, ev);
             return true;
         }
+        if self.charts.is_some() {
+            self.handle_charts(st, ev);
+            return true;
+        }
         if self.text_box.is_some() {
             self.handle_text(st, ev);
             return true;
@@ -1334,6 +1343,7 @@ impl LibView {
                     Key::F5 => self.act(st, area, "rescan"),
                     Key::O if ctrl => self.act(st, area, "add_song"),
                     Key::F if ctrl => self.act(st, area, "find_online"),
+                    Key::I if ctrl => self.act(st, area, "chord_charts"),
                     _ => return false,
                 }
                 self.sel = self.sel.min(self.items.len().saturating_sub(1));
@@ -1528,7 +1538,11 @@ impl LibView {
 
     /// A dialog (picker, playlist menu, name box) is up.
     pub fn has_dialog(&self) -> bool {
-        self.picker.is_some() || self.menu.is_some() || self.text_box.is_some() || self.online.is_some()
+        self.picker.is_some()
+            || self.menu.is_some()
+            || self.text_box.is_some()
+            || self.online.is_some()
+            || self.charts.is_some()
     }
 
     /// The page, its dialogs, or both (glass dialogs go over a captured copy of the page, see `App::pages`).
@@ -1690,6 +1704,9 @@ impl LibView {
         if self.online.is_some() {
             self.draw_online(ui, st, area);
         }
+        if self.charts.is_some() {
+            self.draw_charts(ui, st, area);
+        }
         if self.text_box.is_some() {
             self.draw_text_box(ui, st, area);
         }
@@ -1753,7 +1770,8 @@ impl LibView {
             // (the song engine's: the selected song's beats and bar lines found again from its audio)
             // (a song found on YouTube or SoundCloud, downloaded by the song engine and added)
             right.insert(1, ("Find online", vec!["Ctrl", "F"], "find_online", "dim"));
-            right.insert(2, ("Find the beats", vec![], "find_beats", "dim"));
+            right.insert(2, ("Chord charts", vec!["Ctrl", "I"], "chord_charts", "dim"));
+            right.insert(3, ("Find the beats", vec![], "find_beats", "dim"));
         }
         let h = px(46.0);
         let cy = centery(bar);
@@ -3639,6 +3657,7 @@ fn static_str(s: &str) -> &'static str {
         "rescan" => "rescan",
         "add_song" => "add_song",
         "find_online" => "find_online",
+        "chord_charts" => "chord_charts",
         "find_beats" => "find_beats",
         "fullscreen" => "fullscreen",
         "settings" => "settings",
