@@ -888,6 +888,22 @@ impl FeedpakPackage {
     }
 
     // -- audio and art ---------------------------------------------------------------------------------
+    /// A part's kind as the manifest names it ("guitar", "bass", "chords", ...; "" when it names none).
+    pub fn part_kind(&self, info: &ArrangementInfo) -> String {
+        vstr(self.entry_for(info).get("type")).trim().to_lowercase()
+    }
+
+    /// The song's chord chart (new in this fork): its `chords` part, when it has one that reads.
+    pub fn chord_part(&mut self) -> Option<crate::ireal::ChordPart> {
+        let file = self
+            .entries()
+            .into_iter()
+            .find(|e| vstr(e.get("type")).trim().eq_ignore_ascii_case("chords"))
+            .map(|e| vstr(e.get("file")))?;
+        let v = self.read_json(&file).ok()?;
+        crate::ireal::ChordPart::from_json(&v).ok()
+    }
+
     pub fn stems(&self) -> Vec<Map<String, Value>> {
         dicts(self.manifest.get("stems"))
             .into_iter()

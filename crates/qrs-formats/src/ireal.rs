@@ -1246,3 +1246,409 @@ fn ireal_outliers() {
         }
     }
 }
+
+// -- a chart as a feedpak part ---------------------------------------------------------------------------------------
+
+/// A bar of a chord-chart part, on the song's clock.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PartBar {
+    /// Seconds from the song's start.
+    pub time: f64,
+    pub beats: u8,
+    /// The note a beat is (4: a quarter, 8: an eighth).
+    pub unit: u8,
+    /// The bar as written in the chart.
+    pub written: usize,
+    /// The chorus it's in, from 1.
+    pub chorus: u32,
+    pub section: Option<String>,
+    /// Its chords and when each starts, in seconds (empty: the chord before goes on).
+    pub chords: Vec<(f64, Chord)>,
+}
+
+/// A chord chart as a feedpak part (`"type": "chords"`, its file `chords.json`): the chart as iReal wrote it, and
+/// its form spelled out, chorus after chorus, on a clock of `bpm` quarter notes a minute.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ChordPart {
+    pub chart: Chart,
+    pub bpm: f64,
+    pub choruses: u32,
+    /// Seconds of count-in before the first bar (one bar's worth, so the first chord isn't at 0).
+    pub lead_in: f64,
+    pub bars: Vec<PartBar>,
+}
+
+impl ChordPart {
+    /// The chart spelled out `choruses` times at `bpm`, after a bar's lead-in.
+    pub fn new(chart: &Chart, bpm: f64, choruses: u32) -> Result<ChordPart, String> {
+        let written = chart.bars()?;
+        let form = spell(&written);
+        if form.is_empty() {
+            return Err("its form has no bars".into());
+        }
+        let bpm = if bpm > 10.0 {
+            bpm
+        } else {
+            style_tempo(&chart.style) as f64
+        };
+        let quarter = 60.0 / bpm;
+        let beat_len = |unit: u8| quarter * 4.0 / unit.max(1) as f64;
+        let first = form[0].time;
+        let lead_in = first.0 as f64 * beat_len(first.1);
+        let mut t = lead_in;
+        let mut bars = Vec::new();
+        for chorus in 1..=choruses.max(1) {
+            for p in &form {
+                let bl = beat_len(p.time.1);
+                bars.push(PartBar {
+                    time: t,
+                    beats: p.time.0,
+                    unit: p.time.1,
+                    written: p.written,
+                    chorus,
+                    section: p.section.clone(),
+                    chords: p
+                        .chords
+                        .iter()
+                        .map(|(b, c)| (t + *b as f64 * bl, c.clone()))
+                        .collect(),
+                });
+                t += p.time.0 as f64 * bl;
+            }
+        }
+        Ok(ChordPart {
+            chart: chart.clone(),
+            bpm,
+            choruses: choruses.max(1),
+            lead_in,
+            bars,
+        })
+    }
+
+    /// The song's length: its bars and two seconds after.
+    pub fn duration(&self) -> f64 {
+        self.bars
+            .last()
+            .map(|b| b.time + b.beats as f64 * 60.0 / self.bpm * 4.0 / b.unit.max(1) as f64)
+            .unwrap_or(0.0)
+            + 2.0
+    }
+
+    /// The bar playing at song time `t` (None before the first and after the last).
+    pub fn bar_at(&self, t: f64) -> Option<usize> {
+        let i = self.bars.partition_point(|b| b.time <= t);
+        (i > 0 && t < self.duration() - 2.0).then(|| i - 1)
+    }
+
+    /// The chord sounding at song time `t`: the last one started at or before it.
+    pub fn chord_at(&self, t: f64) -> Option<&Chord> {
+        self.bars
+            .iter()
+            .take_while(|b| b.time <= t)
+            .flat_map(|b| b.chords.iter())
+            .take_while(|(ct, _)| *ct <= t)
+            .last()
+            .map(|(_, c)| c)
+    }
+
+    pub fn to_json(&self) -> serde_json::Value {
+        use serde_json::json;
+        let c = &self.chart;
+        json!({
+            "version": 1,
+            "source": "ireal",
+            "title": c.title,
+            "composer": c.composer,
+            "style": c.style,
+            "key": c.key,
+            "comp_style": c.comp_style,
+            "chart_bpm": c.bpm,
+            "chart_repeats": c.repeats,
+            // the chart as iReal wrote it, so a better reader can read it again
+            "progression": c.progression,
+            "bpm": self.bpm,
+            "choruses": self.choruses,
+            "lead_in": self.lead_in,
+            "bars": self.bars.iter().map(|b| {
+                let mut m = json!({
+                    "time": (b.time * 1000.0).round() / 1000.0,
+                    "ts": [b.beats, b.unit],
+                    "written": b.written,
+                    "chorus": b.chorus,
+                    "chords": b.chords.iter().map(|(t, ch)| json!({
+                        "time": (t * 1000.0).round() / 1000.0,
+                        "chord": ch.text(),
+                    })).collect::<Vec<_>>(),
+                });
+                if let Some(s) = &b.section {
+                    m["section"] = json!(s);
+                }
+                m
+            }).collect::<Vec<_>>(),
+        })
+    }
+
+    pub fn from_json(v: &serde_json::Value) -> Result<ChordPart, String> {
+        let s = |k: &str| v.get(k).and_then(|x| x.as_str()).unwrap_or_default().to_string();
+        let n = |k: &str| v.get(k).and_then(|x| x.as_f64()).unwrap_or(0.0);
+        let chart = Chart {
+            title: s("title"),
+            composer: s("composer"),
+            style: s("style"),
+            key: s("key"),
+            comp_style: s("comp_style"),
+            bpm: n("chart_bpm") as u32,
+            repeats: n("chart_repeats") as u32,
+            progression: s("progression"),
+        };
+        let mut bars = Vec::new();
+        for b in v
+            .get("bars")
+            .and_then(|x| x.as_array())
+            .ok_or("chords.json has no bars")?
+        {
+            let ts = b.get("ts").and_then(|x| x.as_array());
+            let tsn = |i: usize, d: u8| {
+                ts.and_then(|a| a.get(i))
+                    .and_then(|x| x.as_u64())
+                    .map_or(d, |x| x as u8)
+            };
+            let mut chords = Vec::new();
+            for c in b.get("chords").and_then(|x| x.as_array()).into_iter().flatten() {
+                let text = c.get("chord").and_then(|x| x.as_str()).unwrap_or_default();
+                let t = c.get("time").and_then(|x| x.as_f64()).unwrap_or(0.0);
+                let ch = if text == "n" {
+                    Chord::no_chord()
+                } else {
+                    let cs: Vec<char> = text.chars().collect();
+                    match cs.first() {
+                        Some('A'..='G') => match read_chord(&cs) {
+                            (Some(ch), _) => ch,
+                            _ => continue,
+                        },
+                        _ => continue,
+                    }
+                };
+                chords.push((t, ch));
+            }
+            bars.push(PartBar {
+                time: b.get("time").and_then(|x| x.as_f64()).unwrap_or(0.0),
+                beats: tsn(0, 4),
+                unit: tsn(1, 4),
+                written: b.get("written").and_then(|x| x.as_u64()).unwrap_or(0) as usize,
+                chorus: b.get("chorus").and_then(|x| x.as_u64()).unwrap_or(1) as u32,
+                section: b.get("section").and_then(|x| x.as_str()).map(str::to_string),
+                chords,
+            });
+        }
+        Ok(ChordPart {
+            chart,
+            bpm: n("bpm").max(1.0),
+            choruses: n("choruses").max(1.0) as u32,
+            lead_in: n("lead_in"),
+            bars,
+        })
+    }
+
+    /// The song's timeline (`song_timeline.json`): every beat, each bar's first numbered, and a section at each
+    /// rehearsal mark.
+    pub fn timeline_json(&self) -> serde_json::Value {
+        use serde_json::json;
+        let quarter = 60.0 / self.bpm;
+        let mut beats = Vec::new();
+        // the lead-in's beats (no bar number: they come before bar 1)
+        let first = self.bars.first().map_or((4, 4), |b| (b.beats, b.unit));
+        let bl0 = quarter * 4.0 / first.1.max(1) as f64;
+        for k in 0..first.0 {
+            beats.push(json!({"time": (k as f64 * bl0 * 1000.0).round() / 1000.0, "measure": -1}));
+        }
+        let mut sections = Vec::new();
+        for (i, b) in self.bars.iter().enumerate() {
+            let bl = quarter * 4.0 / b.unit.max(1) as f64;
+            for k in 0..b.beats {
+                let t = ((b.time + k as f64 * bl) * 1000.0).round() / 1000.0;
+                beats.push(json!({"time": t, "measure": if k == 0 { (i + 1) as i64 } else { -1 }}));
+            }
+            let mark = b
+                .section
+                .clone()
+                .or_else(|| (i == 0 || b.chorus != self.bars[i - 1].chorus).then(|| "A".to_string()));
+            if let Some(name) = mark {
+                let name = if b.chorus > 1 && (i == 0 || b.chorus != self.bars[i - 1].chorus) {
+                    format!("Chorus {}", b.chorus)
+                } else {
+                    name
+                };
+                sections.push(json!({"name": name, "number": sections.len() + 1, "time": b.time}));
+            }
+        }
+        json!({
+            "version": 1,
+            "tempos": [{"time": 0.0, "bpm": self.bpm}],
+            "time_signatures": [{"time": 0.0, "ts": [first.0, first.1]}],
+            "beats": beats,
+            "sections": sections,
+        })
+    }
+}
+
+/// A file name made safe from a title: letters, digits, spaces and a few marks kept.
+fn safe_name(s: &str) -> String {
+    let t: String = s
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() || " -_'(),.&".contains(c) {
+                c
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    let t = t.trim().trim_matches('.').to_string();
+    if t.is_empty() {
+        "Chart".into()
+    } else {
+        t.chars().take(80).collect()
+    }
+}
+
+/// The folder a chart is written to in `dir`: "Title - Composer (chords).feedpak".
+pub fn feedpak_path(chart: &Chart, dir: &std::path::Path) -> std::path::PathBuf {
+    let who = chart.composer_display();
+    let name = if who.is_empty() {
+        format!("{} (chords).feedpak", safe_name(&chart.title_display()))
+    } else {
+        format!(
+            "{} - {} (chords).feedpak",
+            safe_name(&chart.title_display()),
+            safe_name(&who)
+        )
+    };
+    dir.join(name)
+}
+
+/// Write a chord-chart song into `dir` as a feedpak folder: its manifest, the part (`chords.json`) and the
+/// timeline. Refuses when the folder is there already (the song is in the library).
+pub fn write_feedpak(part: &ChordPart, dir: &std::path::Path) -> Result<std::path::PathBuf, String> {
+    use serde_json::json;
+    let path = feedpak_path(&part.chart, dir);
+    if path.exists() {
+        return Err(format!(
+            "{} is in your library already",
+            part.chart.title_display()
+        ));
+    }
+    let c = &part.chart;
+    let manifest = json!({
+        "feedpak_version": "1.19.0",
+        "title": c.title_display(),
+        "artist": c.composer_display(),
+        "duration": (part.duration() * 1000.0).round() / 1000.0,
+        "arrangements": [{
+            "id": "chords",
+            "name": "Chords",
+            "type": "chords",
+            "file": "chords.json",
+        }],
+        "song_timeline": "song_timeline.json",
+        "chart_source": {"format": "ireal", "style": c.style, "key": c.key},
+    });
+    let yaml = serde_norway::to_string(&manifest).map_err(|e| e.to_string())?;
+    let tmp = path.with_extension("feedpak.part");
+    let _ = std::fs::remove_dir_all(&tmp);
+    let write = || -> std::io::Result<()> {
+        std::fs::create_dir_all(&tmp)?;
+        std::fs::write(tmp.join("manifest.yaml"), yaml.as_bytes())?;
+        std::fs::write(
+            tmp.join("chords.json"),
+            serde_json::to_vec_pretty(&part.to_json())?,
+        )?;
+        std::fs::write(
+            tmp.join("song_timeline.json"),
+            serde_json::to_vec(&part.timeline_json())?,
+        )?;
+        std::fs::rename(&tmp, &path)
+    };
+    write().map_err(|e| {
+        let _ = std::fs::remove_dir_all(&tmp);
+        format!("couldn't write {}: {e}", path.display())
+    })?;
+    Ok(path)
+}
+
+#[cfg(test)]
+mod part_tests {
+    use super::*;
+
+    fn chart() -> Chart {
+        Chart {
+            title: "Made Up Blues, The".into(),
+            composer: "Tester Ann".into(),
+            style: "Medium Swing".into(),
+            key: "F".into(),
+            comp_style: String::new(),
+            bpm: 0,
+            repeats: 0,
+            progression: "*A{T44F7 |Bb7 |F7 |C-7 F7 |Bb7 |Bo7 |F7 |D7 |G-7 |C7 |F7 D7 |G-7 C7 }".into(),
+        }
+    }
+
+    #[test]
+    fn a_chart_becomes_bars_on_a_clock() {
+        let p = ChordPart::new(&chart(), 0.0, 2).unwrap();
+        // no tempo in the chart: the style's (Medium Swing, 140); a 12-bar repeat twice a chorus, two choruses
+        assert_eq!(p.bpm, 140.0);
+        assert_eq!(p.bars.len(), 48);
+        let bar = 4.0 * 60.0 / 140.0;
+        assert!((p.lead_in - bar).abs() < 1e-9);
+        assert!((p.bars[1].time - 2.0 * bar).abs() < 1e-9);
+        assert_eq!((p.bars[24].chorus, p.bars[24].written), (2, 0));
+        // "C-7 F7": F7 on beat 3
+        let b = &p.bars[3];
+        assert!((b.chords[1].0 - (b.time + 2.0 * 60.0 / 140.0)).abs() < 1e-9);
+        assert_eq!(p.chord_at(b.time + 1.0).map(Chord::text).as_deref(), Some("F7"));
+        assert_eq!(p.bar_at(0.1), None);
+        assert_eq!(p.bar_at(p.bars[5].time + 0.01), Some(5));
+        assert!((p.duration() - (bar + 48.0 * bar + 2.0)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_chord_chart_song_is_written_and_read_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = ChordPart::new(&chart(), 120.0, 1).unwrap();
+        let path = write_feedpak(&p, dir.path()).unwrap();
+        assert_eq!(
+            path.file_name().unwrap().to_string_lossy(),
+            "The Made Up Blues - Ann Tester (chords).feedpak"
+        );
+        // in the library once
+        assert!(write_feedpak(&p, dir.path()).unwrap_err().contains("already"));
+        let v: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(path.join("chords.json")).unwrap()).unwrap();
+        let back = ChordPart::from_json(&v).unwrap();
+        assert_eq!(back.chart, p.chart);
+        assert_eq!(back.bars.len(), p.bars.len());
+        assert_eq!(
+            back.bars[3].chords.iter().map(|c| c.1.text()).collect::<Vec<_>>(),
+            ["C-7", "F7"]
+        );
+        assert!((back.bars[3].chords[1].0 - p.bars[3].chords[1].0).abs() < 1e-3);
+        // the feedpak opens: its title, the chords part listed, its beats and sections read from the timeline
+        let mut pk = crate::feedpak::FeedpakPackage::open(&path).unwrap();
+        assert_eq!(
+            (pk.title(), pk.artist()),
+            ("The Made Up Blues".to_string(), "Ann Tester".to_string())
+        );
+        let info = pk
+            .arrangements
+            .iter()
+            .find(|a| a.key == "chords")
+            .cloned()
+            .unwrap();
+        let arr = pk.load(&info, 1.0).unwrap();
+        assert!(arr.notes.is_empty() && arr.chords.is_empty());
+        // (bar numbers are 1-based in the file, 0-based once read; the lead-in's beats have none)
+        assert_eq!(arr.beats.iter().filter(|b| b.measure >= 0).count(), 24);
+        assert_eq!(pk.chord_part().unwrap().bars.len(), 24);
+    }
+}
