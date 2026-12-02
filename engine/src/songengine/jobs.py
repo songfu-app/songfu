@@ -41,6 +41,10 @@ class Job:
     # what it is about, for the log: a file's or a song's name
     subject: str = ""
     started: float | None = None
+    # notes written so far, by stem, while a transcription runs (the app shows them arriving: plan item 13), and how
+    # far each stem has been written (0..1)
+    notes: dict[str, list] = field(default_factory=dict)
+    notes_done: dict[str, float] = field(default_factory=dict)
     _cancel: threading.Event = field(default_factory=threading.Event, repr=False)
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
@@ -55,6 +59,12 @@ class Job:
                 self.progress = max(0.0, min(1.0, float(progress)))
             if message is not None:
                 self.message = message
+
+    def add_notes(self, stem: str, notes: list, done: float) -> None:
+        """Publish a stem's notes written so far (start, end, pitch, loudness each), and how far it is."""
+        with self._lock:
+            self.notes.setdefault(stem, []).extend([round(a, 3), round(b, 3), int(p), round(v, 2)] for a, b, p, v in notes)
+            self.notes_done[stem] = max(0.0, min(1.0, float(done)))
 
     @property
     def cancelled(self) -> bool:
@@ -72,6 +82,7 @@ class Job:
                 "result": self.result,
                 "created": self.created,
                 "finished": self.finished,
+                **({"notes": self.notes, "notes_done": self.notes_done} if self.notes_done else {}),
             }
 
 
@@ -82,6 +93,7 @@ KINDS = {
     "beats_undo": "Undo the beats",
     "tags": "Read the tags",
     "download": "Download",
+    "transcribe": "Write the notes",
 }
 
 

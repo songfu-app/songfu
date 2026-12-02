@@ -3,6 +3,7 @@
     GET    /v1/health            is it up, which version, are the models installed, is it busy
     GET    /v1/models            what does each step, with its licence
     POST   /v1/jobs              start a job: {"kind": "import", "source": path, "out_dir": path, "options": {...}}
+                                              {"kind": "transcribe", "pack": path, "options": {"notes_model": ...}}
                                               {"kind": "beats", "pack": path}   {"kind": "beats_undo", "pack": path}
                                               {"kind": "tags", "pack": path, "source": path of an audio file}
                                               {"kind": "download", "url": a search result's address, "out_dir": path}
@@ -125,6 +126,11 @@ class Engine:
             if not isinstance(url, str) or online.site_of(url) is None:
                 raise JobError("a download needs the address of a YouTube or SoundCloud page")
             return self.jobs.submit(kind, lambda j: online.download(j, url, out_dir, self.steps.fetch), {"site": online.site_of(url)}, subject=url)
+        if kind == "transcribe":
+            from . import transcribe
+
+            p = path("pack")
+            return self.jobs.submit(kind, lambda j: transcribe.transcribe(j, p, options, self.steps), {"pack": p.name}, subject=p.name)
         if kind == "tags":
             p, source = path("pack"), path("source")
             return self.jobs.submit(kind, lambda j: pipeline.read_tags_into(j, p, source), {"pack": p.name}, subject=p.name)

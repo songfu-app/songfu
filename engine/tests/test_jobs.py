@@ -19,7 +19,8 @@ def test_a_log_line_says_when_what_which_song_and_who():
     # this machine's own job, with no name known: neither is made up
     assert log_line(Job(id="b", kind="beats", params={}), "received", at) == "10:42:07  Find the beats: received"
     # a kind added later is named as it is
-    assert log_line(Job(id="c", kind="transcribe", params={}), "received", at).startswith("10:42:07  transcribe: ")
+    assert log_line(Job(id="c", kind="transcribe", params={}), "received", at) == "10:42:07  Write the notes: received"
+    assert log_line(Job(id="d", kind="mystery", params={}), "received", at).startswith("10:42:07  mystery: ")
 
 
 def test_how_a_job_ended_says_how_long_it_worked_and_waited():

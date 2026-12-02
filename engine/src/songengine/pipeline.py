@@ -31,6 +31,8 @@ class Steps:
     # yt-dlp, for the online search and download (None: the real one)
     search: Callable[[str, dict], dict] | None = None
     fetch: Callable[[str, dict], dict] | None = None
+    # a notes model: (mono audio, sample rate, stem) -> notes (None: the model the job chose)
+    notes: Callable[..., list] | None = None
 
     def separator(self):
         if self.separate is not None:
@@ -48,7 +50,10 @@ class Steps:
 def models_installed() -> dict[str, bool]:
     import importlib.util
 
-    return {name: importlib.util.find_spec(mod) is not None for name, mod in (("demucs", "demucs"), ("beat_this", "beat_this"))}
+    return {
+        name: importlib.util.find_spec(mod) is not None
+        for name, mod in (("demucs", "demucs"), ("beat_this", "beat_this"), ("basic_pitch", "basic_pitch"))
+    } | {"muscriptor_server": True}
 
 
 def _need(model: str, installed: dict[str, bool]) -> None:

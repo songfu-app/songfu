@@ -23,6 +23,15 @@ models = [
     "torch>=2.4; sys_platform != 'darwin'",
     "torchaudio>=2.4; sys_platform != 'darwin'",
 ]
+# Writing the notes: Basic Pitch (Apache-2.0) on ONNX Runtime (MIT). Its TensorFlow is left out (below): it has no
+# build for this Python, and ONNX runs the same model.
+notes = [
+    "basic-pitch==0.4.0",
+    "onnxruntime>=1.20",
+    "pretty-midi>=0.2.10",
+    # (resampy, which Basic Pitch resamples with, imports pkg_resources: setuptools before 81 still has it)
+    "setuptools>=70,<81",
+]
 online = [
     "yt-dlp[deno]>=2026.11.23",
     # (yt-dlp's `deno` extra: Deno itself, MIT, installed beside this Python.) And the scripts that answer YouTube's
@@ -32,6 +41,23 @@ online = [
 
 [project.scripts]
 songengine = "songengine.cli:main"
+
+# Basic Pitch 0.4.0 asks for TensorFlow (or CoreML, or TFLite) to run its model, and TensorFlow's versions it allows
+# have no build for Python 3.12. It runs the same model with ONNX Runtime (the `notes` extra above), so its needs are
+# given here without them: the rest of its own list, as published.
+[[tool.uv.dependency-metadata]]
+name = "basic-pitch"
+version = "0.4.0"
+requires-dist = [
+    "librosa>=0.8.0",
+    "mir-eval>=0.6",
+    "numpy>=1.18",
+    "pretty-midi>=0.2.9",
+    "resampy>=0.2.2,<0.4.3",
+    "scikit-learn",
+    "scipy>=1.4.1",
+    "typing-extensions",
+]
 
 [dependency-groups]
 dev = ["pytest>=8.0"]

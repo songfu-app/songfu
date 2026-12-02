@@ -42,7 +42,7 @@ def test_health_and_models(server):
     status, body = call(server, "GET", "/v1/models")
     assert status == 200
     defaults = [m for m in body["models"] if m["default"]]
-    assert {m["step"] for m in defaults} == {"stems", "beats"}
+    assert {m["step"] for m in defaults} == {"stems", "beats", "notes"}
     assert all(m["commercial"] for m in defaults), "every default must allow commercial use"
     assert all("licence" in m and "installed" in m for m in body["models"])
 
