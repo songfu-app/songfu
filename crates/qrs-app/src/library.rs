@@ -325,6 +325,10 @@ pub enum Req {
     AddOnline(qrs_engine::Hit),
     /// Add a song from an audio file: the file picker, then the song is made (`crate::addsong`).
     AddSong,
+    /// Write the notes of row g's song (new in this fork).
+    WriteNotes {
+        g: usize,
+    },
     /// Find the beats of row g's song with the song engine (`crate::enginejobs`).
     FindBeats {
         g: usize,
@@ -1165,6 +1169,11 @@ impl LibView {
                     self.reqs.push(Req::FindBeats { g });
                 }
             }
+            "write_notes" => {
+                if let Some(g) = song {
+                    self.reqs.push(Req::WriteNotes { g });
+                }
+            }
             "fullscreen" => self.reqs.push(Req::Fullscreen),
             "lick_open" => self.open_lick(st),
             "lick_delete" => self.delete_lick(st),
@@ -1843,6 +1852,7 @@ impl LibView {
             right.insert(1, ("Find online", vec!["Ctrl", "F"], "find_online", "dim"));
             right.insert(2, ("Chord charts", vec!["Ctrl", "I"], "chord_charts", "dim"));
             right.insert(3, ("Find the beats", vec![], "find_beats", "dim"));
+            right.insert(4, ("Write the notes", vec![], "write_notes", "dim"));
         }
         let h = px(46.0);
         let cy = centery(bar);
@@ -3741,6 +3751,7 @@ fn static_str(s: &str) -> &'static str {
         "find_online" => "find_online",
         "chord_charts" => "chord_charts",
         "find_beats" => "find_beats",
+        "write_notes" => "write_notes",
         "fullscreen" => "fullscreen",
         "settings" => "settings",
         "lick_open" => "lick_open",

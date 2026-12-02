@@ -38,6 +38,9 @@ pub const KEY_WORKER: &str = "engine_worker";
 /// The model chosen for a step (absent: the engine's default, which always allows commercial use).
 pub const KEY_STEM_MODEL: &str = "engine_stem_model";
 pub const KEY_BEAT_MODEL: &str = "engine_beat_model";
+/// config.json: the model that writes the notes, and a MuScriptor server's address (new in this fork).
+pub const KEY_NOTES_MODEL: &str = "engine_notes_model";
+pub const KEY_MUSCRIPTOR: &str = "muscriptor_url";
 /// The ids of models licensed for non-commercial use only that the person agreed to use.
 pub const KEY_NONCOMMERCIAL_OK: &str = "engine_noncommercial_ok";
 
@@ -56,6 +59,8 @@ pub enum Kind {
     Beats(PathBuf),
     /// A song's own beats put back.
     BeatsUndo,
+    /// The notes of a song's stems written as parts (the pack's path).
+    Transcribe(PathBuf),
     /// A song found online: its audio is downloaded, then it is made like any other (kept for Add as a copy).
     Online {
         hit: qrs_engine::Hit,
@@ -123,6 +128,7 @@ impl View {
             (Phase::Done { .. }, Kind::Import { .. } | Kind::Online { .. }) => "ADDED TO YOUR LIBRARY".into(),
             (Phase::Done { .. }, Kind::Beats(_)) => "BEATS FOUND".into(),
             (Phase::Done { .. }, Kind::BeatsUndo) => "ITS OWN BEATS ARE BACK".into(),
+            (Phase::Done { .. }, Kind::Transcribe(_)) => "NOTES WRITTEN".into(),
             (Phase::AlreadyThere, _) => "ALREADY IN YOUR LIBRARY".into(),
             (Phase::Failed(_), _) => "DIDN'T WORK".into(),
             (Phase::Cancelled, _) => "CANCELLED".into(),
@@ -304,6 +310,7 @@ fn follow_local(h: &Handle, client: &Client, mut job: Job, place: &str) {
     let mut misses = 0;
     loop {
         h.set(phase_of(&job, place));
+        take_notes(&job);
         if job.state.finished() {
             if job.state == State::Done {
                 RESCAN.store(true, Ordering::Release);
@@ -750,6 +757,80 @@ pub fn find_beats(cfg: &Config, pack: &Path, title: &str, ctx: egui::Context) ->
     )
 }
 
+/// Write the notes of a song's stems as parts, on this computer's engine. The notes are kept as they arrive, for
+/// the piano roll (`live_notes`).
+pub fn transcribe(cfg: &Config, pack: &Path, title: &str, ctx: egui::Context) -> u64 {
+    let p = pack.to_string_lossy().into_owned();
+    let mut options = serde_json::json!({"noncommercial_ok": agreed(cfg)});
+    if let Some(m) = chosen_model(cfg, "notes") {
+        options["notes_model"] = m.into();
+    }
+    let url = cfg.str(KEY_MUSCRIPTOR, "");
+    if !url.trim().is_empty() {
+        options["muscriptor_url"] = url.trim().into();
+    }
+    let pack = pack.to_path_buf();
+    local_job(
+        cfg,
+        Kind::Transcribe(pack.clone()),
+        title.to_string(),
+        ctx,
+        move |c| {
+            let job = c.transcribe(&p, options)?;
+            let mut live = lock(&LIVE);
+            live.retain(|l| l.pack != pack);
+            live.push(Live {
+                job: job.id.clone(),
+                pack,
+                notes: Default::default(),
+                done: Default::default(),
+                finished: false,
+            });
+            Ok(job)
+        },
+    )
+}
+
+/// A transcription's notes as they arrive (plan item 13): kept until the next one of the same song.
+#[derive(Clone, Debug, Default)]
+pub struct Live {
+    pub job: String,
+    pub pack: PathBuf,
+    /// By stem: [start, end, MIDI pitch, loudness] each (shared: the roll reads it every frame).
+    pub notes: std::sync::Arc<std::collections::HashMap<String, Vec<[f64; 4]>>>,
+    /// How far each stem has been written, 0 to 1.
+    pub done: std::collections::HashMap<String, f64>,
+    pub finished: bool,
+}
+
+static LIVE: Mutex<Vec<Live>> = Mutex::new(Vec::new());
+
+/// The notes written so far for the song in `pack`, when a transcription of it ran in this session.
+pub fn live_notes(pack: &Path) -> Option<Live> {
+    lock(&LIVE).iter().find(|l| l.pack == pack).cloned()
+}
+
+/// A polled job's notes into the store.
+fn take_notes(job: &Job) {
+    if job.notes_done.is_empty() && !job.state.finished() {
+        return;
+    }
+    if let Some(l) = lock(&LIVE).iter_mut().find(|l| l.job == job.id) {
+        if !job.notes_done.is_empty() {
+            l.notes = std::sync::Arc::new(job.notes.clone());
+            l.done = job.notes_done.clone();
+        }
+        l.finished = job.state.finished();
+    }
+}
+
+/// Screenshots and tests: notes as a transcription half done would have them.
+pub fn stage_live(live: Option<Live>) {
+    let mut l = lock(&LIVE);
+    l.clear();
+    l.extend(live);
+}
+
 /// Put a song's own beats back.
 pub fn restore_beats(cfg: &Config, pack: &Path, title: &str, ctx: egui::Context) -> u64 {
     let p = pack.to_string_lossy().into_owned();
@@ -989,9 +1070,10 @@ pub fn worker_words(found: &Option<Result<Health, String>>) -> (String, u8) {
 // -- the models: which does each step ---------------------------------------------------------------------------------
 
 /// The steps a model can be chosen for: (the engine's name for it, its heading, its config key).
-pub const STEPS: [(&str, &str, &str); 2] = [
+pub const STEPS: [(&str, &str, &str); 3] = [
     ("stems", "SEPARATING THE INSTRUMENTS", KEY_STEM_MODEL),
     ("beats", "FINDING THE BEATS", KEY_BEAT_MODEL),
+    ("notes", "WRITING THE NOTES", KEY_NOTES_MODEL),
 ];
 
 /// What the engine last said it has, and when.
@@ -1148,6 +1230,8 @@ pub fn start_engine(dir: &Path, base: &str) -> Result<(), String> {
         "models",
         "--extra",
         "online",
+        "--extra",
+        "notes",
         "songengine",
         "serve",
     ]);
@@ -1791,6 +1875,8 @@ mod tests {
             progress: 0.0,
             message: "A - B is in your songs folder already".into(),
             result: serde_json::Value::Null,
+            notes: Default::default(),
+            notes_done: Default::default(),
         };
         assert_eq!(phase_of(&job("import"), ""), Phase::AlreadyThere);
         assert!(matches!(phase_of(&job("beats"), ""), Phase::Failed(_)));
@@ -1817,6 +1903,8 @@ mod tests {
             progress,
             message: message.into(),
             result: serde_json::Value::Null,
+            notes: Default::default(),
+            notes_done: Default::default(),
         };
         assert_eq!(
             phase_of(&job(State::Running, 0.85, ""), "on the worker"),
@@ -2236,4 +2324,43 @@ mod tests {
             ("It no longer knows this computer: pair again".into(), 0)
         );
     }
+}
+
+/// A real transcription through the app's own code: the notes reach the roll's store as they arrive.
+/// QRS_ENGINE_URL=http://127.0.0.1:47697 QRS_PACK=/path/Song.feedpak cargo test -p qrs-app notes_arrive -- --ignored --nocapture
+#[cfg(test)]
+#[test]
+#[ignore]
+fn notes_arrive_while_they_are_written() {
+    let mut cfg = Config::default();
+    cfg.set(KEY_URL, std::env::var("QRS_ENGINE_URL").unwrap());
+    let pack = PathBuf::from(std::env::var("QRS_PACK").unwrap());
+    let ctx = egui::Context::default();
+    let t = Instant::now();
+    let id = transcribe(&cfg, &pack, "test", ctx);
+    let mut seen: Vec<(f64, usize, bool)> = Vec::new();
+    loop {
+        std::thread::sleep(Duration::from_millis(200));
+        if let Some(l) = live_notes(&pack) {
+            let n: usize = l.notes.values().map(Vec::len).sum();
+            if seen.last().is_none_or(|s| s.1 != n || s.2 != l.finished) {
+                seen.push((t.elapsed().as_secs_f64(), n, l.finished));
+            }
+            if l.finished {
+                break;
+            }
+        }
+        assert!(t.elapsed().as_secs() < 300, "too long");
+    }
+    for s in &seen {
+        println!(
+            "{:>5.1} s  {:>5} notes  {}",
+            s.0,
+            s.1,
+            if s.2 { "finished" } else { "" }
+        );
+    }
+    let partial = seen.iter().filter(|s| !s.2 && s.1 > 0).count();
+    assert!(partial >= 2, "the notes came in steps while it ran");
+    let _ = id;
 }

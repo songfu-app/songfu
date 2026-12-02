@@ -22,6 +22,7 @@ everything here is also in Settings (`F2`) > *Library*.
 * [The song engine: stems and beats](#the-song-engine-stems-and-beats)
 * [Finding a song online](#finding-a-song-online)
 * [iReal Pro chord charts](#ireal-pro-chord-charts)
+* [Writing the notes](#writing-the-notes)
 * [Models: which one does each step](#models-which-one-does-each-step)
 * [A worker: the song engine on another computer](#a-worker-the-song-engine-on-another-computer)
 
@@ -425,6 +426,38 @@ At the top of the lead sheet:
 
 The recording, its stems and its beats are left as they are: the chart is a
 part added beside them (`chords.json`).
+
+### Writing the notes
+
+A song added from audio has stems and bars but no notes. *Write the notes*
+(at the library's foot, for the song selected) has the song engine write
+them from its stems, as parts you can play:
+
+* **Bass (transcribed)** from the bass stem, one note at a time, on a
+  four-string bass.
+* **Lead (transcribed)** from the guitar stem, on a guitar.
+* **Piano RH** and **Piano LH (transcribed)** from the piano stem, split
+  into two hands where the music is: the grand staff and the keyboard tile
+  show them as one piano.
+
+The notes are put on sixteenths of the song's bars and on strings and frets
+the way a hand would play them. A stem the song has no instrument for (a
+separator always makes every stem) gets no part. The song's own parts are
+never changed; writing again replaces only the transcribed ones. The song
+needs its stems and its beats first.
+
+Open the song while its notes are written to watch them arrive on the
+[piano roll](PLAYING.md#the-piano-roll).
+
+It takes seconds: a three-minute song is written in about 7 seconds on a Mac.
+Transcriptions are rough on dense or live music: they are a start to correct
+by ear, not a finished chart.
+
+The model is chosen on the Models card (*WRITING THE NOTES*): Basic Pitch
+(Apache-2.0) by default, or MuScriptor, which writes about twice as many
+notes right but is licensed for non-commercial use only (the card asks you
+to agree first). MuScriptor runs as a server of its own: put its address in
+config.json as `muscriptor_url`.
 
 ### Models: which one does each step
 

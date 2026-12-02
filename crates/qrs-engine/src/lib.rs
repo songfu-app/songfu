@@ -75,6 +75,12 @@ pub struct Job {
     /// What a finished job made (an import: `pack`, `title`, `stems`...).
     #[serde(default)]
     pub result: Value,
+    /// A transcription's notes written so far, by stem: [start, end, MIDI pitch, loudness] each (new in this fork).
+    #[serde(default)]
+    pub notes: std::collections::HashMap<String, Vec<[f64; 4]>>,
+    /// How far each stem has been written, 0 to 1.
+    #[serde(default)]
+    pub notes_done: std::collections::HashMap<String, f64>,
 }
 
 impl Job {
@@ -340,6 +346,16 @@ impl Client {
     /// Find the beats of a song that exists (a folder pack or a zipped one), written into the pack.
     pub fn find_beats(&self, pack: &str) -> Result<Job, Error> {
         let v = self.call("POST", "/v1/jobs", Some(json!({"kind": "beats", "pack": pack})))?;
+        Client::job_of(&v)
+    }
+
+    /// Write the notes of a song's stems as parts (`options`: `notes_model`, `noncommercial_ok`, `muscriptor_url`).
+    pub fn transcribe(&self, pack: &str, options: Value) -> Result<Job, Error> {
+        let v = self.call(
+            "POST",
+            "/v1/jobs",
+            Some(json!({"kind": "transcribe", "pack": pack, "options": options})),
+        )?;
         Client::job_of(&v)
     }
 

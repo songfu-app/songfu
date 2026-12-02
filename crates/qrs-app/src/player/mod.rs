@@ -22,6 +22,7 @@ pub(crate) mod history;
 mod hud;
 pub mod keys_tile;
 pub mod leadsheet;
+mod pianoroll;
 mod notebynote;
 mod practise;
 mod review;
@@ -725,6 +726,8 @@ pub struct PlayerView {
     pub lead: Option<leadsheet::Lead>,
     /// The song is to be opened again (its chord chart was made again at a new tempo): the app does it.
     pub reopen: bool,
+    /// The piano roll is shown in the tab's place (Shift+N; new in this fork, plan item 13).
+    pub roll: bool,
     sec_jump: Option<usize>,
     sec_label: Option<Rect>,
     sec_panel: Option<Rect>,
@@ -995,6 +998,7 @@ impl PlayerView {
             sec_menu: None,
             lead,
             reopen: false,
+            roll: false,
             sec_jump: None,
             sec_label: None,
             sec_panel: None,
@@ -2324,6 +2328,10 @@ impl PlayerView {
                     self.say("Chords written for ", if i == 0 { "concert pitch".to_string() } else { format!("a {name} instrument") });
                 }
             }
+            "roll" => {
+                self.roll = !self.roll;
+                self.say(if self.roll { "Piano roll" } else { "The tab" }, if self.roll { "  \u{b7}  Shift+N: back to the tab" } else { "" });
+            }
             "pitch+" => self.change_pitch(st, 1),
             "pitch-" => self.change_pitch(st, -1),
             "pitch0" => self.change_pitch(st, 0),
@@ -2580,6 +2588,7 @@ impl PlayerView {
             Key::E if !ctrl => "review",
             Key::O if !ctrl => "continuous",
             Key::W => "nbn",
+            Key::N if shift => "roll",
             Key::N => "nota:show",
             Key::M => "monitor",
             Key::G if shift && !ctrl => "synth_sound:next",
@@ -3394,6 +3403,40 @@ impl PlayerView {
                 // the synth guitar's key on, and being prepared (P23.11)
                 "song_synth" => self.song_synth.shot = Some(1.0),
                 "song_synth_prep" => self.song_synth.shot = Some(0.4),
+                // the piano roll while the notes are written (plan item 13), and of the part on screen
+                "roll_live" => {
+                    let dur = self.chart.arr.song_length.max(60.0);
+                    let mut notes = std::collections::HashMap::new();
+                    let line = |from: f64, to: f64, step: f64, pitches: &[f64]| -> Vec<[f64; 4]> {
+                        let mut v = Vec::new();
+                        let mut t = from;
+                        let mut k = 0;
+                        while t < to {
+                            v.push([t, t + step * 0.8, pitches[k % pitches.len()], 0.8]);
+                            t += step;
+                            k += 1;
+                        }
+                        v
+                    };
+                    notes.insert("bass".to_string(), line(1.0, dur, 0.5, &[40.0, 43.0, 45.0, 47.0, 45.0, 43.0]));
+                    notes.insert("guitar".to_string(), line(1.0, dur * 0.55, 0.25, &[64.0, 67.0, 69.0, 71.0, 72.0, 69.0]));
+                    notes.insert("piano".to_string(), line(1.0, dur * 0.2, 1.0, &[60.0, 64.0, 67.0]));
+                    let mut done = std::collections::HashMap::new();
+                    done.insert("bass".to_string(), 1.0);
+                    done.insert("guitar".to_string(), 0.55);
+                    done.insert("piano".to_string(), 0.2);
+                    crate::enginejobs::stage_live(Some(crate::enginejobs::Live {
+                        job: "shot".into(),
+                        pack: std::path::PathBuf::from(&self.entry.path),
+                        notes: std::sync::Arc::new(notes),
+                        done,
+                        finished: false,
+                    }));
+                }
+                "roll" => {
+                    crate::enginejobs::stage_live(None);
+                    self.roll = true;
+                }
                 // a part's list of sounds open, the piano picked (new in this fork)
                 "synth_menu" => {
                     self.song_synth.shot = Some(1.0);
@@ -3736,7 +3779,10 @@ impl PlayerView {
             score: self.tab_score,
             lyrics: if self.tab_lyrics { &self.lyrics } else { &[] },
         };
-        let tab_acts = if self.lead.is_some() {
+        let tab_acts = if self.roll || self.roll_live() {
+            self.draw_roll(ui, well, draw_now);
+            Vec::new()
+        } else if self.lead.is_some() {
             self.draw_lead(ui, well, draw_now);
             Vec::new()
         } else if self.hw_on {

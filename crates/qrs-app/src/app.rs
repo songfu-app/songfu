@@ -379,6 +379,7 @@ impl QuickRs {
                     Err(e) => self.state.say_error(format!("Not added: {e}")),
                 },
                 Req::FindBeats { g } => self.find_beats(g),
+                Req::WriteNotes { g } => self.write_notes(g),
                 Req::Setup => self.open_setup(),
                 Req::Room => self.open_room(),
             }
@@ -506,6 +507,37 @@ impl QuickRs {
                     &e.display_title(),
                     self.state.ctx.clone(),
                 );
+            }
+            Err(_) => self
+                .state
+                .say("The song engine isn't running: start it in Settings \u{203a} Library"),
+        }
+    }
+
+    /// Write the notes of a song's stems with the song engine (new in this fork): parts added beside its own, and
+    /// the notes shown arriving on the piano roll when the song is open.
+    fn write_notes(&mut self, g: usize) {
+        let e = self.state.song(g).clone();
+        if !e.is_feedpak() {
+            self.state.say("Notes can be written for feedpak songs with stems");
+            return;
+        }
+        match crate::enginejobs::health(&self.state.config) {
+            Ok(h) if h.missing.iter().any(|m| m == "basic_pitch")
+                && crate::enginejobs::chosen_model(&self.state.config, "notes").is_none() =>
+            {
+                self.state.say(
+                    "The song engine is running without its notes model: stop it in Settings \u{203a} Library and start it again",
+                )
+            }
+            Ok(_) => {
+                crate::enginejobs::transcribe(
+                    &self.state.config,
+                    std::path::Path::new(&e.path),
+                    &e.display_title(),
+                    self.state.ctx.clone(),
+                );
+                self.state.say(format!("Writing the notes of {}: open it to watch them arrive", e.display_title()));
             }
             Err(_) => self
                 .state

@@ -20,6 +20,7 @@ shows its key (on a Mac, Ctrl is Cmd); `F1` (or `?`) shows every key on one shee
 * [Pitch and stems](#pitch-and-stems)
 * [Play-along songs](#play-along-songs)
 * [Lead sheets](#lead-sheets)
+* [The piano roll](#the-piano-roll)
 * [What's switched on](#whats-switched-on)
 * [Tiles](#tiles)
 
@@ -399,6 +400,19 @@ sheet where the tab would be: four bars a row, a new row at each section
 * *♩ = 140* with − and + at the top sets the chart's tempo, 5 at a time. The
   song is made again at it, with its backing, and opens where you were. (The
   speed control still slows it for a moment's practice without changing it.)
+
+### The piano roll
+
+`Shift+N` shows the piano roll in the tab's place: the whole song across, the
+notes as bars of time against pitch, the bars as lines, and a line where the
+song is. A click on it goes to that moment. `Shift+N` again brings the tab
+back.
+
+While the open song's [notes are written](GETTING-SONGS.md#writing-the-notes)
+the roll comes up by itself, and fills in as the notes arrive: the bass in
+blue, the guitar in amber, the piano in green, each with a line showing how
+far it has been written. Once they are written, pick a *(transcribed)* part to
+play it.
 
 ### What's switched on
 

@@ -56,9 +56,15 @@ _BASIC_PITCH = None
 def basic_pitch_notes(audio: np.ndarray, sr: int, stem: str) -> list[Note]:
     """Basic Pitch (Apache-2.0, run with ONNX Runtime) on mono audio."""
     global _BASIC_PITCH
+    import warnings
+
     import soundfile as sf
-    from basic_pitch import ICASSP_2022_MODEL_PATH
-    from basic_pitch.inference import Model, predict
+
+    # (its resampler imports pkg_resources, which warns on every start: nothing for the person to do)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        from basic_pitch import ICASSP_2022_MODEL_PATH
+        from basic_pitch.inference import Model, predict
 
     if _BASIC_PITCH is None:
         _BASIC_PITCH = Model(ICASSP_2022_MODEL_PATH)
