@@ -584,6 +584,38 @@ pub fn online_ready(cfg: &Config) -> Result<(), String> {
     }
 }
 
+/// Find online with no engine answering here: start this computer's engine when the app can (it knows the engine's
+/// folder, and the engine's address is on this computer). False when it can't, or the start failed: say why instead.
+/// A paired worker makes the song, but the search and the download are always this computer's.
+pub fn start_for_online(cfg: &Config) -> bool {
+    if health(cfg).is_ok() || !is_here(&base(cfg)) {
+        return false;
+    }
+    engine_dir(cfg).is_some_and(|dir| start_engine(&dir, &base(cfg)).is_ok())
+}
+
+/// An engine address on this computer.
+pub fn is_here(base: &str) -> bool {
+    let rest = base.split_once("://").map_or(base, |(_, r)| r);
+    ["127.0.0.1", "localhost", "[::1]"].iter().any(|h| {
+        rest.strip_prefix(h)
+            .is_some_and(|after| after.is_empty() || after.starts_with([':', '/']))
+    })
+}
+
+/// Wait for this computer's engine to answer with its online part, up to `limit`: None when it does, else why not
+/// (what `online_ready` says when the time is up).
+pub fn wait_online(cfg: &Config, limit: Duration) -> Option<String> {
+    let until = Instant::now() + limit;
+    loop {
+        match online_ready(cfg) {
+            Ok(()) => return None,
+            Err(why) if Instant::now() >= until => return Some(why),
+            Err(_) => std::thread::sleep(Duration::from_millis(500)),
+        }
+    }
+}
+
 /// Search a site for words, on this computer's engine. Blocks for a second or two: call it off the UI thread.
 pub fn search(base: &str, query: &str, site: &str) -> Result<Vec<qrs_engine::Hit>, String> {
     Client::at(base)
@@ -1094,8 +1126,18 @@ pub fn started_here() -> bool {
     }
 }
 
-/// Start the engine in `dir` with uv, its models included. It answers a few seconds later.
-pub fn start_engine(dir: &Path) -> Result<(), String> {
+/// The port in an engine address, when it names one.
+pub fn port_of(base: &str) -> Option<u16> {
+    let rest = base.split_once("://").map_or(base, |(_, r)| r);
+    let host = rest.split('/').next().unwrap_or("");
+    host.rsplit_once(':')
+        .filter(|(h, _)| !h.is_empty() && (!h.contains(':') || h.ends_with(']')))
+        .and_then(|(_, p)| p.parse().ok())
+}
+
+/// Start the engine in `dir` with uv, its models included, on the port of `base` (config's address for it). It
+/// answers a few seconds later.
+pub fn start_engine(dir: &Path, base: &str) -> Result<(), String> {
     if started_here() {
         return Ok(());
     }
@@ -1108,11 +1150,14 @@ pub fn start_engine(dir: &Path) -> Result<(), String> {
         "online",
         "songengine",
         "serve",
-    ])
-    .current_dir(dir)
-    .stdin(Stdio::null())
-    .stdout(Stdio::null())
-    .stderr(Stdio::null());
+    ]);
+    if let Some(port) = port_of(base) {
+        cmd.args(["--port", &port.to_string()]);
+    }
+    cmd.current_dir(dir)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
     let child = spawn_grouped(&mut cmd).map_err(|e| {
         format!("couldn't start it with uv ({e}). uv must be installed: see https://docs.astral.sh/uv/")
     })?;
@@ -1915,6 +1960,51 @@ mod tests {
 
     /// By hand, against a real engine on this computer with its models and its online part
     /// (`uv run --extra models --extra online songengine serve --port 47631` in `engine/`), and the network:
+    #[test]
+    fn only_an_engine_on_this_computer_is_started_for_a_search() {
+        assert!(is_here("http://127.0.0.1:47616"));
+        assert!(is_here("http://localhost:47616/"));
+        assert!(!is_here("http://192.168.1.152:47616"));
+        assert!(!is_here("http://spark-ca4b.local:47616"));
+        assert!(is_here("http://[::1]:47616"));
+        assert!(!is_here("http://127.0.0.10:47616"));
+        // an address somewhere else is never started from here
+        let mut cfg = Config::default();
+        cfg.set(KEY_URL, "http://192.168.1.152:9");
+        assert!(!start_for_online(&cfg));
+    }
+
+    #[test]
+    fn the_engine_starts_on_the_port_its_address_names() {
+        assert_eq!(port_of("http://127.0.0.1:47616"), Some(47616));
+        assert_eq!(port_of("http://localhost:9000/"), Some(9000));
+        assert_eq!(port_of("http://[::1]:9001"), Some(9001));
+        assert_eq!(port_of("http://localhost"), None);
+        assert_eq!(port_of(qrs_engine::LOCAL), Some(47616));
+    }
+
+    /// A real start for a search, on a port of its own (an engine already running here is left alone):
+    /// cargo test -p qrs-app an_engine_is_started_for_a_search -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn an_engine_is_started_for_a_search() {
+        let mut cfg = Config::default();
+        cfg.set(KEY_URL, "http://127.0.0.1:47698");
+        cfg.set(KEY_DIR, concat!(env!("CARGO_MANIFEST_DIR"), "/../../engine"));
+        let t = Instant::now();
+        assert!(start_for_online(&cfg), "it should start");
+        let end = wait_online(&cfg, Duration::from_secs(180));
+        println!("answered after {:.1} s: {end:?}", t.elapsed().as_secs_f64());
+        let hits = search(&base(&cfg), "Kevin MacLeod Funkorama", "youtube");
+        stop_engine();
+        assert_eq!(end, None);
+        let hits = hits.expect("a search");
+        println!("{} results, the first: {}", hits.len(), hits[0].title);
+        assert!(!hits.is_empty());
+        // stopped: it doesn't answer, and a second start would begin again
+        assert!(health(&cfg).is_err());
+    }
+
     /// QRS_ENGINE_URL=http://127.0.0.1:47631 cargo test -p qrs-app a_song_found_online -- --ignored --nocapture
     /// It searches for a Creative Commons track (Kevin MacLeod's "Funkorama", CC BY 4.0) and adds it.
     #[test]

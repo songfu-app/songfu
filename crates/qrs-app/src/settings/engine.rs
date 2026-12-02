@@ -355,7 +355,7 @@ impl SettingsView {
     pub(super) fn engine_act(&mut self, st: &mut AppState, arg: &str) {
         match arg {
             "start" => match engine::engine_dir(&st.config) {
-                Some(dir) => match engine::start_engine(&dir) {
+                Some(dir) => match engine::start_engine(&dir, &engine::base(&st.config)) {
                     Ok(()) => self.say("Starting the song engine: it answers in a few seconds"),
                     Err(e) => self.say(format!("The song engine didn't start: {e}")),
                 },
