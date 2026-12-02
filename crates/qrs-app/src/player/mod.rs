@@ -20,6 +20,7 @@ pub mod highway_size {
 }
 pub(crate) mod history;
 mod hud;
+pub mod leadsheet;
 mod notebynote;
 mod practise;
 mod review;
@@ -706,6 +707,8 @@ pub struct PlayerView {
     tools_rect: Rect,
     tip: Option<(String, String, Pos2, Align2)>,
     sec_menu: Option<SecMenu>,
+    /// A chord-chart song's lead sheet, drawn in place of the tab (new in this fork).
+    pub lead: Option<leadsheet::Lead>,
     sec_jump: Option<usize>,
     sec_label: Option<Rect>,
     sec_panel: Option<Rect>,
@@ -812,7 +815,12 @@ impl PlayerView {
             stems,
             audio_error,
             key: song_key,
+            chords,
         } = loaded;
+        // a chord-chart part is drawn as a lead sheet in the tab's place (new in this fork)
+        let lead = chords
+            .filter(|_| part == "chords")
+            .map(|c| leadsheet::Lead::new(c, &st.config));
         let nota = Nota::from_config(st);
         let mut audio_error = audio_error;
         let transport = match (st.audio.as_ref().map(|a| a.engine.clone()), song) {
@@ -965,6 +973,7 @@ impl PlayerView {
             tools_rect: Rect::NOTHING,
             tip: None,
             sec_menu: None,
+            lead,
             sec_jump: None,
             sec_label: None,
             sec_panel: None,
@@ -2221,6 +2230,17 @@ impl PlayerView {
                     ),
                     "",
                 );
+            }
+            n if n.starts_with("lead_for:") => {
+                let k = &n["lead_for:".len()..];
+                if let Some(lead) = &mut self.lead
+                    && let Some(i) = leadsheet::FOR.iter().position(|f| f.0 == k)
+                {
+                    lead.for_i = i;
+                    st.config.set(leadsheet::KEY_FOR, k);
+                    let name = leadsheet::FOR[i].1;
+                    self.say("Chords written for ", if i == 0 { "concert pitch".to_string() } else { format!("a {name} instrument") });
+                }
             }
             "pitch+" => self.change_pitch(st, 1),
             "pitch-" => self.change_pitch(st, -1),
@@ -3622,7 +3642,10 @@ impl PlayerView {
             numerals,
             score: self.tab_score,
         };
-        let tab_acts = if self.hw_on {
+        let tab_acts = if self.lead.is_some() {
+            self.draw_lead(ui, well, draw_now);
+            Vec::new()
+        } else if self.hw_on {
             self.highway.full = self.tab_full;
             self.highway.numerals = numerals;
             self.highway.hud = self.streak_hud(&ctx);

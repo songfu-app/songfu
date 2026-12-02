@@ -21,6 +21,7 @@ everything here is also in Settings (`F2`) > *Library*.
 * [A song from an audio file](#a-song-from-an-audio-file)
 * [The song engine: stems and beats](#the-song-engine-stems-and-beats)
 * [Finding a song online](#finding-a-song-online)
+* [iReal Pro chord charts](#ireal-pro-chord-charts)
 * [Models: which one does each step](#models-which-one-does-each-step)
 * [A worker: the song engine on another computer](#a-worker-the-song-engine-on-another-computer)
 
@@ -308,6 +309,36 @@ What you should know:
   updated. The card says the site failed, with the reason, and nothing is
   added.
 
+
+### iReal Pro chord charts
+
+A chord chart from [iReal Pro](https://www.irealpro.com) becomes a song of its
+own: its chords as a lead sheet, on a clock, with loops and slowing down as
+any song has. iReal Pro shares charts as links (`irealb://...` or
+`irealbook://...`), one song each or a whole playlist in one link.
+
+*Chord charts* (`Ctrl+I`) at the foot of the library opens a panel:
+
+* Paste the links (from iReal Pro's *Share*, or copied from a page), or type
+  the address of a page that has them and press Enter. For a page, quickRS
+  fetches that one page, reads the iReal Pro links on it, and follows none of
+  them. A saved page dropped on the window works too.
+* The charts found are listed with their composer, style and key. Type words
+  to narrow the list. `Space` (or a click) picks one, `Ctrl+A` picks all those
+  shown, Enter adds them. A chart you have already is marked *in your
+  library*.
+* Each becomes a song in a `Chord charts` folder in your songs folder, named
+  "Title - Composer (chords)". Its form is spelled out with its repeats,
+  endings, D.C. and D.S. taken, and played three times (or the number the
+  chart gives), after a bar's count-in.
+* The tempo is the chart's, or its style's when it has none (iReal Pro's own
+  sets give none): Medium Swing 140, Ballad 70, Up Tempo Swing 240, Bossa
+  Nova 130, and so on. The speed control slows it as for any song.
+
+A chart holds the chords only: no melody, no recording. The song is silent
+until a backing is made for it. quickRS keeps the chart as iReal Pro wrote it
+inside the song (`chords.json`), and other feedpak players skip a part they
+don't know.
 
 ### Models: which one does each step
 

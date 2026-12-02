@@ -94,11 +94,17 @@ impl Charts {
         let Load::Found(all) = self.state() else {
             return Vec::new();
         };
-        let words: Vec<String> = self.query.to_lowercase().split_whitespace().map(str::to_string).collect();
+        let words: Vec<String> = self
+            .query
+            .to_lowercase()
+            .split_whitespace()
+            .map(str::to_string)
+            .collect();
         all.into_iter()
             .enumerate()
             .filter(|(_, (c, _))| {
-                let hay = format!("{} {} {}", c.title_display(), c.composer_display(), c.style).to_lowercase();
+                let hay =
+                    format!("{} {} {}", c.title_display(), c.composer_display(), c.style).to_lowercase();
                 words.iter().all(|w| hay.contains(w.as_str()))
             })
             .map(|(i, (c, l))| (i, c, l))
@@ -107,7 +113,9 @@ impl Charts {
 
     /// The chart is in the songs folder already.
     pub fn have(&self, c: &Chart) -> bool {
-        self.into.as_ref().is_some_and(|d| ireal::feedpak_path(c, d).exists())
+        self.into
+            .as_ref()
+            .is_some_and(|d| ireal::feedpak_path(c, d).exists())
     }
 }
 
@@ -133,7 +141,10 @@ pub fn fetch_page(url: &str) -> Result<Vec<Playlist>, String> {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_connect(Some(Duration::from_secs(15)))
         .timeout_global(Some(Duration::from_secs(60)))
-        .user_agent(format!("quickRS/{} (reads iReal Pro links on one page)", env!("CARGO_PKG_VERSION")))
+        .user_agent(format!(
+            "quickRS/{} (reads iReal Pro links on one page)",
+            env!("CARGO_PKG_VERSION")
+        ))
         .build()
         .into();
     let r = agent
@@ -222,8 +233,9 @@ impl LibView {
                     });
                     c.query.clear();
                 } else if !c.take_text(&q) {
-                    *c.load.lock().unwrap_or_else(|e| e.into_inner()) =
-                        Load::Failed("No iReal Pro links in that. Paste the links themselves, or a page's address.".into());
+                    *c.load.lock().unwrap_or_else(|e| e.into_inner()) = Load::Failed(
+                        "No iReal Pro links in that. Paste the links themselves, or a page's address.".into(),
+                    );
                 }
             }
         }
@@ -234,9 +246,16 @@ impl LibView {
         let shown = c.shown();
         let Load::Found(all) = c.state() else { return };
         let pick: Vec<Chart> = if c.picked.is_empty() {
-            shown.get(c.sel).map(|(_, ch, _)| ch.clone()).into_iter().collect()
+            shown
+                .get(c.sel)
+                .map(|(_, ch, _)| ch.clone())
+                .into_iter()
+                .collect()
         } else {
-            c.picked.iter().filter_map(|&i| all.get(i).map(|x| x.0.clone())).collect()
+            c.picked
+                .iter()
+                .filter_map(|&i| all.get(i).map(|x| x.0.clone()))
+                .collect()
         };
         let pick: Vec<Chart> = pick.into_iter().filter(|ch| !c.have(ch)).collect();
         if pick.is_empty() {
@@ -352,7 +371,16 @@ impl LibView {
         let (x, wd) = (panel.min.x + pad, pw - 2.0 * pad);
         let state = c.state();
         let found = matches!(state, Load::Found(_));
-        txt(&p, "Add chord charts", pos2(x, panel.min.y + pad), 22.0, th.text, 800, Align2::LEFT_TOP, None);
+        txt(
+            &p,
+            "Add chord charts",
+            pos2(x, panel.min.y + pad),
+            22.0,
+            th.text,
+            800,
+            Align2::LEFT_TOP,
+            None,
+        );
         let shown = c.shown();
         let total = match &state {
             Load::Found(all) => all.len(),
@@ -364,7 +392,16 @@ impl LibView {
             } else {
                 format!("{} picked of {total}", c.picked.len())
             };
-            txt(&p, &note, pos2(panel.max.x - pad, panel.min.y + pad + px(8.0)), 13.0, th.caption, 600, Align2::RIGHT_TOP, Some(wd * 0.55));
+            txt(
+                &p,
+                &note,
+                pos2(panel.max.x - pad, panel.min.y + pad + px(8.0)),
+                13.0,
+                th.caption,
+                600,
+                Align2::RIGHT_TOP,
+                Some(wd * 0.55),
+            );
         }
         let mut y = panel.min.y + pad + px(30.0) + px(18.0);
         // the box: links or an address, then words to narrow the list
@@ -378,7 +415,16 @@ impl LibView {
             "paste iReal Pro links, or a page's address, and press Enter"
         };
         let typed = if c.query.is_empty() {
-            txt(&p, hint, pos2(start + px(8.0), centery(boxr)), 16.0, th.caption, 500, Align2::LEFT_CENTER, Some(boxr.width() - px(44.0)));
+            txt(
+                &p,
+                hint,
+                pos2(start + px(8.0), centery(boxr)),
+                16.0,
+                th.caption,
+                500,
+                Align2::LEFT_CENTER,
+                Some(boxr.width() - px(44.0)),
+            );
             Rect::from_min_size(pos2(start, centery(boxr)), Vec2::ZERO)
         } else {
             // (a long paste shows its end)
@@ -388,7 +434,16 @@ impl LibView {
             } else {
                 c.query.clone()
             };
-            txt(&p, &shown_q, pos2(start, centery(boxr)), 17.0, th.text, 600, Align2::LEFT_CENTER, Some(boxr.width() - px(40.0)))
+            txt(
+                &p,
+                &shown_q,
+                pos2(start, centery(boxr)),
+                17.0,
+                th.text,
+                600,
+                Align2::LEFT_CENTER,
+                Some(boxr.width() - px(40.0)),
+            )
         };
         text::caret(&p, typed, start, centery(boxr), 17.0, th.accent);
         y = boxr.max.y + px(14.0);
@@ -398,7 +453,16 @@ impl LibView {
             let st_ = Style::new(15.0, weight, colour);
             let mut ly = list.min.y + px(22.0);
             for line in text::wrap(&ctx, text_, st_, wd - px(48.0)) {
-                ly = text::draw(&p, &line, pos2(list.min.x + px(24.0), ly), Align2::LEFT_TOP, st_, None).max.y + px(2.0);
+                ly = text::draw(
+                    &p,
+                    &line,
+                    pos2(list.min.x + px(24.0), ly),
+                    Align2::LEFT_TOP,
+                    st_,
+                    None,
+                )
+                .max
+                .y + px(2.0);
             }
             ly
         };
@@ -451,7 +515,10 @@ impl LibView {
                     }
                     let have = c.have(chart);
                     // the box: picked, or there already
-                    let bx = Rect::from_center_size(pos2(r.min.x + px(22.0), centery(r)), vec2(px(18.0), px(18.0)));
+                    let bx = Rect::from_center_size(
+                        pos2(r.min.x + px(22.0), centery(r)),
+                        vec2(px(18.0), px(18.0)),
+                    );
                     paint::inset(&p, bx, Some(5.0), 2.0, Fill::Base);
                     if c.picked.contains(i) || have {
                         p.circle_filled(bx.center(), px(5.0), if have { th.caption } else { th.accent });
@@ -459,17 +526,53 @@ impl LibView {
                     let mid = centery(r) + px(1.0);
                     let tx = r.min.x + px(44.0);
                     let tag = if have { "in your library" } else { "" };
-                    let tag_w = if have { text::width(&ctx, tag, Style::new(12.0, 600, th.caption)) + px(12.0) } else { 0.0 };
-                    txt(&p, &chart.title_display(), pos2(tx, mid), 15.0, if on { th.accent_ink } else { th.text }, 800, Align2::LEFT_BOTTOM, Some(r.max.x - tx - px(16.0) - tag_w));
-                    txt(&p, &about(chart, list_name.as_deref()), pos2(tx, mid), 13.0, th.caption, 500, Align2::LEFT_TOP, Some(r.max.x - tx - px(16.0) - tag_w));
+                    let tag_w = if have {
+                        text::width(&ctx, tag, Style::new(12.0, 600, th.caption)) + px(12.0)
+                    } else {
+                        0.0
+                    };
+                    txt(
+                        &p,
+                        &chart.title_display(),
+                        pos2(tx, mid),
+                        15.0,
+                        if on { th.accent_ink } else { th.text },
+                        800,
+                        Align2::LEFT_BOTTOM,
+                        Some(r.max.x - tx - px(16.0) - tag_w),
+                    );
+                    txt(
+                        &p,
+                        &about(chart, list_name.as_deref()),
+                        pos2(tx, mid),
+                        13.0,
+                        th.caption,
+                        500,
+                        Align2::LEFT_TOP,
+                        Some(r.max.x - tx - px(16.0) - tag_w),
+                    );
                     if have {
-                        txt(&p, tag, pos2(r.max.x - px(14.0), centery(r)), 12.0, th.caption, 600, Align2::RIGHT_CENTER, None);
+                        txt(
+                            &p,
+                            tag,
+                            pos2(r.max.x - px(14.0), centery(r)),
+                            12.0,
+                            th.caption,
+                            600,
+                            Align2::RIGHT_CENTER,
+                            None,
+                        );
                     }
                 }
                 if shown.len() > ROWS {
                     txt(
                         &p,
-                        &format!("{}-{} of {}", c.top + 1, (c.top + ROWS).min(shown.len()), shown.len()),
+                        &format!(
+                            "{}-{} of {}",
+                            c.top + 1,
+                            (c.top + ROWS).min(shown.len()),
+                            shown.len()
+                        ),
                         pos2(list.max.x - px(12.0), list.max.y - px(6.0)),
                         11.0,
                         th.caption,
@@ -512,18 +615,48 @@ impl LibView {
         if button(ui, cancel, "charts-no", "Close", "Esc", style).clicked() {
             act = Some("no");
         }
-        let can = if found { !shown.is_empty() } else { !c.query.trim().is_empty() };
-        if button(ui, ok, "charts-yes", &yes, "Enter", ButtonStyle { primary: can, enabled: can, ..style }).clicked() {
+        let can = if found {
+            !shown.is_empty()
+        } else {
+            !c.query.trim().is_empty()
+        };
+        if button(
+            ui,
+            ok,
+            "charts-yes",
+            &yes,
+            "Enter",
+            ButtonStyle {
+                primary: can,
+                enabled: can,
+                ..style
+            },
+        )
+        .clicked()
+        {
             act = Some("yes");
         }
         let foot = if c.refused > 0 {
-            format!("{} chart{} couldn't be read", c.refused, if c.refused == 1 { "" } else { "s" })
+            format!(
+                "{} chart{} couldn't be read",
+                c.refused,
+                if c.refused == 1 { "" } else { "s" }
+            )
         } else if found {
             "Each becomes a song in Chord charts, in your songs folder".to_string()
         } else {
             String::new()
         };
-        txt(&p, &foot, pos2(x, by + px(24.0)), 13.0, th.caption, 500, Align2::LEFT_CENTER, Some(cancel.min.x - x - px(12.0)));
+        txt(
+            &p,
+            &foot,
+            pos2(x, by + px(24.0)),
+            13.0,
+            th.caption,
+            500,
+            Align2::LEFT_CENTER,
+            Some(cancel.min.x - x - px(12.0)),
+        );
         // -- what was clicked
         if let Some((k, double)) = clicked {
             if let Some(c) = &mut self.charts {
@@ -567,11 +700,26 @@ pub fn staged(what: &str) -> Charts {
     };
     let list = Some("Made-up Set".to_string());
     let all = vec![
-        (chart("Blue Example", "Tester Ann", "Medium Swing", "F"), list.clone()),
-        (chart("Example Bossa", "Tester Bo", "Bossa Nova", "D-"), list.clone()),
-        (chart("Made Up Waltz, The", "Tester Cy", "Waltz", "Bb"), list.clone()),
-        (chart("Practice Ballad", "Tester Di", "Ballad", "Eb"), list.clone()),
-        (chart("Rhythm Example", "Tester Ed", "Up Tempo Swing", "Bb"), list.clone()),
+        (
+            chart("Blue Example", "Tester Ann", "Medium Swing", "F"),
+            list.clone(),
+        ),
+        (
+            chart("Example Bossa", "Tester Bo", "Bossa Nova", "D-"),
+            list.clone(),
+        ),
+        (
+            chart("Made Up Waltz, The", "Tester Cy", "Waltz", "Bb"),
+            list.clone(),
+        ),
+        (
+            chart("Practice Ballad", "Tester Di", "Ballad", "Eb"),
+            list.clone(),
+        ),
+        (
+            chart("Rhythm Example", "Tester Ed", "Up Tempo Swing", "Bb"),
+            list.clone(),
+        ),
         (chart("Slow Example", "Tester Fay", "Slow Swing", "C"), list),
     ];
     *c.load.lock().unwrap() = Load::Found(all);
@@ -598,7 +746,10 @@ mod tests {
         // only the iReal Pro links on the page: nothing else is fetched or followed (read_links reads text only)
         assert!(c.take_text(LINKS));
         let shown = c.shown();
-        assert_eq!(shown.iter().map(|x| x.1.title.as_str()).collect::<Vec<_>>(), ["Made Up One", "Made Up Two"]);
+        assert_eq!(
+            shown.iter().map(|x| x.1.title.as_str()).collect::<Vec<_>>(),
+            ["Made Up One", "Made Up Two"]
+        );
         assert_eq!(shown[1].2.as_deref(), Some("Two Set"));
         c.query = "bossa".into();
         assert_eq!(c.shown().iter().map(|x| x.0).collect::<Vec<_>>(), [1]);
@@ -623,7 +774,35 @@ mod tests {
         let (n, why) = add_charts(&charts, &dir);
         assert_eq!(n, 0);
         assert!(why.iter().all(|w| w.contains("already")));
-        assert_eq!(about(&charts[1], Some("Two Set")), "Bo Tester  \u{b7}  Bossa Nova  \u{b7}  F  \u{b7}  Two Set");
+        assert_eq!(
+            about(&charts[1], Some("Two Set")),
+            "Bo Tester  \u{b7}  Bossa Nova  \u{b7}  F  \u{b7}  Two Set"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
+}
+
+/// Songs from a saved page, for a look in the app: the charts whose titles are given, written into a folder.
+/// QRS_IREAL_PAGE=page.html QRS_OUT=dir QRS_PICK="Autumn Leaves|Blue Bossa" cargo test -p qrs-app charts_from_page -- --ignored
+#[cfg(test)]
+#[test]
+#[ignore]
+fn charts_from_page() {
+    let page = std::fs::read_to_string(std::env::var("QRS_IREAL_PAGE").unwrap()).unwrap();
+    let out = std::path::PathBuf::from(std::env::var("QRS_OUT").unwrap());
+    let want: Vec<String> = std::env::var("QRS_PICK")
+        .unwrap()
+        .split('|')
+        .map(str::to_string)
+        .collect();
+    let mut c = Charts::new(Some(out.clone()));
+    assert!(c.take_text(&page));
+    let pick: Vec<Chart> = c
+        .shown()
+        .into_iter()
+        .map(|x| x.1)
+        .filter(|ch| want.contains(&ch.title))
+        .collect();
+    let (n, why) = add_charts(&pick, &out);
+    println!("{n} written to {}  {why:?}", out.display());
 }
