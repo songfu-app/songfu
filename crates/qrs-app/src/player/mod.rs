@@ -2281,6 +2281,38 @@ impl PlayerView {
                     }
                 }
             }
+            n if n.starts_with("lead_real:") => self.switch_real(&n["lead_real:".len()..]),
+            n if n.starts_with("lead_start:") || n.starts_with("lead_key:") => {
+                // a chart on a recording: moved a bar, or a half step, laid again and the song opened again
+                let (start, key) = if let Some(d) = n.strip_prefix("lead_start:") {
+                    (d.parse::<i64>().unwrap_or(0), 0)
+                } else {
+                    (0, n["lead_key:".len()..].parse::<i32>().unwrap_or(0))
+                };
+                if let Some(lead) = &self.lead
+                    && let Some(on) = lead.part.on
+                {
+                    let on = qrs_formats::ireal::Pairing {
+                        start_bar: (on.start_bar as i64 + start).max(0) as usize,
+                        transpose: (on.transpose + key).clamp(-11, 11),
+                    };
+                    let beats: Vec<(f64, bool)> = self.chart.arr.beats.iter().map(|b| (b.time, b.measure >= 0)).collect();
+                    let made = qrs_formats::ireal::ChordPart::on_beats(&lead.part.chart, &beats, on, 0)
+                        .and_then(|p| qrs_formats::ireal::attach_feedpak(&p, std::path::Path::new(&self.entry.path)));
+                    match made {
+                        Ok(()) => {
+                            self.reopen = true;
+                            let what = if start != 0 {
+                                format!("the chart starts on bar {}", on.start_bar + 1)
+                            } else {
+                                format!("the chart moved {:+} half steps", on.transpose)
+                            };
+                            self.say("Laid again: ", what);
+                        }
+                        Err(e) => self.say("Not moved: ", e),
+                    }
+                }
+            }
             n if n.starts_with("lead_for:") => {
                 let k = &n["lead_for:".len()..];
                 if let Some(lead) = &mut self.lead

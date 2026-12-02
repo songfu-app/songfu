@@ -888,6 +888,17 @@ impl FeedpakPackage {
     }
 
     // -- audio and art ---------------------------------------------------------------------------------
+    /// The song's found beats from its timeline: (time, a bar starts there), in order (new in this fork).
+    pub fn found_beats(&mut self) -> Vec<(f64, bool)> {
+        let (beats, _) = self.timeline();
+        let mut v: Vec<(f64, bool)> = beats
+            .iter()
+            .map(|b| (num(b.get("time"), 0.0), measure(b.get("measure")) >= 0))
+            .collect();
+        v.sort_by(|a, b| a.0.total_cmp(&b.0));
+        v
+    }
+
     /// A part's kind as the manifest names it ("guitar", "bass", "chords", ...; "" when it names none).
     pub fn part_kind(&self, info: &ArrangementInfo) -> String {
         vstr(self.entry_for(info).get("type")).trim().to_lowercase()

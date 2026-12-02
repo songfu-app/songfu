@@ -55,6 +55,8 @@ pub struct Charts {
     pub refused: usize,
     /// Where the charts go (the songs folder's `Chord charts`), to say which are there already.
     pub into: Option<std::path::PathBuf>,
+    /// A recording the chart picked is laid on, instead of becoming a song of its own: (its title, its pack).
+    pub target: Option<(String, std::path::PathBuf)>,
 }
 
 impl Charts {
@@ -67,6 +69,7 @@ impl Charts {
             top: 0,
             refused: 0,
             into,
+            target: None,
         }
     }
 
@@ -241,7 +244,58 @@ impl LibView {
         }
     }
 
+    /// Open the panel to lay a chart on song `g` (a recording with its beats found).
+    pub fn open_charts_on(&mut self, st: &mut AppState, g: usize) {
+        let e = st.song(g).clone();
+        let path = std::path::PathBuf::from(&e.path);
+        if !e.is_feedpak() || !path.is_dir() {
+            st.say("A chart can be laid on a feedpak song kept as a folder: one added from audio, or found online");
+            return;
+        }
+        let mut c = Charts::new(None);
+        c.target = Some((e.display_title(), path));
+        self.charts = Some(c);
+    }
+
+    /// Lay the chart lit on the target recording: its first bar on the recording's first, as many choruses as fit.
+    fn charts_lay(&mut self, st: &mut AppState) {
+        let Some(c) = &self.charts else { return };
+        let Some((title, pack)) = c.target.clone() else {
+            return;
+        };
+        let Some((_, chart, _)) = c.shown().get(c.sel).cloned() else {
+            return;
+        };
+        let beats = match qrs_formats::feedpak::FeedpakPackage::open(&pack) {
+            Ok(mut pk) => pk.found_beats(),
+            Err(e) => {
+                st.say_error(format!("Couldn't open {title}: {e}"));
+                return;
+            }
+        };
+        let laid = ireal::ChordPart::on_beats(&chart, &beats, ireal::Pairing::default(), 0)
+            .and_then(|p| ireal::attach_feedpak(&p, &pack).map(|()| p));
+        match laid {
+            Ok(p) => {
+                st.rescan();
+                st.say(format!(
+                    "{} laid on {title}: {} bars, {} chorus{}. Open its Chords part to see it, move it, and pick real or synth",
+                    chart.title_display(),
+                    p.bars.len(),
+                    p.choruses,
+                    if p.choruses == 1 { "" } else { "es" }
+                ));
+                self.charts = None;
+            }
+            Err(e) => st.say_error(format!("Not laid on {title}: {e}")),
+        }
+    }
+
     fn charts_add(&mut self, st: &mut AppState) {
+        if self.charts.as_ref().is_some_and(|c| c.target.is_some()) {
+            self.charts_lay(st);
+            return;
+        }
         let Some(c) = &self.charts else { return };
         let shown = c.shown();
         let Load::Found(all) = c.state() else { return };
@@ -371,15 +425,19 @@ impl LibView {
         let (x, wd) = (panel.min.x + pad, pw - 2.0 * pad);
         let state = c.state();
         let found = matches!(state, Load::Found(_));
+        let title_ = match &c.target {
+            Some((t_, _)) => format!("A chord chart on {t_}"),
+            None => "Add chord charts".to_string(),
+        };
         txt(
             &p,
-            "Add chord charts",
+            &title_,
             pos2(x, panel.min.y + pad),
             22.0,
             th.text,
             800,
             Align2::LEFT_TOP,
-            None,
+            Some(wd * 0.6),
         );
         let shown = c.shown();
         let total = match &state {
@@ -602,6 +660,8 @@ impl LibView {
         };
         let yes = if !found {
             "Read".to_string()
+        } else if c.target.is_some() {
+            "Lay it on the song".to_string()
         } else if c.picked.is_empty() {
             "Add this one".to_string()
         } else {

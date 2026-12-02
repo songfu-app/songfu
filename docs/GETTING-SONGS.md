@@ -397,6 +397,35 @@ backing for it, made from the chords when the song opens (under a second):
 quickRS keeps the chart as iReal Pro wrote it inside the song
 (`chords.json`), and other feedpak players skip a part they don't know.
 
+#### A chart on a recording
+
+A chart can also go on a recording you have, a backing track found online
+for instance, so you see its chords as it plays and can swap its musicians
+for the chart's.
+
+1. Find the recording's beats first (stems too, for the real or synth
+   switches): any song added from audio or found online has them.
+2. Select it in the library and press `Ctrl+Shift+I`. Paste the chart's link
+   (or a page's address), pick the chart, and press Enter (*Lay it on the
+   song*).
+3. Open the song's *Chords* part. The lead sheet follows the recording's own
+   bars: bar 1 of the chart on its first bar, chorus after chorus while the
+   recording lasts.
+
+At the top of the lead sheet:
+
+* *Starts on bar* − / + moves the chart a bar at a time, for a recording with
+  an intro or a pickup.
+* *Key* − / + moves the chart a half step at a time, for a recording in
+  another key than the chart.
+* *Piano*, *Bass*, *Drums*: each plays *real* (the recording's stem) or
+  *synth* (the chart's backing, on the recording's beats, with the instrument
+  sounds). A click switches one; *Controls* > *PITCH & STEMS* turns any of
+  them down or off, so you can play that part yourself.
+
+The recording, its stems and its beats are left as they are: the chart is a
+part added beside them (`chords.json`).
+
 ### Models: which one does each step
 
 Settings (`F2`) > *Library* > *MODELS* lists what the engine has for each

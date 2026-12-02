@@ -1276,9 +1276,114 @@ pub struct ChordPart {
     /// Seconds of count-in before the first bar (one bar's worth, so the first chord isn't at 0).
     pub lead_in: f64,
     pub bars: Vec<PartBar>,
+    /// Set when the chart is laid on a recording: where it starts, and the half steps it's moved.
+    pub on: Option<Pairing>,
+}
+
+/// A chart laid on a recording (new in this fork): its first bar on the recording's found bar `start_bar` (from 0),
+/// moved `transpose` half steps (the chords as written are kept).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Pairing {
+    pub start_bar: usize,
+    pub transpose: i32,
 }
 
 impl ChordPart {
+    /// The chart laid on a recording's bars: `beats` are its found beats (time, a bar starts there), and bar k of
+    /// the form, chorus after chorus, falls on found bar k + `start_bar`. Bars past the recording's last are left
+    /// out, and so are the recording's bars after the last chorus. Each chord lands where its beat is in the found
+    /// bar, between the found beats.
+    pub fn on_beats(
+        chart: &Chart,
+        beats: &[(f64, bool)],
+        on: Pairing,
+        choruses: u32,
+    ) -> Result<ChordPart, String> {
+        let form = spell(&chart.bars()?);
+        if form.is_empty() {
+            return Err("its form has no bars".into());
+        }
+        // the found bars: each a list of its beats' times
+        let mut found: Vec<Vec<f64>> = Vec::new();
+        for &(t, down) in beats {
+            if down || found.is_empty() {
+                if !down && found.is_empty() {
+                    continue; // (beats before the first bar: a pickup)
+                }
+                found.push(vec![t]);
+            } else if let Some(b) = found.last_mut() {
+                b.push(t);
+            }
+        }
+        if found.len() <= on.start_bar {
+            return Err("the recording has no bars there (find its beats first)".into());
+        }
+        let gaps: Vec<f64> = beats
+            .windows(2)
+            .map(|w| w[1].0 - w[0].0)
+            .filter(|d| *d > 0.05)
+            .collect();
+        let mut sorted = gaps.clone();
+        sorted.sort_by(|a, b| a.total_cmp(b));
+        let beat = sorted.get(sorted.len() / 2).copied().unwrap_or(0.5);
+        // no number of choruses: as many as the recording has bars for
+        let choruses = if choruses == 0 {
+            (found.len() - on.start_bar).div_ceil(form.len()).max(1) as u32
+        } else {
+            choruses
+        };
+        let mut bars = Vec::new();
+        let seq = (1..=choruses.max(1)).flat_map(|c| form.iter().map(move |p| (c, p)));
+        for (k, (chorus, p)) in seq.enumerate() {
+            let idx = on.start_bar + k;
+            let Some(fb) = found.get(idx) else { break };
+            let next_start = found
+                .get(idx + 1)
+                .map(|n| n[0])
+                .unwrap_or(fb[fb.len() - 1] + beat);
+            // where beat b of the written bar is: between the found beats
+            let at = |b: f32| -> f64 {
+                let i = (b.floor() as usize).min(fb.len() - 1);
+                let here = fb[i];
+                let next = fb.get(i + 1).copied().unwrap_or(next_start);
+                here + (b as f64 - i as f64).clamp(0.0, 1.0) * (next - here)
+            };
+            // (a written bar of 4 on a found bar of 4: beat for beat; else the beats scaled to fit)
+            let scale = fb.len() as f32 / p.time.0.max(1) as f32;
+            bars.push(PartBar {
+                time: fb[0],
+                beats: fb.len().min(255) as u8,
+                unit: p.time.1,
+                written: p.written,
+                chorus,
+                section: p.section.clone(),
+                chords: p.chords.iter().map(|(b, c)| (at(b * scale), c.clone())).collect(),
+            });
+        }
+        Ok(ChordPart {
+            chart: chart.clone(),
+            bpm: 60.0 / beat.max(0.05),
+            choruses: bars.last().map_or(1, |b: &PartBar| b.chorus),
+            lead_in: bars.first().map_or(0.0, |b| b.time),
+            bars,
+            on: Some(on),
+        })
+    }
+
+    /// The chords as they sound: moved by the pairing's half steps (spelled with flats).
+    pub fn sounding(&self) -> ChordPart {
+        let tr = self.on.map_or(0, |p| p.transpose);
+        let mut p = self.clone();
+        if tr != 0 {
+            for b in &mut p.bars {
+                for (_, c) in &mut b.chords {
+                    *c = c.transposed(tr, true);
+                }
+            }
+        }
+        p
+    }
+
     /// The chart spelled out `choruses` times at `bpm`, after a bar's lead-in.
     pub fn new(chart: &Chart, bpm: f64, choruses: u32) -> Result<ChordPart, String> {
         let written = chart.bars()?;
@@ -1322,6 +1427,7 @@ impl ChordPart {
             choruses: choruses.max(1),
             lead_in,
             bars,
+            on: None,
         })
     }
 
@@ -1369,6 +1475,7 @@ impl ChordPart {
             "bpm": self.bpm,
             "choruses": self.choruses,
             "lead_in": self.lead_in,
+            "paired": self.on.map(|o| json!({"start_bar": o.start_bar, "transpose": o.transpose})),
             "bars": self.bars.iter().map(|b| {
                 let mut m = json!({
                     "time": (b.time * 1000.0).round() / 1000.0,
@@ -1441,7 +1548,12 @@ impl ChordPart {
                 chords,
             });
         }
+        let on = v.get("paired").filter(|x| x.is_object()).map(|x| Pairing {
+            start_bar: x.get("start_bar").and_then(|y| y.as_u64()).unwrap_or(0) as usize,
+            transpose: x.get("transpose").and_then(|y| y.as_i64()).unwrap_or(0) as i32,
+        });
         Ok(ChordPart {
+            on,
             chart,
             bpm: n("bpm").max(1.0),
             choruses: n("choruses").max(1.0) as u32,
@@ -1599,6 +1711,39 @@ pub fn update_feedpak(part: &ChordPart, path: &std::path::Path) -> Result<(), St
     write().map_err(|e| format!("couldn't write {}: {e}", path.display()))
 }
 
+/// Lay a chart on a recording's feedpak folder `pack` (new in this fork): its `chords` part (one only: a chart there
+/// already is replaced). The recording, its stems and its timeline are left as they are.
+pub fn attach_feedpak(part: &ChordPart, pack: &std::path::Path) -> Result<(), String> {
+    if !pack.is_dir() {
+        return Err("a chart can be laid on a song kept as a folder only (this one is zipped)".into());
+    }
+    let manifest_path = pack.join("manifest.yaml");
+    let text = std::fs::read_to_string(&manifest_path)
+        .map_err(|e| format!("couldn't read {}: {e}", manifest_path.display()))?;
+    let mut manifest: serde_json::Value = serde_norway::from_str(&text).map_err(|e| e.to_string())?;
+    let arrs = manifest
+        .as_object_mut()
+        .ok_or("the song's manifest isn't a map")?
+        .entry("arrangements")
+        .or_insert_with(|| serde_json::json!([]));
+    let list = arrs.as_array_mut().ok_or("the song's parts aren't a list")?;
+    list.retain(|e| {
+        !e.get("type")
+            .and_then(|t| t.as_str())
+            .is_some_and(|t| t.eq_ignore_ascii_case("chords"))
+    });
+    list.push(serde_json::json!({"id": "chords", "name": "Chords", "type": "chords", "file": "chords.json"}));
+    let yaml = serde_norway::to_string(&manifest).map_err(|e| e.to_string())?;
+    let write = || -> std::io::Result<()> {
+        std::fs::write(
+            pack.join("chords.json"),
+            serde_json::to_vec_pretty(&part.to_json())?,
+        )?;
+        std::fs::write(&manifest_path, yaml.as_bytes())
+    };
+    write().map_err(|e| format!("couldn't write {}: {e}", pack.display()))
+}
+
 #[cfg(test)]
 mod part_tests {
     use super::*;
@@ -1633,6 +1778,81 @@ mod part_tests {
         assert_eq!(p.bar_at(0.1), None);
         assert_eq!(p.bar_at(p.bars[5].time + 0.01), Some(5));
         assert!((p.duration() - (bar + 48.0 * bar + 2.0)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_chart_is_laid_on_a_recordings_bars() {
+        // a recording of 30 bars of 4 beats, a little uneven (it speeds up), with a pickup beat first
+        let mut beats = vec![(0.1, false)];
+        let mut t = 0.5;
+        for bar in 0..30 {
+            for k in 0..4 {
+                beats.push((t, k == 0));
+                t += 0.5 - bar as f64 * 0.004;
+            }
+        }
+        let on = Pairing {
+            start_bar: 2,
+            transpose: -2,
+        };
+        let p = ChordPart::on_beats(&chart(), &beats, on, 3).unwrap();
+        // chart bar k on found bar k + 2: 24 bars a chorus; the third chorus stops where the recording does
+        assert_eq!(p.bars.len(), 28);
+        let downbeats: Vec<f64> = beats.iter().filter(|b| b.1).map(|b| b.0).collect();
+        for (k, b) in p.bars.iter().enumerate() {
+            assert!((b.time - downbeats[k + 2]).abs() < 1e-9, "bar {k}");
+        }
+        // "C-7 F7": F7 on the found bar's third beat
+        let b = &p.bars[3];
+        let found3: Vec<f64> = beats
+            .iter()
+            .skip_while(|x| (x.0 - b.time).abs() > 1e-9)
+            .take(4)
+            .map(|x| x.0)
+            .collect();
+        assert!((b.chords[1].0 - found3[2]).abs() < 1e-9);
+        // the chords as written are kept; as they sound, a whole step down
+        assert_eq!(b.chords[0].1.text(), "C-7");
+        assert_eq!(p.sounding().bars[3].chords[0].1.text(), "Bb-7");
+        // kept and read back with its pairing
+        let back = ChordPart::from_json(&p.to_json()).unwrap();
+        assert_eq!(back.on, Some(on));
+        // nowhere to start: refused
+        assert!(
+            ChordPart::on_beats(
+                &chart(),
+                &beats,
+                Pairing {
+                    start_bar: 40,
+                    transpose: 0
+                },
+                1
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn a_chart_laid_on_a_song_folder_keeps_its_other_parts() {
+        let dir = tempfile::tempdir().unwrap();
+        let pack = dir.path().join("Song.feedpak");
+        std::fs::create_dir_all(&pack).unwrap();
+        std::fs::write(pack.join("manifest.yaml"), "title: Song\nartist: Band\nduration: 60\narrangements:\n- id: lead\n  name: Lead\n  file: lead.json\nstems:\n- id: full\n  file: full.ogg\n").unwrap();
+        let beats: Vec<(f64, bool)> = (0..80).map(|i| (i as f64 * 0.5, i % 4 == 0)).collect();
+        let p = ChordPart::on_beats(&chart(), &beats, Pairing::default(), 1).unwrap();
+        attach_feedpak(&p, &pack).unwrap();
+        attach_feedpak(&p, &pack).unwrap(); // (again: still one chart)
+        let m: serde_json::Value =
+            serde_norway::from_str(&std::fs::read_to_string(pack.join("manifest.yaml")).unwrap()).unwrap();
+        let ids: Vec<&str> = m["arrangements"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| e["id"].as_str().unwrap())
+            .collect();
+        assert_eq!(ids, ["lead", "chords"]);
+        assert_eq!(m["stems"][0]["id"], "full");
+        assert_eq!(m["title"], "Song");
     }
 
     #[test]

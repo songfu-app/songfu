@@ -1156,6 +1156,10 @@ impl LibView {
             "add_song" => self.reqs.push(Req::AddSong),
             "find_online" => self.open_online(st, None),
             "chord_charts" => self.open_charts(st, None),
+            "chart_on_song" => match song {
+                Some(g) => self.open_charts_on(st, g),
+                None => st.say("Pick a song first: the chart goes on it"),
+            },
             "find_beats" => {
                 if let Some(g) = song {
                     self.reqs.push(Req::FindBeats { g });
@@ -1383,6 +1387,7 @@ impl LibView {
                     Key::F5 => self.act(st, area, "rescan"),
                     Key::O if ctrl => self.act(st, area, "add_song"),
                     Key::F if ctrl => self.act(st, area, "find_online"),
+                    Key::I if ctrl && modifiers.shift => self.act(st, area, "chart_on_song"),
                     Key::I if ctrl => self.act(st, area, "chord_charts"),
                     _ => return false,
                 }

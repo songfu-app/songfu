@@ -96,6 +96,15 @@ impl Loading {
                             (rate, chords.as_ref(), sound_set.as_deref())
                     {
                         stems = backing_stems(part, set, rate).map(std::sync::Arc::new);
+                    } else if let (Some(rate), Some(part), Some(set), Some(rec)) = (
+                        rate,
+                        chords.as_ref().filter(|c| c.on.is_some()),
+                        sound_set.as_deref(),
+                        stems.as_ref(),
+                    ) {
+                        // a chart laid on a recording: its backing on the recording's beats, beside the recording's
+                        // own stems, switched off (each instrument is played real or synth: the lead sheet's keys)
+                        stems = Some(std::sync::Arc::new(with_synth_stems(rec, part, set, rate)));
                     }
                     let song = match rate {
                         None => None,
@@ -226,7 +235,7 @@ pub fn backing_stems(
 ) -> Option<StemSet> {
     let set = crate::sounds::load(set).ok()?;
     let [piano, bass, drums] =
-        qrs_audio::backing::stems(part, &set, rate, &std::sync::atomic::AtomicBool::new(false))?;
+        qrs_audio::backing::stems(part, &set, rate, None, &std::sync::atomic::AtomicBool::new(false))?;
     let frames = piano.len() / 2;
     let stem = |id: &str, name: &str, samples: Vec<i16>| qrs_audio::stems::Stem {
         info: qrs_formats::feedpak::StemInfo {
@@ -310,4 +319,88 @@ mod backing_tests {
             t.elapsed().as_secs_f64()
         );
     }
+}
+
+/// A recording's stems with a chart's backing beside them, as long as the recording: "Piano (synth)", "Bass
+/// (synth)", "Drums (synth)", off at first. The recording's own as they were when the backing can't be made.
+pub fn with_synth_stems(
+    rec: &StemSet,
+    part: &qrs_formats::ireal::ChordPart,
+    set: &std::path::Path,
+    rate: u32,
+) -> StemSet {
+    let mut out = rec.clone();
+    let Ok(sounds) = crate::sounds::load(set) else {
+        return out;
+    };
+    let Some(three) = qrs_audio::backing::stems(
+        part,
+        &sounds,
+        rate,
+        Some(rec.frames),
+        &std::sync::atomic::AtomicBool::new(false),
+    ) else {
+        return out;
+    };
+    for ((id, name), samples) in SYNTH_STEMS.iter().zip(three) {
+        out.stems.push(qrs_audio::stems::Stem {
+            info: qrs_formats::feedpak::StemInfo {
+                id: id.to_string(),
+                name: name.to_string(),
+                file: String::new(),
+                default: false,
+            },
+            samples: std::sync::Arc::new(samples),
+        });
+    }
+    out
+}
+
+/// The backing's stems beside a recording's: (id, name), piano, bass, drums.
+pub const SYNTH_STEMS: [(&str, &str); 3] = [
+    ("synth_piano", "Piano (synth)"),
+    ("synth_bass", "Bass (synth)"),
+    ("synth_drums", "Drums (synth)"),
+];
+
+/// A chart laid on a real recording, its backing made beside the recording's stems (task 4.1, by hand).
+/// QRS_PACK=copy.feedpak QRS_IREAL_PAGE=page.html QRS_PICK="Giant Steps" QRS_SF2=GeneralUser-GS.sf2
+///   cargo test --release -p qrs-app chart_on_a_recording -- --ignored --nocapture
+#[cfg(test)]
+#[test]
+#[ignore]
+fn chart_on_a_recording() {
+    let env = |k: &str| std::env::var(k).unwrap();
+    let pack = std::path::PathBuf::from(env("QRS_PACK"));
+    let page = std::fs::read_to_string(env("QRS_IREAL_PAGE")).unwrap();
+    let chart = qrs_formats::ireal::read_links(&page)
+        .into_iter()
+        .flat_map(|l| l.songs)
+        .find(|c| c.title == env("QRS_PICK"))
+        .unwrap();
+    let mut pk = qrs_formats::feedpak::FeedpakPackage::open(&pack).unwrap();
+    let beats = pk.found_beats();
+    let part = qrs_formats::ireal::ChordPart::on_beats(&chart, &beats, Default::default(), 0).unwrap();
+    qrs_formats::ireal::attach_feedpak(&part, &pack).unwrap();
+    println!(
+        "{} found beats, {} bars laid, {} choruses, from {:.1} s to {:.1} s",
+        beats.len(),
+        part.bars.len(),
+        part.choruses,
+        part.bars[0].time,
+        part.bars.last().unwrap().time
+    );
+    let mut pkg = Package::open(pack.to_str().unwrap(), &Keys::default(), None).unwrap();
+    let back = pkg.chord_part().unwrap();
+    assert_eq!(back.on, Some(Default::default()));
+    let (stems, full) = qrs_formats::song_audio::song_stems(&mut pkg).unwrap().unwrap();
+    let rec = StemSet::decode(48000, stems, full).unwrap();
+    let t = std::time::Instant::now();
+    let set = with_synth_stems(&rec, &back, std::path::Path::new(&env("QRS_SF2")), 48000);
+    println!("backing beside it in {:.2} s", t.elapsed().as_secs_f64());
+    for s in &set.stems {
+        println!("  {:<14} {:<16} on: {}", s.info.id, s.info.name, s.info.default);
+    }
+    assert_eq!(set.stems.len(), rec.stems.len() + 3);
+    assert!(set.stems.iter().all(|s| s.samples.len() == 2 * set.frames));
 }

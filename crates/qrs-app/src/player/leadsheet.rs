@@ -39,9 +39,10 @@ impl Lead {
         }
     }
 
-    /// Half steps the chords are moved: the song's pitch shift and the instrument they're written for.
+    /// Half steps the chords are moved: the song's pitch shift, the instrument they're written for, and a chart on
+    /// a recording's own move.
     pub fn semis(&self, pitch: i32) -> i32 {
-        pitch + FOR[self.for_i].2
+        pitch + FOR[self.for_i].2 + self.part.on.map_or(0, |o| o.transpose)
     }
 
     /// The key as written now ("F", "D-").
@@ -87,7 +88,87 @@ pub fn rows(bars: &[PartBar], chorus: u32) -> Vec<Vec<usize>> {
     out
 }
 
+/// The instruments that can be played real or synth: those with a recording's stem and the backing's both, by
+/// their stems' (id, name) each. (the instrument, its real stems, its synth stem)
+pub fn switchable(stems: &[(&str, &str)]) -> Vec<(&'static str, Vec<usize>, usize)> {
+    let mut out = Vec::new();
+    for (inst, synth_id) in [
+        ("Piano", "synth_piano"),
+        ("Bass", "synth_bass"),
+        ("Drums", "synth_drums"),
+    ] {
+        let Some(s) = stems.iter().position(|(id, _)| *id == synth_id) else {
+            continue;
+        };
+        let word = inst.to_lowercase();
+        let real: Vec<usize> = stems
+            .iter()
+            .enumerate()
+            .filter(|(_, (id, name))| {
+                !id.starts_with("synth_") && format!("{id} {name}").to_lowercase().contains(&word)
+            })
+            .map(|(i, _)| i)
+            .collect();
+        if !real.is_empty() {
+            out.push((inst, real, s));
+        }
+    }
+    out
+}
+
 impl super::PlayerView {
+    /// Each instrument that can be played real or synth, and whether it's the synth now.
+    fn instrument_switches(&self) -> Vec<(String, bool)> {
+        let Some(set) = &self.mixer.stems else {
+            return Vec::new();
+        };
+        let ids: Vec<(&str, &str)> = set
+            .stems
+            .iter()
+            .map(|s| (s.info.id.as_str(), s.info.name.as_str()))
+            .collect();
+        switchable(&ids)
+            .into_iter()
+            .map(|(inst, _, synth)| (inst.to_string(), self.mixer.mix.get(synth).is_some_and(|m| m.on)))
+            .collect()
+    }
+
+    /// Play an instrument real (the recording's stem) or synth (the backing's), the other off.
+    pub(super) fn switch_real(&mut self, inst: &str) {
+        let Some(set) = self.mixer.stems.clone() else {
+            return;
+        };
+        let ids: Vec<(&str, &str)> = set
+            .stems
+            .iter()
+            .map(|s| (s.info.id.as_str(), s.info.name.as_str()))
+            .collect();
+        let Some((name, real, synth)) = switchable(&ids)
+            .into_iter()
+            .find(|(i, _, _)| i.eq_ignore_ascii_case(inst))
+        else {
+            return;
+        };
+        let to_synth = !self.mixer.mix.get(synth).is_some_and(|m| m.on);
+        for i in real {
+            if let Some(m) = self.mixer.mix.get_mut(i) {
+                m.on = !to_synth;
+            }
+        }
+        if let Some(m) = self.mixer.mix.get_mut(synth) {
+            m.on = to_synth;
+        }
+        self.remix_now();
+        self.say(
+            format!("{name}: "),
+            if to_synth {
+                "synth (the chart's backing)"
+            } else {
+                "real (the recording)"
+            },
+        );
+    }
+
     /// The lead sheet in `well`, at song time `now`.
     pub(super) fn draw_lead(&mut self, ui: &Ui, well: Rect, now: f64) {
         let Some(lead) = &self.lead else { return };
@@ -133,51 +214,114 @@ impl super::PlayerView {
             }
             x = r.max.x + px(6.0);
         }
-        // the tempo, slower and faster (the chart is made again at it, and its backing)
-        let mut tempo: Option<i32> = None;
+        // a value with − and + after it; the step clicked, if one was
         let mut tx = x + px(18.0);
-        let tempo_st = Style::new(13.0, 700, th.text_2);
-        let label = format!("\u{2669} = {:.0}", part.bpm);
-        let lr = text::draw(&p, &label, pos2(tx, top), Align2::LEFT_TOP, tempo_st, None);
-        tx = lr.max.x + px(8.0);
-        for (d, sym) in [(-5, "\u{2212}"), (5, "+")] {
-            let r = Rect::from_min_size(pos2(tx, top - px(4.0)), vec2(px(26.0), px(26.0)));
-            let resp = interact(ui, r, ("lead-tempo", d), Sense::click());
-            paint::raised(
+        let mut stepper = |label: &str, id: &str, step: i32| -> Option<i32> {
+            let lr = text::draw(
                 &p,
-                r,
-                Some(9.0),
-                if resp.hovered() { 3.0 } else { 1.5 },
-                Fill::Base,
-                0.0,
-            );
-            if resp.hovered() {
-                ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
-            }
-            text::draw(
-                &p,
-                sym,
-                r.center(),
-                Align2::CENTER_CENTER,
-                Style::new(15.0, 800, th.text),
+                label,
+                pos2(tx, top),
+                Align2::LEFT_TOP,
+                Style::new(13.0, 700, th.text_2),
                 None,
             );
-            if resp.clicked() {
-                tempo = Some(d);
+            tx = lr.max.x + px(8.0);
+            let mut got = None;
+            for (d, sym) in [(-step, "\u{2212}"), (step, "+")] {
+                let r = Rect::from_min_size(pos2(tx, top - px(4.0)), vec2(px(26.0), px(26.0)));
+                let resp = interact(ui, r, ("lead-step", id, d), Sense::click());
+                paint::raised(
+                    &p,
+                    r,
+                    Some(9.0),
+                    if resp.hovered() { 3.0 } else { 1.5 },
+                    Fill::Base,
+                    0.0,
+                );
+                if resp.hovered() {
+                    ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                }
+                text::draw(
+                    &p,
+                    sym,
+                    r.center(),
+                    Align2::CENTER_CENTER,
+                    Style::new(15.0, 800, th.text),
+                    None,
+                );
+                if resp.clicked() {
+                    got = Some(d);
+                }
+                tx = r.max.x + px(4.0);
             }
-            tx = r.max.x + px(4.0);
+            tx += px(14.0);
+            got
+        };
+        let mut acts: Vec<String> = Vec::new();
+        match part.on {
+            // on its own: the tempo, slower and faster (the chart is made again at it, and its backing)
+            None => {
+                if let Some(d) = stepper(&format!("\u{2669} = {:.0}", part.bpm), "tempo", 5) {
+                    acts.push(format!("lead_tempo:{d}"));
+                }
+            }
+            // on a recording: the bar it starts on, and the half steps it's moved
+            Some(on) => {
+                if let Some(d) = stepper(&format!("Starts on bar {}", on.start_bar + 1), "start", 1) {
+                    acts.push(format!("lead_start:{d}"));
+                }
+                let tr = if on.transpose == 0 {
+                    "as written".to_string()
+                } else {
+                    format!("{:+}", on.transpose)
+                };
+                if let Some(d) = stepper(&format!("Key {tr}"), "key", 1) {
+                    acts.push(format!("lead_key:{d}"));
+                }
+            }
         }
-        text::draw(
-            &p,
-            &format!(
-                "{}  \u{b7}  Chorus {chorus} of {}",
-                part.chart.style, part.choruses
-            ),
-            pos2(well.max.x - pad, top),
-            Align2::RIGHT_TOP,
-            Style::new(13.0, 600, th.caption),
-            Some(well.width() * 0.4),
-        );
+        // at the right: the style and the chorus; on a recording, each instrument's real or synth
+        let switches = self.instrument_switches();
+        if switches.is_empty() {
+            let choruses = if part.on.is_some() {
+                String::new()
+            } else {
+                format!(" of {}", part.choruses)
+            };
+            text::draw(
+                &p,
+                &format!("{}  \u{b7}  Chorus {chorus}{choruses}", part.chart.style),
+                pos2(well.max.x - pad, top),
+                Align2::RIGHT_TOP,
+                Style::new(13.0, 600, th.caption),
+                Some(well.width() * 0.4),
+            );
+        } else {
+            let mut rx = well.max.x - pad;
+            for (name, synth) in switches.iter().rev() {
+                let label = format!("{name}: {}", if *synth { "synth" } else { "real" });
+                let st_ = Style::new(13.0, 700, if *synth { th.accent } else { th.text_2 });
+                let w = text::width(&ctx, &label, st_) + px(18.0);
+                let r = Rect::from_min_size(pos2(rx - w, top - px(4.0)), vec2(w, px(26.0)));
+                let resp = interact(ui, r, ("lead-real", name.as_str()), Sense::click());
+                paint::raised(
+                    &p,
+                    r,
+                    Some(9.0),
+                    if resp.hovered() { 3.0 } else { 2.0 },
+                    Fill::Base,
+                    0.0,
+                );
+                if resp.hovered() {
+                    ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                }
+                text::draw(&p, &label, r.center(), Align2::CENTER_CENTER, st_, None);
+                if resp.clicked() {
+                    acts.push(format!("lead_real:{}", name.to_lowercase()));
+                }
+                rx = r.min.x - px(6.0);
+            }
+        }
         // -- the bars
         let rows = rows(&part.bars, chorus);
         let grid = Rect::from_min_max(
@@ -299,9 +443,7 @@ impl super::PlayerView {
         if let Some(i) = pick {
             self.acts.push(format!("lead_for:{}", FOR[i].0));
         }
-        if let Some(d) = tempo {
-            self.acts.push(format!("lead_tempo:{d}"));
-        }
+        self.acts.extend(acts);
     }
 }
 
@@ -332,6 +474,33 @@ mod tests {
         assert_eq!(r, vec![vec![0, 1, 2, 3], vec![4, 5, 6, 7], vec![8, 9, 10, 11]]);
         // the second chorus: the same, from its own bars
         assert_eq!(rows(&p.bars, 2)[0], vec![12, 13, 14, 15]);
+    }
+
+    #[test]
+    fn each_instrument_switches_its_own_stems_only() {
+        let stems = [
+            ("vocals", "Vocals"),
+            ("piano", "Piano"),
+            ("bass", "Bass"),
+            ("drums", "Drums"),
+            ("synth_piano", "Piano (synth)"),
+            ("synth_bass", "Bass (synth)"),
+            ("synth_drums", "Drums (synth)"),
+        ];
+        let sw = switchable(&stems);
+        assert_eq!(
+            sw,
+            vec![("Piano", vec![1], 4), ("Bass", vec![2], 5), ("Drums", vec![3], 6)]
+        );
+        // a recording with no piano stem: the piano can't be switched
+        let no_piano = [
+            ("bass", "Bass"),
+            ("synth_piano", "Piano (synth)"),
+            ("synth_bass", "Bass (synth)"),
+        ];
+        assert_eq!(switchable(&no_piano), vec![("Bass", vec![0], 2)]);
+        // a chart on its own (no recording): nothing to switch
+        assert!(switchable(&[("piano", "Piano"), ("bass", "Bass")]).is_empty());
     }
 
     #[test]

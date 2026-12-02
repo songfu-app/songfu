@@ -265,12 +265,14 @@ pub fn parts(part: &ChordPart, family: Family) -> (Vec<Hit>, Vec<Hit>, Vec<Hit>)
     let end = part.duration() - 2.0;
     let mut voice: Vec<i32> = Vec::new();
     let mut last_bass = 40;
+    // (over a recording: no count-in and no ending of its own; the recording has them)
+    let on_recording = part.on.is_some();
     // the count-in: the hi-hat (pedal) on each beat of the bar before the first
     let b0 = &bars[0];
     let bl = (bars.get(1).map(|b| b.time).unwrap_or(end) - b0.time) / b0.beats.max(1) as f64;
     for k in 0..b0.beats {
         let t = b0.time - (b0.beats - k) as f64 * bl;
-        if t >= 0.0 {
+        if t >= 0.0 && !on_recording {
             drums.push(Hit {
                 start: t,
                 end: t + 0.1,
@@ -577,7 +579,8 @@ pub fn parts(part: &ChordPart, family: Family) -> (Vec<Hit>, Vec<Hit>, Vec<Hit>)
         }
     }
     // the end: the last chord held a bar, and the cymbal
-    if let Some(last) = bars.last()
+    if !on_recording
+        && let Some(last) = bars.last()
         && let Some((_, c)) = bars
             .iter()
             .rev()
@@ -695,12 +698,21 @@ pub fn render(
 }
 
 /// The three stems, as 16-bit stereo at `rate`, each at a level that sits with the others: (piano, bass, drums).
-pub fn stems(part: &ChordPart, set: &SoundSet, rate: u32, cancel: &AtomicBool) -> Option<[Vec<i16>; 3]> {
+///
+/// `frames`: the stems' length (a recording's, for a chart laid on one); None: the chart's own.
+pub fn stems(
+    part: &ChordPart,
+    set: &SoundSet,
+    rate: u32,
+    frames: Option<usize>,
+    cancel: &AtomicBool,
+) -> Option<[Vec<i16>; 3]> {
+    let part = &part.sounding();
     let first_beats = part.bars.first().map_or(4, |b| b.beats);
     let family = Family::of(&part.chart.style, first_beats);
     let (piano, bass, drums) = parts(part, family);
     let (pp, bp, kit) = sounds(family);
-    let frames = (part.duration() * rate as f64).ceil() as usize;
+    let frames = frames.unwrap_or_else(|| (part.duration() * rate as f64).ceil() as usize);
     // each played on a thread of its own
     let (a, b, c) = std::thread::scope(|s| {
         let a = s.spawn(|| render(&piano, pp, false, set, rate, frames, cancel, None));
@@ -738,6 +750,7 @@ pub fn stems(part: &ChordPart, set: &SoundSet, rate: u32, cancel: &AtomicBool) -
 /// The three parts as a Standard MIDI File (format 1, 480 ticks a quarter note): a tempo track, then piano (channel
 /// 1), bass (channel 2) and drums (channel 10). For opening the backing in another program.
 pub fn to_midi(part: &ChordPart) -> Vec<u8> {
+    let part = &part.sounding();
     let first_beats = part.bars.first().map_or(4, |b| b.beats);
     let family = Family::of(&part.chart.style, first_beats);
     let (piano, bass, drums) = parts(part, family);
@@ -984,7 +997,7 @@ mod tests {
                 ChordPart::new(&c, 0.0, 2).unwrap()
             };
             let t = std::time::Instant::now();
-            let [a, b, c] = stems(&p, &set, 44100, &AtomicBool::new(false)).unwrap();
+            let [a, b, c] = stems(&p, &set, 44100, None, &AtomicBool::new(false)).unwrap();
             let secs = t.elapsed().as_secs_f64();
             let mix: Vec<i16> = a
                 .iter()
