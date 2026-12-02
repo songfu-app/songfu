@@ -551,6 +551,14 @@ impl Package {
         }
     }
 
+    /// The song's chord chart, when it is a feedpak with a `chords` part (new in this fork).
+    pub fn chord_part(&mut self) -> Option<crate::ireal::ChordPart> {
+        match &mut self.kind {
+            Kind::Feedpak(f) => f.chord_part(),
+            _ => None,
+        }
+    }
+
     /// The song's lyrics as display lines (empty if it has none).
     pub fn load_lyrics(&mut self) -> Result<Vec<Line>> {
         let keys = self.keys.clone();
