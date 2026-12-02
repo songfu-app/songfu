@@ -27,6 +27,11 @@ pub const KEY_RIGHTS: &str = "online_rights_ok";
 pub const RIGHTS: &str = "You are responsible for having the right to use what you download, and for keeping to the \
                           site's terms. quickRS fetches the audio to this computer for your own practice and shares \
                           it with no one.";
+/// Said while the engine on this computer starts for a search.
+pub const STARTING: &str = "Starting the song engine on this computer. It answers in a few seconds: type your words \
+                            meanwhile.";
+/// The longest wait for it (the first start may install its online part).
+const START_LIMIT: std::time::Duration = std::time::Duration::from_secs(180);
 /// The most results shown.
 const ROWS: usize = 7;
 
@@ -54,6 +59,8 @@ pub struct Finder {
     pub asking: Option<Hit>,
     /// Why nothing can be searched (no engine here, or one without its online part), as found on opening.
     pub blocked: Option<String>,
+    /// The engine here was started on opening: the wait's end, once it comes (None: ready; else why not).
+    pub waiting: Option<Arc<Mutex<Option<Option<String>>>>>,
     /// The key that opened the panel also arrives as text: left out once.
     skip: Option<char>,
 }
@@ -67,8 +74,21 @@ impl Finder {
             sel: 0,
             asking: None,
             blocked,
+            waiting: None,
             skip,
         }
+    }
+
+    /// The engine started on opening has answered, or the wait is over: what blocked the search goes. True while
+    /// it is still being waited for.
+    pub fn poll_start(&mut self) -> bool {
+        let Some(w) = &self.waiting else { return false };
+        let Some(end) = w.lock().unwrap_or_else(|e| e.into_inner()).take() else {
+            return true;
+        };
+        self.blocked = end;
+        self.waiting = None;
+        false
     }
 
     fn state(&self) -> Search {
@@ -116,14 +136,27 @@ pub fn about(hit: &Hit) -> String {
 }
 
 impl LibView {
-    /// Open the panel. The engine is asked once whether it can search (a local address answers at once).
+    /// Open the panel. The engine is asked once whether it can search (a local address answers at once). When none
+    /// answers here, the app starts this computer's own, and the panel waits for it.
     pub fn open_online(&mut self, st: &AppState, key: Option<char>) {
         let blocked = if st.audio_mode == crate::state::AudioMode::Shots {
             None
         } else {
             crate::enginejobs::online_ready(&st.config).err()
         };
-        self.online = Some(Finder::new(blocked, key));
+        let mut f = Finder::new(blocked, key);
+        if f.blocked.is_some() && crate::enginejobs::start_for_online(&st.config) {
+            f.blocked = Some(STARTING.into());
+            let end = Arc::new(Mutex::new(None));
+            f.waiting = Some(end.clone());
+            let (cfg, ctx) = (st.config.clone(), st.ctx.clone());
+            std::thread::spawn(move || {
+                let why = crate::enginejobs::wait_online(&cfg, START_LIMIT);
+                *end.lock().unwrap_or_else(|e| e.into_inner()) = Some(why);
+                ctx.request_repaint();
+            });
+        }
+        self.online = Some(f);
     }
 
     fn online_search(&mut self, st: &AppState) {
@@ -232,6 +265,12 @@ impl LibView {
     }
 
     pub(super) fn draw_online(&mut self, ui: &Ui, st: &mut AppState, area: Rect) {
+        if let Some(f) = &mut self.online
+            && f.poll_start()
+        {
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(250));
+        }
         let Some(f) = &self.online else { return };
         let th = t();
         let ctx = st.ctx.clone();
@@ -609,5 +648,26 @@ mod tests {
         // with no engine to ask, nothing happens
         f.blocked = Some("no engine".into());
         assert_eq!(enter(&f), Enter::Nothing);
+    }
+
+    #[test]
+    fn a_search_waits_for_the_engine_started_for_it() {
+        let mut f = Finder::new(Some(STARTING.into()), None);
+        let end = Arc::new(Mutex::new(None));
+        f.waiting = Some(end.clone());
+        f.query = "a song".into();
+        // still starting: the words can be typed, but Enter waits
+        assert!(f.poll_start());
+        assert_eq!(enter(&f), Enter::Nothing);
+        // it answered: the search can go
+        *end.lock().unwrap() = Some(None);
+        assert!(!f.poll_start());
+        assert_eq!((f.blocked.clone(), f.waiting.is_none()), (None, true));
+        assert_eq!(enter(&f), Enter::Search);
+        // it never answered: why not is said instead
+        let mut f = Finder::new(Some(STARTING.into()), None);
+        f.waiting = Some(Arc::new(Mutex::new(Some(Some("no engine".into())))));
+        assert!(!f.poll_start());
+        assert_eq!(f.blocked.as_deref(), Some("no engine"));
     }
 }

@@ -287,9 +287,12 @@ What you should know:
   for keeping to the site's terms.** quickRS fetches the audio to your
   computer for your own practice and shares it with no one.
 * The search and the download are made by the song engine on the computer you
-  play on, with [yt-dlp](https://github.com/yt-dlp/yt-dlp). It needs the
-  engine running here: *Start the engine* in Settings installs the online
-  part with it.
+  play on, with [yt-dlp](https://github.com/yt-dlp/yt-dlp), even when a
+  [worker](#a-worker-the-song-engine-on-another-computer) makes the song. When no engine is
+  running here, *Find online* starts this computer's own and says so: type your
+  words while it starts, and Enter searches once it answers. (The first start
+  installs the online part, which takes longer.) A worker never fetches
+  anything from the web itself: it only takes audio sent to it.
 * YouTube answers a download with a puzzle in JavaScript. yt-dlp solves it
   with [Deno](https://deno.com), which the online part installs inside the
   engine's own folder: there is nothing to install yourself. If an engine
