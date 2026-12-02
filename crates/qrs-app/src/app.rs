@@ -161,6 +161,8 @@ pub struct QuickRs {
     driver: Option<crate::drive::Driver>,
     pub state: AppState,
     pub lib: LibView,
+    /// A song opened again after its chord chart was made again: where it was, and its tempo then.
+    reopen_at: Option<(f64, Option<f64>)>,
     pub home: HomeView,
     pub loading: Option<Loading>,
     pub player: Option<PlayerView>,
@@ -262,6 +264,7 @@ impl QuickRs {
             driver: crate::drive::Driver::new(),
             state,
             lib: LibView::default(),
+            reopen_at: None,
             home: HomeView::default(),
             loading: None,
             adding: Vec::new(),
@@ -582,7 +585,9 @@ impl QuickRs {
         self.lesson = None;
         self.open_paused = false;
         self.open_review = false;
-        self.loading = Some(Loading::start(g, &e, part, &self.state.keys, rate));
+        // (a chord chart's backing is played with the instrument sounds, when there is a sound set)
+        let sound_set = crate::sounds::ready(&self.state.config, &self.state.data.root);
+        self.loading = Some(Loading::start(g, &e, part, &self.state.keys, rate, sound_set));
     }
 
     fn close_player(&mut self) {
@@ -1671,6 +1676,27 @@ impl eframe::App for QuickRs {
                 None => self
                     .state
                     .say("New build in: couldn't find the song you had open"),
+            }
+        }
+        // a chord chart made again at a new tempo: the song opened again, at the same bar (new in this fork)
+        if let Some(p) = &mut self.player
+            && std::mem::take(&mut p.reopen)
+        {
+            let (g, part, at, bpm0) = (p.g, p.part_key.clone(), p.now(), p.lead.as_ref().map(|l| l.part.bpm));
+            self.close_player();
+            self.open_song(g, &part);
+            // (the same bar at the new tempo: the time scaled by the tempos' ratio, read back when it's open)
+            self.reopen_at = Some((at, bpm0));
+        }
+        if self.loading.is_none()
+            && let Some((at, bpm0)) = self.reopen_at.take()
+        {
+            if let Some(p) = &mut self.player {
+                let scale = match (bpm0, p.lead.as_ref().map(|l| l.part.bpm)) {
+                    (Some(a), Some(b)) if b > 0.0 => a / b,
+                    _ => 1.0,
+                };
+                p.seek(at * scale);
             }
         }
         if let Some((at, playing)) = self.resume_at

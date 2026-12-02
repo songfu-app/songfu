@@ -195,6 +195,11 @@ impl SoundSet {
         })
     }
 
+    /// The sound set as read, for a synthesizer of its own (`crate::backing`).
+    pub fn font(&self) -> &Arc<SoundFont> {
+        &self.font
+    }
+
     /// It has this General MIDI program (bank 0).
     pub fn has(&self, program: u8) -> bool {
         self.font
@@ -429,6 +434,10 @@ pub fn tiny_sf2(name: &str, program: u16) -> Vec<u8> {
     smpl.extend(vec![0u8; 46 * 2]);
     let mut text = name.as_bytes().to_vec();
     text.push(0);
+    // (an even length: a reader may not skip the pad byte after an odd-sized chunk)
+    if text.len() % 2 == 1 {
+        text.push(0);
+    }
     let info = list(
         b"INFO",
         &[

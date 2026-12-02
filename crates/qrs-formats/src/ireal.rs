@@ -1576,6 +1576,29 @@ pub fn write_feedpak(part: &ChordPart, dir: &std::path::Path) -> Result<std::pat
     Ok(path)
 }
 
+/// Write a chord-chart song's part again (a new tempo, or a new number of choruses) into its feedpak folder `path`:
+/// `chords.json`, the timeline, and the manifest's length.
+pub fn update_feedpak(part: &ChordPart, path: &std::path::Path) -> Result<(), String> {
+    let manifest_path = path.join("manifest.yaml");
+    let text = std::fs::read_to_string(&manifest_path)
+        .map_err(|e| format!("couldn't read {}: {e}", manifest_path.display()))?;
+    let mut manifest: serde_json::Value = serde_norway::from_str(&text).map_err(|e| e.to_string())?;
+    manifest["duration"] = serde_json::json!((part.duration() * 1000.0).round() / 1000.0);
+    let yaml = serde_norway::to_string(&manifest).map_err(|e| e.to_string())?;
+    let write = || -> std::io::Result<()> {
+        std::fs::write(
+            path.join("chords.json"),
+            serde_json::to_vec_pretty(&part.to_json())?,
+        )?;
+        std::fs::write(
+            path.join("song_timeline.json"),
+            serde_json::to_vec(&part.timeline_json())?,
+        )?;
+        std::fs::write(&manifest_path, yaml.as_bytes())
+    };
+    write().map_err(|e| format!("couldn't write {}: {e}", path.display()))
+}
+
 #[cfg(test)]
 mod part_tests {
     use super::*;
@@ -1650,5 +1673,13 @@ mod part_tests {
         // (bar numbers are 1-based in the file, 0-based once read; the lead-in's beats have none)
         assert_eq!(arr.beats.iter().filter(|b| b.measure >= 0).count(), 24);
         assert_eq!(pk.chord_part().unwrap().bars.len(), 24);
+        // a new tempo: the same bars, longer, and the song with them
+        let slower = ChordPart::new(&p.chart, 60.0, 1).unwrap();
+        update_feedpak(&slower, &path).unwrap();
+        let mut pk = crate::feedpak::FeedpakPackage::open(&path).unwrap();
+        let back = pk.chord_part().unwrap();
+        assert_eq!((back.bpm, back.bars.len()), (60.0, 24));
+        assert!((pk.duration() - slower.duration()).abs() < 1e-3);
+        assert!(slower.duration() > 1.9 * (p.duration() - 2.0));
     }
 }

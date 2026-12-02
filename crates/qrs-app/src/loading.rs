@@ -46,7 +46,15 @@ pub struct Loading {
 
 impl Loading {
     /// Start reading row `g`'s song `e` (part `part`), decoding its audio at `rate` (None: no engine, no audio).
-    pub fn start(g: usize, e: &SongEntry, part: &str, keys: &Keys, rate: Option<u32>) -> Loading {
+    /// `sound_set`: the instrument sounds a chord chart's backing is played with (none: no backing).
+    pub fn start(
+        g: usize,
+        e: &SongEntry,
+        part: &str,
+        keys: &Keys,
+        rate: Option<u32>,
+        sound_set: Option<std::path::PathBuf>,
+    ) -> Loading {
         let (tx, rx) = channel();
         let (entry, part_key, keys) = (e.clone(), part.to_string(), keys.clone());
         let title = e.display_title();
@@ -71,7 +79,7 @@ impl Loading {
                     let chords = pkg.chord_part();
                     let mut audio_error = String::new();
                     // a stemmed feedpak: every stem (one that won't decode falls back to the single-stem path)
-                    let stems = match (rate, qrs_formats::song_audio::song_stems(&mut pkg)) {
+                    let mut stems = match (rate, qrs_formats::song_audio::song_stems(&mut pkg)) {
                         (Some(rate), Ok(Some((stems, full)))) => match StemSet::decode(rate, stems, full) {
                             Ok(set) => Some(std::sync::Arc::new(set)),
                             Err(e) => {
@@ -81,6 +89,14 @@ impl Loading {
                         },
                         _ => None,
                     };
+                    // a chord chart with no recording: its backing, piano, bass and drums, played with the sound set
+                    // (new in this fork, plan item 16)
+                    if stems.is_none()
+                        && let (Some(rate), Some(part), Some(set)) =
+                            (rate, chords.as_ref(), sound_set.as_deref())
+                    {
+                        stems = backing_stems(part, set, rate).map(std::sync::Arc::new);
+                    }
                     let song = match rate {
                         None => None,
                         Some(_) if stems.is_some() => stems.as_ref().map(|s| s.mix(&s.default_mix())),
@@ -198,5 +214,100 @@ impl Loading {
             None,
         );
         ctx.request_repaint_after(std::time::Duration::from_millis(60));
+    }
+}
+
+/// A chord chart's backing as stems: piano, bass and drums, made with the sound set in `set` (each a few tenths of a
+/// second for a chart three choruses long). None when the sound set can't be read.
+pub fn backing_stems(
+    part: &qrs_formats::ireal::ChordPart,
+    set: &std::path::Path,
+    rate: u32,
+) -> Option<StemSet> {
+    let set = crate::sounds::load(set).ok()?;
+    let [piano, bass, drums] =
+        qrs_audio::backing::stems(part, &set, rate, &std::sync::atomic::AtomicBool::new(false))?;
+    let frames = piano.len() / 2;
+    let stem = |id: &str, name: &str, samples: Vec<i16>| qrs_audio::stems::Stem {
+        info: qrs_formats::feedpak::StemInfo {
+            id: id.into(),
+            name: name.into(),
+            file: String::new(),
+            default: true,
+        },
+        samples: std::sync::Arc::new(samples),
+    };
+    Some(StemSet {
+        rate,
+        frames,
+        stems: vec![
+            stem("piano", "Piano", piano),
+            stem("bass", "Bass", bass),
+            stem("drums", "Drums", drums),
+        ],
+        full: None,
+    })
+}
+
+#[cfg(test)]
+mod backing_tests {
+    use super::*;
+    use qrs_formats::ireal::{Chart, ChordPart};
+
+    fn chart() -> Chart {
+        Chart {
+            title: "Made Up".into(),
+            composer: "Tester Ann".into(),
+            style: "Medium Swing".into(),
+            key: "C".into(),
+            comp_style: String::new(),
+            bpm: 0,
+            repeats: 0,
+            // 32 bars: AABA of eight
+            progression: "*A{T44C^7 |A-7 |D-7 |G7 |E-7 |A7 |D-7 |G7 }*B[F^7 |F-7 |E-7 |A7 |D-7 |G7 |C^7 |G7 ]*A[C^7 |A-7 |D-7 |G7 |E-7 |A7 |D-7 G7 |C^7 Z".into(),
+        }
+    }
+
+    #[test]
+    fn a_new_tempo_makes_a_backing_of_the_new_length() {
+        let dir = std::env::temp_dir().join(format!("qrs-backing-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let sf2 = dir.join("tiny.sf2");
+        std::fs::write(&sf2, qrs_audio::gm::tiny_sf2("Tiny", 0)).unwrap();
+        let rate = 22050;
+        let mut lengths = Vec::new();
+        for bpm in [120.0, 60.0] {
+            let p = ChordPart::new(&chart(), bpm, 3).unwrap();
+            assert_eq!(p.bars.len(), 96);
+            let set = backing_stems(&p, &sf2, rate).unwrap();
+            assert_eq!(
+                set.stems.iter().map(|s| s.info.name.as_str()).collect::<Vec<_>>(),
+                ["Piano", "Bass", "Drums"]
+            );
+            assert!(set.stems.iter().all(|s| s.samples.len() == 2 * set.frames));
+            assert_eq!(set.frames, (p.duration() * rate as f64).ceil() as usize);
+            lengths.push(set.frames);
+        }
+        // half the tempo, twice as long (the two seconds of ring after the end aside)
+        let ring = 2 * rate as usize;
+        assert!((((lengths[1] - ring) as f64) / ((lengths[0] - ring) as f64) - 2.0).abs() < 0.01);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// How long the backing takes with the real sound set (task 3.4).
+    /// QRS_SF2=/path/GeneralUser-GS.sf2 cargo test --release -p qrs-app backing_time -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn backing_time() {
+        let sf2 = std::path::PathBuf::from(std::env::var("QRS_SF2").unwrap());
+        let _ = crate::sounds::load(&sf2);
+        let p = ChordPart::new(&chart(), 140.0, 3).unwrap();
+        let t = std::time::Instant::now();
+        let set = backing_stems(&p, &sf2, 48000).unwrap();
+        println!(
+            "32 bars, 3 choruses, {:.0} s of music: {:.2} s",
+            set.frames as f64 / 48000.0,
+            t.elapsed().as_secs_f64()
+        );
     }
 }

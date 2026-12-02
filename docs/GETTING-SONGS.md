@@ -380,10 +380,22 @@ any song has. iReal Pro shares charts as links (`irealb://...` or
   sets give none): Medium Swing 140, Ballad 70, Up Tempo Swing 240, Bossa
   Nova 130, and so on. The speed control slows it as for any song.
 
-A chart holds the chords only: no melody, no recording. The song is silent
-until a backing is made for it. quickRS keeps the chart as iReal Pro wrote it
-inside the song (`chords.json`), and other feedpak players skip a part they
-don't know.
+A chart holds the chords only: no melody, no recording. quickRS plays a
+backing for it, made from the chords when the song opens (under a second):
+
+* **Piano, bass and drums**, each a stem of its own in *Controls* >
+  *PITCH & STEMS*, so you can turn one down or off and play it yourself.
+* The patterns follow the chart's style: a walking bass with the ride's swing
+  for the swing styles; brushes and held chords for a ballad; the bossa bass
+  and cross-stick for bossa nova and the Latin styles; three to the bar for a
+  waltz; kick, snare and eighth notes for even-eighths styles (rock, pop,
+  funk, country). It is a plain practice backing, not a performance.
+* It is played with the [instrument sounds](PLAYING.md#instrument-sounds): get
+  GeneralUser GS once in Settings > *Sound* > *INSTRUMENT SOUNDS*. Without a
+  sound set the song plays silent, with its lead sheet.
+
+quickRS keeps the chart as iReal Pro wrote it inside the song
+(`chords.json`), and other feedpak players skip a part they don't know.
 
 ### Models: which one does each step
 

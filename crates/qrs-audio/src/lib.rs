@@ -3,6 +3,7 @@
 //! Designed fresh for this app (docs/PLAN.md §4); the Python app's engine is only a list of features here.
 
 pub mod backend;
+pub mod backing;
 pub mod board;
 pub mod clock;
 pub mod decode;

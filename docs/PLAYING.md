@@ -396,6 +396,9 @@ sheet where the tab would be: four bars a row, a new row at each section
 * *Concert*, *B♭*, *E♭* and *F* at the top write the chords for your
   instrument: on *B♭* a chart in F reads in G. The choice is kept.
 * Chords are written as people read them: `Cm7`, `Fmaj7`, `Bm7b5`, `Ebdim7`.
+* *♩ = 140* with − and + at the top sets the chart's tempo, 5 at a time. The
+  song is made again at it, with its backing, and opens where you were. (The
+  speed control still slows it for a moment's practice without changing it.)
 
 ### What's switched on
 

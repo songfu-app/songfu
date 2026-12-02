@@ -133,6 +133,40 @@ impl super::PlayerView {
             }
             x = r.max.x + px(6.0);
         }
+        // the tempo, slower and faster (the chart is made again at it, and its backing)
+        let mut tempo: Option<i32> = None;
+        let mut tx = x + px(18.0);
+        let tempo_st = Style::new(13.0, 700, th.text_2);
+        let label = format!("\u{2669} = {:.0}", part.bpm);
+        let lr = text::draw(&p, &label, pos2(tx, top), Align2::LEFT_TOP, tempo_st, None);
+        tx = lr.max.x + px(8.0);
+        for (d, sym) in [(-5, "\u{2212}"), (5, "+")] {
+            let r = Rect::from_min_size(pos2(tx, top - px(4.0)), vec2(px(26.0), px(26.0)));
+            let resp = interact(ui, r, ("lead-tempo", d), Sense::click());
+            paint::raised(
+                &p,
+                r,
+                Some(9.0),
+                if resp.hovered() { 3.0 } else { 1.5 },
+                Fill::Base,
+                0.0,
+            );
+            if resp.hovered() {
+                ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+            }
+            text::draw(
+                &p,
+                sym,
+                r.center(),
+                Align2::CENTER_CENTER,
+                Style::new(15.0, 800, th.text),
+                None,
+            );
+            if resp.clicked() {
+                tempo = Some(d);
+            }
+            tx = r.max.x + px(4.0);
+        }
         text::draw(
             &p,
             &format!(
@@ -264,6 +298,9 @@ impl super::PlayerView {
         }
         if let Some(i) = pick {
             self.acts.push(format!("lead_for:{}", FOR[i].0));
+        }
+        if let Some(d) = tempo {
+            self.acts.push(format!("lead_tempo:{d}"));
         }
     }
 }

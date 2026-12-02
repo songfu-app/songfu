@@ -723,6 +723,8 @@ pub struct PlayerView {
     sec_menu: Option<SecMenu>,
     /// A chord-chart song's lead sheet, drawn in place of the tab (new in this fork).
     pub lead: Option<leadsheet::Lead>,
+    /// The song is to be opened again (its chord chart was made again at a new tempo): the app does it.
+    pub reopen: bool,
     sec_jump: Option<usize>,
     sec_label: Option<Rect>,
     sec_panel: Option<Rect>,
@@ -992,6 +994,7 @@ impl PlayerView {
             tip: None,
             sec_menu: None,
             lead,
+            reopen: false,
             sec_jump: None,
             sec_label: None,
             sec_panel: None,
@@ -2260,6 +2263,23 @@ impl PlayerView {
                     ),
                     "",
                 );
+            }
+            n if n.starts_with("lead_tempo:") => {
+                // the chart made again at the new tempo, and the song opened again where it was (its backing made
+                // again with it)
+                let d: f64 = n["lead_tempo:".len()..].parse().unwrap_or(0.0);
+                if let Some(lead) = &self.lead {
+                    let bpm = (lead.part.bpm + d).round().clamp(40.0, 320.0);
+                    let made = qrs_formats::ireal::ChordPart::new(&lead.part.chart, bpm, lead.part.choruses)
+                        .and_then(|p| qrs_formats::ireal::update_feedpak(&p, std::path::Path::new(&self.entry.path)));
+                    match made {
+                        Ok(()) => {
+                            self.reopen = true;
+                            self.say("Tempo ", format!("{bpm:.0}: the backing is made again"));
+                        }
+                        Err(e) => self.say("The tempo couldn't be changed: ", e),
+                    }
+                }
             }
             n if n.starts_with("lead_for:") => {
                 let k = &n["lead_for:".len()..];
