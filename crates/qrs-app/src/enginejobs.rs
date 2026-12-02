@@ -1256,6 +1256,84 @@ pub fn stop_engine() {
     }
 }
 
+/// A command line that is the song engine serving (`songengine serve`, however it was started).
+fn is_engine_serve(cmd: &str) -> bool {
+    let mut words = cmd.split_whitespace();
+    words.any(|w| w.rsplit('/').next() == Some("songengine")) && words.any(|w| w == "serve")
+}
+
+/// The song engine answering at `base` on this computer when this app didn't start it: its process id. None when
+/// the address isn't on this computer, nothing listens there, or what listens isn't the song engine.
+pub fn started_outside(base: &str) -> Option<u32> {
+    if !is_here(base) || started_here() {
+        return None;
+    }
+    let port = port_of(base).unwrap_or(80);
+    let out = Command::new("lsof")
+        .args(["-nP", "-t", &format!("-iTCP:{port}"), "-sTCP:LISTEN"])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter_map(|l| l.trim().parse::<u32>().ok())
+        .find(|pid| {
+            Command::new("ps")
+                .args(["-o", "command=", "-p", &pid.to_string()])
+                .stderr(Stdio::null())
+                .output()
+                .is_ok_and(|o| is_engine_serve(&String::from_utf8_lossy(&o.stdout)))
+        })
+}
+
+/// Stop the song engine `pid` (one `started_outside` found): asked first, made to after 5 seconds. The `uv run`
+/// that started it ends with it. True once it's gone.
+pub fn stop_outside(pid: u32) -> bool {
+    let id = pid.to_string();
+    let send = |signal: &str| {
+        Command::new("kill")
+            .args(["-s", signal, &id])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success())
+    };
+    if !send("TERM") {
+        return false;
+    }
+    let until = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < until {
+        if !send("0") {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    send("KILL");
+    std::thread::sleep(Duration::from_millis(200));
+    !send("0")
+}
+
+/// Stop the engine started outside this app and start it again from here, with every extra it needs (an engine
+/// started by hand may lack some), in the background. Says how it went through `done`.
+pub fn restart_here(dir: PathBuf, base: String, done: impl FnOnce(Result<(), String>) + Send + 'static) {
+    std::thread::spawn(move || {
+        let r = match started_outside(&base) {
+            Some(pid) if !stop_outside(pid) => Err("it didn't stop".to_string()),
+            _ => {
+                // (the port is free a moment after the engine ends)
+                let until = Instant::now() + Duration::from_secs(5);
+                while Instant::now() < until && started_outside(&base).is_some() {
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+                start_engine(&dir, &base)
+            }
+        };
+        done(r);
+    });
+}
+
 /// Start a program as the head of its own group of processes, so that `end_group` can end it together with what
 /// it starts. uv runs the engine as a child of its own: ending uv alone left the engine running, and an app
 /// updated since then kept talking to the old engine.
@@ -1733,6 +1811,18 @@ pub fn stage_shot(name: &str) {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn only_the_song_engine_serving_counts_as_the_engine() {
+        assert!(is_engine_serve("uv run --extra models songengine serve"));
+        assert!(is_engine_serve(
+            "/x/engine/.venv/bin/python3 /x/engine/.venv/bin/songengine serve --port 47617"
+        ));
+        assert!(!is_engine_serve("/usr/bin/python3 -m http.server 47616"));
+        assert!(!is_engine_serve("songengine import song.mp3"));
+        assert!(!is_engine_serve("/x/notsongengine serve"));
+    }
+
     use super::*;
     use qrs_engine::tokens::MemoryTokens;
 

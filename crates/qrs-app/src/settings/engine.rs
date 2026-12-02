@@ -1,6 +1,7 @@
 //! Settings › Library's SONG ENGINE card (new in this fork): whether the song engine is running, Start and Stop
 //! for one in the folder config.json names (or found beside the app), and what it adds.
 
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use eframe::egui;
@@ -25,6 +26,10 @@ pub struct EngineCard {
     address_in: String,
     /// The pairing code as typed (never kept: cleared once it is sent).
     code_in: String,
+    /// The engine answering here that this app didn't start (its process id), asked with `found`.
+    outside: Option<u32>,
+    /// A restart from here under way: how it went, once it has.
+    restarting: Option<Arc<Mutex<Option<Result<(), String>>>>>,
 }
 
 /// The commands the card hands over with Copy. (They aren't printed on it: the app's font draws two hyphens as one
@@ -97,7 +102,24 @@ impl SettingsView {
             } else {
                 engine::health(&st.config)
             };
+            self.engine.outside = match &found {
+                Ok(_) => engine::started_outside(&engine::base(&st.config)),
+                Err(_) => None,
+            };
             self.engine.found = Some((Instant::now(), found));
+        }
+        let finished = self
+            .engine
+            .restarting
+            .as_ref()
+            .and_then(|r| r.lock().unwrap_or_else(|e| e.into_inner()).take());
+        if let Some(r) = finished {
+            self.engine.restarting = None;
+            self.engine.found = None;
+            match r {
+                Ok(()) => self.say("Restarted the song engine from quickRS: it answers in a few seconds"),
+                Err(e) => self.say(format!("The song engine didn't restart: {e}")),
+            }
         }
         let found = self
             .engine
@@ -145,10 +167,15 @@ impl SettingsView {
         };
         let dir = engine::engine_dir(&st.config);
         let here = engine::started_here();
-        let (label, action, enabled) = if here {
+        let (label, action, enabled) = if self.engine.restarting.is_some() {
+            ("Restarting\u{2026}", "", false)
+        } else if here {
             ("Stop the engine", "engine:stop", true)
+        } else if level > 0 && self.engine.outside.is_some() && dir.is_some() {
+            // (started by hand or by an older quickRS: stopped, and started again from here with what it needs)
+            ("Restart it from quickRS", "engine:restart", true)
         } else if level > 0 {
-            // (running, but not started from here: it's someone else's to stop)
+            // (an engine this computer can't stop: not the song engine's own process, or no folder to start one)
             ("Started outside quickRS", "", false)
         } else {
             ("Start the engine", "engine:start", dir.is_some())
@@ -186,7 +213,7 @@ impl SettingsView {
                 .to_string(),
         };
         y = caption_lines(&p, &where_, x, y, wd, 12.0, 3) + px(18.0);
-        if level < 2 || here {
+        if level < 2 || here || self.engine.restarting.is_some() {
             ctx.request_repaint_after(Duration::from_secs(1));
         }
         // -- a worker: the engine on another computer of yours
@@ -359,6 +386,20 @@ impl SettingsView {
                     Ok(()) => self.say("Starting the song engine: it answers in a few seconds"),
                     Err(e) => self.say(format!("The song engine didn't start: {e}")),
                 },
+                None => self.say("No engine folder: set engine_dir in config.json"),
+            },
+            "restart" => match engine::engine_dir(&st.config) {
+                Some(dir) => {
+                    let slot = Arc::new(Mutex::new(None));
+                    let back = slot.clone();
+                    let ctx = st.ctx.clone();
+                    engine::restart_here(dir, engine::base(&st.config), move |r| {
+                        *back.lock().unwrap_or_else(|e| e.into_inner()) = Some(r);
+                        ctx.request_repaint();
+                    });
+                    self.engine.restarting = Some(slot);
+                    self.say("Stopping the song engine to start it again from quickRS");
+                }
                 None => self.say("No engine folder: set engine_dir in config.json"),
             },
             "stop" => {

@@ -1885,7 +1885,9 @@ impl LibView {
             };
             side(l) + side(r) + px(20.0) + px(24.0)
         };
-        for step in 0..5 {
+        // (then, with the song engine's tools added: their short names, no Rescan (F5 still works), and the
+        // star alone for Favourite)
+        for step in 0..8 {
             if need(&left, &right) <= bar.width() {
                 break;
             }
@@ -1898,13 +1900,31 @@ impl LibView {
                 1 => right.iter_mut().for_each(|t| t.1.clear()),
                 2 => right.retain(|t| t.2 != "fullscreen"),
                 3 => left.iter_mut().for_each(|t| t.1.clear()),
-                _ => {
+                4 => {
                     for t in left.iter_mut() {
                         t.0 = match t.0 {
                             "Add to playlist" => "Add to…",
                             "Start the riff over" => "Start over",
                             l => l,
                         };
+                    }
+                }
+                5 => {
+                    for t in right.iter_mut() {
+                        t.0 = match t.0 {
+                            "Add a song" => "Add",
+                            "Find online" => "Online",
+                            "Chord charts" => "Charts",
+                            "Find the beats" => "Beats",
+                            "Write the notes" => "Notes",
+                            l => l,
+                        };
+                    }
+                }
+                6 => right.retain(|t| t.2 != "rescan" || self.view == View::Lessons),
+                _ => {
+                    for t in left.iter_mut().filter(|t| t.3.starts_with("fav")) {
+                        t.0 = "";
                     }
                 }
             }
@@ -2261,7 +2281,10 @@ impl LibView {
                 mx = format_mark(&lp, &fmt, pos2(mx, cy + px(10.0)), 10.0).max.x + px(6.0);
             }
             let bw = format_mark_width(&st.ctx, "NO BASS", 10.0);
-            if bass_input && bass_part(&e).is_none() && mx + bw <= c_song + tw + px(8.0) {
+            // (not on a chord chart's song: a bassist plays from its lead sheet, and the backing's bass can be
+            // turned down)
+            let chart = e.arrangements.iter().any(|a| a.name.eq_ignore_ascii_case("chords"));
+            if bass_input && !chart && bass_part(&e).is_none() && mx + bw <= c_song + tw + px(8.0) {
                 format_mark(&lp, "NO BASS", pos2(mx, cy + px(10.0)), 10.0);
             }
             if c_tun > c_parts {
