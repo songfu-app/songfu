@@ -1019,6 +1019,10 @@ impl QuickRs {
                 }
             }
             crate::watchfolder::stage_shot(&name);
+            // (Add chord charts: the panel with made-up charts, some picked, or nothing typed)
+            self.lib.charts = name
+                .strip_prefix("72i_charts_")
+                .map(crate::library::charts::staged);
         }
         theme::set_theme(shot_theme);
         self.setup = match page {
@@ -1696,6 +1700,18 @@ impl eframe::App for QuickRs {
                 }
             }
         } else if self.shots.is_none() && self.loading.is_none() {
+            // a saved page or a text file with iReal Pro links in it: the Add chord charts panel, its charts listed
+            let (pages, dropped): (Vec<_>, Vec<_>) = dropped.into_iter().partition(|p| {
+                let ext = p.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+                matches!(ext.as_str(), "html" | "htm" | "txt")
+            });
+            if let Some(text_) = pages
+                .iter()
+                .filter_map(|p| std::fs::read_to_string(p).ok())
+                .find(|t| t.contains("ireal"))
+            {
+                self.lib.open_charts(&mut self.state, Some(&text_));
+            }
             // every audio file becomes a song (new in this fork); then the first song or folder of songs opens
             let (audio, open) = dropped_plan(dropped);
             for file in audio {

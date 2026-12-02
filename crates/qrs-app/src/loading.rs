@@ -32,6 +32,8 @@ pub struct Loaded {
     pub audio_error: String,
     /// The song's key from all its parts (P49.1: one key signature per song, `keyguess::parts_key`), at sounding pitch.
     pub key: Option<qrs_analysis::keyguess::Key>,
+    /// The song's chord chart, when it has one (new in this fork).
+    pub chords: Option<qrs_formats::ireal::ChordPart>,
 }
 
 pub struct Loading {
@@ -66,6 +68,7 @@ impl Loading {
                     let key = qrs_analysis::keyguess::parts_key(std::iter::once(&arr).chain(others.iter()));
                     // lyrics are a nice-to-have: never block the song on them
                     let lyrics = pkg.load_lyrics().unwrap_or_default();
+                    let chords = pkg.chord_part();
                     let mut audio_error = String::new();
                     // a stemmed feedpak: every stem (one that won't decode falls back to the single-stem path)
                     let stems = match (rate, qrs_formats::song_audio::song_stems(&mut pkg)) {
@@ -112,6 +115,7 @@ impl Loading {
                         stems,
                         audio_error,
                         key,
+                        chords,
                     })
                 })();
                 let _ = tx.send(res);

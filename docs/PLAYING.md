@@ -19,6 +19,7 @@ shows its key (on a Mac, Ctrl is Cmd); `F1` (or `?`) shows every key on one shee
 * [Synth or real guitar](#synth-or-real-guitar)
 * [Pitch and stems](#pitch-and-stems)
 * [Play-along songs](#play-along-songs)
+* [Lead sheets](#lead-sheets)
 * [What's switched on](#whats-switched-on)
 * [Tiles](#tiles)
 
@@ -380,6 +381,21 @@ quickRS treats any such part as a **play-along**.
 The song in these pictures is "Funkorama" by Kevin MacLeod (incompetech.com),
 licensed under Creative Commons BY 4.0.
 
+
+### Lead sheets
+
+A [chord chart](GETTING-SONGS.md#ireal-pro-chord-charts) song shows a lead
+sheet where the tab would be: four bars a row, a new row at each section
+(A, B, Verse...), each chord where its beat falls in the bar.
+
+* The bar playing is lit, with a line through it where the song is. The chorus
+  you're in is at the top right ("Chorus 2 of 3"), and the sheet shows that
+  chorus.
+* The chords follow the song's pitch: `Shift+↑` / `Shift+↓` move them with it,
+  spelled in the key they land in.
+* *Concert*, *B♭*, *E♭* and *F* at the top write the chords for your
+  instrument: on *B♭* a chart in F reads in G. The choice is kept.
+* Chords are written as people read them: `Cm7`, `Fmaj7`, `Bm7b5`, `Ebdim7`.
 
 ### What's switched on
 
