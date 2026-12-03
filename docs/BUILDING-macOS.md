@@ -1,7 +1,7 @@
-# Building quickRS on a Mac
+# Building SongFu on a Mac
 
-quickRS is open source (MIT). The source is at <https://github.com/arpan2711/quickRS-player>; each release page
-also has it as *Source code (zip / tar.gz)*. This builds the same app as the release: a universal `quickRS.app`
+SongFu is open source (MIT). The source is at <https://github.com/songfu-app/songfu>; each release page
+also has it as *Source code (zip / tar.gz)*. This builds the same app as the release: a universal `SongFu.app`
 for Apple silicon and Intel, macOS 11 or later.
 
 ## What you need (once)
@@ -18,8 +18,8 @@ installs rustfmt and clippy. Nothing from Homebrew is required.
 ## Get the source
 
 ```sh
-git clone https://github.com/arpan2711/quickRS-player.git
-cd quickRS-player
+git clone https://github.com/songfu-app/songfu.git
+cd songfu
 ```
 
 ## Try it (your Mac's own architecture, quick)
@@ -27,7 +27,7 @@ cd quickRS-player
 ```sh
 export LIBCLANG_PATH="$(xcode-select -p)/usr/lib"    # bindgen (the time stretcher's C++ binding) needs libclang
 cargo test --workspace                                # about 480 tests; a few minutes the first time
-cargo run --release -p qrs-app                        # starts quickRS
+cargo run --release -p qrs-app                        # starts SongFu
 ```
 
 `cargo run --release -p qrs-cli -- --help` shows the command-line tools (`devices` lists your audio inputs).
@@ -44,9 +44,9 @@ It finds libclang by itself, builds both architectures, joins them with `lipo`, 
 
 | File | What it is |
 |---|---|
-| `quickRS.app` | the app; `quickrs-cli` and `quickrs-convert` are inside `Contents/MacOS` |
-| `quickRS-<ver>-macos-universal.zip` | the app zipped (the name the in-app updater looks for) |
-| `quickRS-<ver>-macos-universal.dmg` | the same app, to drag into Applications (`NO_DMG=1` skips it) |
+| `SongFu.app` | the app; `quickrs-cli` and `quickrs-convert` are inside `Contents/MacOS` |
+| `SongFu-<ver>-macos-universal.zip` | the app zipped (the name the in-app updater looks for) |
+| `SongFu-<ver>-macos-universal.dmg` | the same app, to drag into Applications (`NO_DMG=1` skips it) |
 | `SHA256SUMS.txt` | checksums of the zip and the dmg |
 
 It takes about 4 minutes on an M-series MacBook Air after the first build. `MACOSX_DEPLOYMENT_TARGET`
@@ -67,7 +67,7 @@ Allow the microphone when asked: macOS needs it for any audio input, interfaces 
 new app to macOS's privacy settings; if a rebuilt app hears nothing, reset its permission and open it again:
 
 ```sh
-tccutil reset Microphone io.github.arpan2711.quickrs
+tccutil reset Microphone app.songfu.SongFu
 ```
 
 Settings and keys are in `~/Library/Application Support/quickRS/`. Rename that folder to see the first-start

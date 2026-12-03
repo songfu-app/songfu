@@ -269,10 +269,10 @@ The garnet *rec* key above the transport does what `R` does. Leaving the song
 or the room stops and saves the recording too. Your guitar is in it even when
 you've turned off hearing it (`M`). Any length works.
 
-While it runs, the recording is written to quickRS's own cache folder. It
+While it runs, the recording is written to SongFu's own cache folder. It
 appears in your recordings folder when you stop it, as a complete file that
 any player or editor can open, so the folder only ever holds finished
-recordings. A recording under a second long isn't kept. If quickRS closes
+recordings. A recording under a second long isn't kept. If SongFu closes
 unexpectedly mid-recording, the next start repairs what was recorded and puts
 it in the folder with *(recovered)* in its name.
 
@@ -289,7 +289,7 @@ A recording isn't scored or checked; for that, use a [take](#takes).
 ### Synth or real guitar
 
 `G` (or the *synth / real* key above the transport) swaps the
-recording's guitar for quickRS's synth playing exactly what the tab says for
+recording's guitar for SongFu's synth playing exactly what the tab says for
 the part you're on. `G` again brings the real recording back. The choice is
 remembered.
 
@@ -309,7 +309,7 @@ electric bass. The sounds come from a General MIDI sound set (an `.sf2` file).
 
 * Settings (`F2`) > *Sound* > *INSTRUMENT SOUNDS* > *Get it* fetches
   [GeneralUser GS](https://www.schristiancollins.com/generaluser) (32 MB) into
-  quickRS's data folder, once. *Use an .sf2 file...* plays with any other
+  SongFu's data folder, once. *Use an .sf2 file...* plays with any other
   sound set instead.
 
   ![The Instrument sounds card](../screenshots/instrument-sounds.png)
@@ -331,7 +331,7 @@ electric bass. The sounds come from a General MIDI sound set (an `.sf2` file).
 
 The sounds are played by [rustysynth](https://github.com/sinshu/rustysynth)
 (MIT). GeneralUser GS is by S. Christian Collins, free to use in software and
-for music, private or commercial (its own `LICENSE.txt`). quickRS fetches
+for music, private or commercial (its own `LICENSE.txt`). SongFu fetches
 version 2.0.3 from a fixed revision of its author's GitHub and checks its
 SHA-256 before using it.
 
@@ -359,7 +359,7 @@ until the new one is ready.
 ![TRANSPOSE in the header: as written, and two semitones up](../screenshots/transpose.png)
 
 **Stems.** A feedpak can carry the song as separate stems: guitar, bass,
-drums, vocals and so on. quickRS plays all of them together. For each stem
+drums, vocals and so on. SongFu plays all of them together. For each stem
 you get on/off, a level (`−` and `+`) and *SOLO*; a muted stem stays silent
 even when soloed. Turn the guitar down to play the part yourself, or solo the
 bass to hear what it's doing. *Stems as the pack sets them* goes back to the
@@ -374,7 +374,7 @@ The pitch and the mix are remembered per song.
 
 A song can have audio and nothing charted: a recording you want to play over,
 with no tab made for it yet. Its pack has one part with no notes in it, and
-quickRS treats any such part as a **play-along**.
+SongFu treats any such part as a **play-along**.
 
 ![A play-along song in the library](../screenshots/play-along-library.png)
 
@@ -494,7 +494,7 @@ string for a song the chart has in standard, say), and the round arrow goes
 back to the song's tuning.
 
 The note widget is a small window that stays on top of everything: the note
-you're playing, the key quickRS thinks you're in, and that key's scale on the
+you're playing, the key SongFu thinks you're in, and that key's scale on the
 whole neck. Click the scale to make it big. Right-click hides it. Turn it on in
 the first-time setup or in Settings > *Sound* > *Note
 widget*.

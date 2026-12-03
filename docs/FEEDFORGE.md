@@ -1,13 +1,13 @@
 FeedForge in the library
 ------------------------
 [FeedForge](https://feedforge.org) is a community catalog of feedpak songs.
-With your own FeedForge access key, quickRS lists that catalog in the library
+With your own FeedForge access key, SongFu lists that catalog in the library
 next to your own songs and downloads a song into your songs folder with one
 click.
 
 **Experimental, and off unless you turn it on.** FeedForge has not yet said
 whether apps other than feedBack may use its service. Until it has, the switch
-stays off by default, and with it off quickRS asks FeedForge nothing.
+stays off by default, and with it off SongFu asks FeedForge nothing.
 
 * [Before you turn it on](#before-you-turn-it-on)
 * [Connecting](#connecting)
@@ -23,9 +23,9 @@ stays off by default, and with it off quickRS asks FeedForge nothing.
 
 * FeedForge lists songs that players uploaded. It hosts no files: each listing
   points at a file on another host (Dropbox, Google Drive and others). Nobody
-  at quickRS has checked those files.
+  at SongFu has checked those files.
 * You are responsible for having the right to use what you download.
-* quickRS never asks for your FeedForge password or your Discord login. It
+* SongFu never asks for your FeedForge password or your Discord login. It
   works with an access key that you make on feedforge.org and can take back
   there at any time.
 
@@ -45,14 +45,14 @@ stays off by default, and with it off quickRS asks FeedForge nothing.
 
    ![The FeedForge card before connecting](../screenshots/feedforge-notice.png)
 
-quickRS checks the key with FeedForge. When it is accepted, the card shows
+SongFu checks the key with FeedForge. When it is accepted, the card shows
 whose key it is, the key's last four characters, and the day it ends. A key
 FeedForge does not accept is not saved.
 
 ![The FeedForge card, connected](../screenshots/feedforge-connected.png)
 
-The first time, quickRS then reads the whole catalog, page by page. Songs are
-listed as they arrive. Closing quickRS in the middle is fine: the next start
+The first time, SongFu then reads the whole catalog, page by page. Songs are
+listed as they arrive. Closing SongFu in the middle is fine: the next start
 carries on from the page it reached. After that, each start (and *Sync now*)
 asks only for what changed and what was removed.
 
@@ -92,17 +92,17 @@ captures use, with *Cancel* while it runs.
 * Songs download one at a time. Others wait their turn.
 * The file goes to a `FeedForge` folder inside the first songs folder you
   added, named `Artist - Title (ff-xxxxxxxx).feedpak`. If you have no songs
-  folder yet, quickRS makes one in its data folder and adds it to the library.
+  folder yet, SongFu makes one in its data folder and adds it to the library.
 * When it arrives the library reads the folder again. The row then says *in
   your library*, and `Enter` plays it. From then on it is a song like any
   other: it plays with no connection.
-* quickRS fetches from **Dropbox** links, **Google Drive** links and direct
+* SongFu fetches from **Dropbox** links, **Google Drive** links and direct
   links to a song package. For any other host (MediaFire, Proton Drive, MEGA)
   the card names the host and offers *Open in browser*: download the file
   there and put it in a songs folder yourself. Proton Drive links are
   encrypted in the browser, so there is no plain file address to fetch.
 
-A downloaded file is treated as untrusted. quickRS accepts it only when it
+A downloaded file is treated as untrusted. SongFu accepts it only when it
 came over HTTPS, is under 300 MB, is recognisably a song package, and holds no
 file path that points outside the package. A web page sent in place of the
 song (a busy host does that) is refused. Nothing that fails these checks is
@@ -123,12 +123,12 @@ left in your songs folder, and nothing downloaded is ever run.
 
 * The key is kept in your system's credential store (the Keychain on a Mac,
   Credential Manager on Windows, the Secret Service on Linux), never in
-  `config.json` or any other file of quickRS's, and it is not written to the
-  log. On a Mac the system may ask whether quickRS may use the saved key,
+  `config.json` or any other file of SongFu's, and it is not written to the
+  log. On a Mac the system may ask whether SongFu may use the saved key,
   again after an update.
 * The key is sent only to feedforge.org, over HTTPS.
-* quickRS names itself honestly to FeedForge. If FeedForge's firewall refuses
-  it, quickRS says so and stops. It does not pretend to be a browser or
+* SongFu names itself honestly to FeedForge. If FeedForge's firewall refuses
+  it, SongFu says so and stops. It does not pretend to be a browser or
   another app.
 * Your songs, scores and recordings are not sent anywhere.
 
@@ -139,9 +139,9 @@ FeedForge's own limits, as its responses stated them on 2026-12-01: 120
 catalog requests a minute and 10,000 a day, 60 download requests a minute and
 2,000 a day, for each account.
 
-quickRS stays far inside them: one catalog request every 1.5 seconds and at
+SongFu stays far inside them: one catalog request every 1.5 seconds and at
 most 1,500 a day, and at most 15 download requests a minute. When FeedForge
-still answers "slow down", quickRS waits as long as FeedForge asks and says
+still answers "slow down", SongFu waits as long as FeedForge asks and says
 the sync is paused. A first sync that runs out of the day's requests carries
 on the next day.
 
@@ -154,7 +154,7 @@ on the next day.
 
   ![A key close to its end](../screenshots/feedforge-expiring.png)
 
-* When FeedForge no longer accepts the key, quickRS stops syncing and says so.
+* When FeedForge no longer accepts the key, SongFu stops syncing and says so.
   The catalog copy stays listed; downloads need a new key.
 
   ![A key FeedForge no longer accepts](../screenshots/feedforge-expired.png)
@@ -175,9 +175,9 @@ on the next day.
   The catalog copy is still listed; *Sync now* tries again.
 * **"The host sent a web page, not the song"**: the file's host is busy or the
   file is gone. *Retry* later.
-* **"quickRS can't fetch from ..."**: a host quickRS has no way to fetch from.
+* **"SongFu can't fetch from ..."**: a host SongFu has no way to fetch from.
   Use *Open in browser*.
 * **"This song is no longer on FeedForge"**: the listing was removed. It
   leaves the list.
-* **"FeedForge's firewall refused quickRS"**: FeedForge does not let this app
+* **"FeedForge's firewall refused SongFu"**: FeedForge does not let this app
   in. Turn the switch off; there is nothing to work around.

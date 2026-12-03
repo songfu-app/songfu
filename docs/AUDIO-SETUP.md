@@ -1,6 +1,6 @@
 Audio setup
 -----------
-quickRS listens to your guitar to score your notes, drive note by note and
+SongFu listens to your guitar to score your notes, drive note by note and
 ear mode, and record takes. It needs a guitar input and an output. Both are
 picked automatically; Settings (`F2`) > *Sound* shows what was
 picked and lets you choose something else.
@@ -54,7 +54,7 @@ horn for the input it plays into, a piano by itself, as config.json
    pluck sensitivity, as sliders, with meters that move as you play. Leave
    them, or move them and press *Back to recommended* to undo.
 7. **Check the notes.** Play the open strings one at a time; each lights up
-   when quickRS hears it (in E standard; in another tuning the note you play
+   when SongFu hears it (in E standard; in another tuning the note you play
    still shows).
 8. **All set.** A summary of what was set. If your hits show as late or
    early in a song later, *Practice settings* takes you to
@@ -152,17 +152,17 @@ Things to try with a horn, and to tell us about:
 
 ### Inputs
 
-**Real Tone Cable.** Plug it in. quickRS picks it the way Rocksmith does. Its
-signal is a dry guitar, so you hear it through quickRS's tones or the
+**Real Tone Cable.** Plug it in. SongFu picks it the way Rocksmith does. Its
+signal is a dry guitar, so you hear it through SongFu's tones or the
 pedalboard.
 
 **An audio interface** (Focusrite, Behringer, and so on). Plug the guitar into
-an instrument (Hi-Z or INST) input. quickRS finds which channel the guitar is
+an instrument (Hi-Z or INST) input. SongFu finds which channel the guitar is
 on from the first clear notes you play; *INPUT CHANNEL* in Settings > *Sound*
 sets it by hand.
 
 **An amp modeller or multi-effects over USB.** It works like an interface.
-Set *This input is* to *Amp* so quickRS plays your sound as it is and doesn't
+Set *This input is* to *Amp* so SongFu plays your sound as it is and doesn't
 put its own amp on top. The pedalboard tile steps aside for these.
 
 **A microphone**, for an acoustic guitar or an amp in the room. Set *This
@@ -172,7 +172,7 @@ noise. Calibrate it (below); the room's noise matters more than with a cable.
 If you already set up Rocksmith with RS_ASIO, *Start on my Rocksmith setup*
 picks the same devices.
 
-Plugging in and out while quickRS is open is fine: the song keeps time, and a
+Plugging in and out while SongFu is open is fine: the song keeps time, and a
 new guitar input is offered to you.
 
 On a Mac the first use of an input brings up macOS's microphone question. See
@@ -187,20 +187,20 @@ need to choose.
 * **WASAPI** works with every device. In shared mode (the default) other
   programs can play sound at the same time. *Low-latency output* (the
   highlighted row) uses exclusive mode: less delay, but other programs go
-  quiet while quickRS plays.
+  quiet while SongFu plays.
 * **ASIO** is the interface maker's own driver, and usually the lowest
-  latency. quickRS picks it when your interface has one. It is listed in
+  latency. SongFu picks it when your interface has one. It is listed in
   Settings > *Sound* as *ASIO driver*.
 
 *Buffer* sets the block size. Smaller is less delay; if you hear crackles,
 make it bigger.
 
-Since 0.5.6 quickRS tries each ASIO driver in a separate helper before using
-it, so a driver that crashes can't take quickRS with it. A driver that
-crashed is left out until quickRS restarts, and Settings > *Sound* > *All
+Since 0.5.6 SongFu tries each ASIO driver in a separate helper before using
+it, so a driver that crashes can't take SongFu with it. A driver that
+crashed is left out until SongFu restarts, and Settings > *Sound* > *All
 devices* names it; the interface usually still works through WASAPI.
 
-On macOS quickRS uses Core Audio, which needs none of this; ASIO and
+On macOS SongFu uses Core Audio, which needs none of this; ASIO and
 *Low-latency output* don't apply there.
 
 
@@ -208,7 +208,7 @@ On macOS quickRS uses Core Audio, which needs none of this; ASIO and
 
 Each input keeps its own level settings. Calibrate once per input, and again
 after you change the interface's gain or the guitar. It works the way
-Rocksmith's does: quickRS listens to your loudest playing and sets the level
+Rocksmith's does: SongFu listens to your loudest playing and sets the level
 from it, so nothing clips and soft notes still count.
 
 It's step 5 of the [guided setup](#the-guided-setup), or on its own:
@@ -238,7 +238,7 @@ If the interface clipped, or the input is very quiet, it says so and asks you
 to change the gain on the interface and calibrate again. It can add up to
 24 dB, no more.
 
-*This input is* tells quickRS what it's hearing: *Dry guitar* (the pedalboard
+*This input is* tells SongFu what it's hearing: *Dry guitar* (the pedalboard
 and tones apply), *Amp* (heard as it is) or *Mic* (heard as it is, plucks
 counted over the room's noise). *Auto* guesses from the device's name.
 
@@ -303,7 +303,7 @@ and `Ctrl+.` to shift when your playing counts. Both are in Settings >
 
 ### MIDI keyboards
 
-Plug in a MIDI keyboard or a pad controller and quickRS reads it, with no
+Plug in a MIDI keyboard or a pad controller and SongFu reads it, with no
 setting to change. Settings (`F2`) > *Sound* > *MIDI KEYBOARDS* lists what is
 connected, the last key or control any of them sent, and the keys held down
 now, so you can see a keyboard working the moment it is plugged in.
@@ -311,8 +311,8 @@ now, so you can see a keyboard working the moment it is plugged in.
 ![The MIDI keyboards card](../screenshots/midi-keyboards.png)
 
 * Every connected MIDI device is read at once. A device plugged in while
-  quickRS runs is found within two seconds; one pulled out leaves the list.
-* quickRS reads note keys and controls (knobs, pedals, buttons). It sends
+  SongFu runs is found within two seconds; one pulled out leaves the list.
+* SongFu reads note keys and controls (knobs, pedals, buttons). It sends
   nothing to a device and opens none for output.
 * A keyboard connected by Bluetooth or through a USB MIDI interface shows up
   the same way, once your system lists it as a MIDI input.
@@ -331,7 +331,7 @@ lists them.
 * A key that runs an action is not played: it lights no key and counts as no
   note, on the way down or up. Pick keys you don't play, such as the lowest
   ones, or the pads.
-* A key that already runs another action is not taken silently: quickRS says
+* A key that already runs another action is not taken silently: SongFu says
   which action has it and asks before moving it.
 
   ![A key that already runs another action](../screenshots/midi-shortcuts-clash.png)

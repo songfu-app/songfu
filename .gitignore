@@ -21,3 +21,6 @@ userdata.json
 
 # VS Code per-project settings (Peacock window colours)
 .vscode/
+
+# quickRS kept prebuilt Windows programs here; SongFu ships them only as release files
+/quickRS/

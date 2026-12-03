@@ -1,7 +1,7 @@
 # MuScriptor
 
 MuScriptor is a model that turns a recording into notes: pitch, start, end and instrument, for many instruments
-at once. It was released in 2026 by [Kyutai](https://kyutai.org/) and [Mirelo](https://www.mirelo.ai/). quickRS can
+at once. It was released in 2026 by [Kyutai](https://kyutai.org/) and [Mirelo](https://www.mirelo.ai/). SongFu can
 use it to write the notes of a song (Settings > Library > Models > Writing the notes), through a MuScriptor server
 you run yourself. It is not the default: its licence allows non-commercial use only.
 
@@ -14,10 +14,10 @@ you run yourself. It is not the default: its licence allows non-commercial use o
 ## Licence and terms
 
 - The code is MIT. The weights are **CC BY-NC 4.0**: personal and research use, not commercial use. That is why
-  quickRS never uses it by default, and asks you to agree to its terms before the first time.
+  SongFu never uses it by default, and asks you to agree to its terms before the first time.
 - The model card adds conditions: you must have the rights to the music you transcribe, and the output comes with no
   warranty.
-- The licence does not allow running it as a service for others. quickRS only talks to a server you run.
+- The licence does not allow running it as a service for others. SongFu only talks to a server you run.
 
 ## How it works
 
@@ -69,7 +69,7 @@ and keeps each part on one instrument from one 5-second chunk to the next. A MuS
 `instruments` form field of `POST /transcribe/midi` (one group name per field), and lists the names at
 `GET /instruments`.
 
-quickRS will ask for them per song, never app-wide, since each song has its own stems and its own instruments
+SongFu will ask for them per song, never app-wide, since each song has its own stems and its own instruments
 (OpenSpec `add-transcription`, group 5): a list under Write the notes, ticked from the song's stems to start, kept
 in the song's feedpak, and sent to each stem only for the instruments that belong to it.
 
@@ -86,11 +86,11 @@ in the song's feedpak, and sent to each stem only for the instruments that belon
 - For one instrument alone, a model made for it (Basic Pitch, or Onsets and Frames for piano) can catch more
   detail.
 
-## Using it with quickRS
+## Using it with SongFu
 
 1. Run a MuScriptor server on a computer with a good GPU (`muscriptor` from its code repository; it listens on port
    8222 by default).
-2. In quickRS, Settings > Library > Models > Writing the notes, pick MuScriptor and agree to its terms.
+2. In SongFu, Settings > Library > Models > Writing the notes, pick MuScriptor and agree to its terms.
 3. Type the server's address in the box under MuScriptor and Save (kept as `muscriptor_url` in config.json).
 4. Write the notes of a song. The engine sends each stem to the server, one at a time; the server takes one job at
    a time and answers "busy" while it works, and the engine waits.

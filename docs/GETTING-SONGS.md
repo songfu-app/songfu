@@ -1,14 +1,14 @@
 Getting your songs in
 ---------------------
-quickRS plays two kinds of song file:
+SongFu plays two kinds of song file:
 
 * **feedpak** (`.feedpak`): an open format, one plain file per song with its
   parts, audio, stems and lyrics. Not encrypted, so it needs no keys.
-* **psarc** (`.psarc`): Rocksmith 2014's own format. Encrypted, so quickRS
+* **psarc** (`.psarc`): Rocksmith 2014's own format. Encrypted, so SongFu
   needs Rocksmith's two keys to read it. One psarc can hold one song or many
   (the game's `songs.psarc` holds its base songs).
 
-No songs come with quickRS. It plays the ones you own and custom songs (CDLC).
+No songs come with SongFu. It plays the ones you own and custom songs (CDLC).
 
 The [first-time setup](INSTALL.md#the-first-start)'s *Keys and folders* page
 does the first part of this page (song folders, keys, the recordings folder);
@@ -29,19 +29,19 @@ everything here is also in Settings (`F2`) > *Library*.
 
 ### Song folders
 
-Settings (`F2`) > *Library* > *SONG FOLDERS* lists every folder quickRS reads
+Settings (`F2`) > *Library* > *SONG FOLDERS* lists every folder SongFu reads
 songs from, and where each came from: *added by you*, or Rocksmith's `dlc`
 folder (and a `feedpak` folder next to it) found by itself.
 
 ![Settings > Library, labelled](../screenshots/settings-library-labelled.png)
 
-* *Add folder...* picks another folder. Dragging a folder onto the quickRS
+* *Add folder...* picks another folder. Dragging a folder onto the SongFu
   window does the same. Subfolders are read too.
-* *Remove* stops reading a folder. A folder quickRS found by itself stays
+* *Remove* stops reading a folder. A folder SongFu found by itself stays
   removed until you add it again.
 * *Rescan folders* (or `F5` anywhere in the library) reads the folders again
   and picks up new files.
-* *Search Rocksmith's dlc folder* (on by default): quickRS looks for
+* *Search Rocksmith's dlc folder* (on by default): SongFu looks for
   Rocksmith's `dlc` folder in every Steam library on the computer. With Steam
   on Windows it is usually:
 
@@ -56,7 +56,7 @@ folder (and a `feedpak` folder next to it) found by itself.
   ```
 
   [RS Re-ARMed](https://github.com/bbelgg/rs-rearmed) (Rocksmith 2014 on
-  Apple silicon Macs) has its own `dlc` folder outside Steam, which quickRS
+  Apple silicon Macs) has its own `dlc` folder outside Steam, which SongFu
   does not find by itself. Add it with *Add folder...*:
 
   ```
@@ -86,7 +86,7 @@ downloads to.
 
 ![The Watch folder card, with two songs brought in](../screenshots/watch-folder.png)
 
-* quickRS looks at that folder every 3 seconds. A `.psarc`, `.feedpak` or
+* SongFu looks at that folder every 3 seconds. A `.psarc`, `.feedpak` or
   `.sloppak` file that arrives there is copied into a `Watched` folder inside
   your own songs folder, and the library lists it.
 * A download is taken once it has stopped growing. A file with a browser's
@@ -127,7 +127,7 @@ them all together, and *Controls* > *PITCH & STEMS* sets each one's level. See
 
 ### Psarcs and the keys
 
-Rocksmith encrypts its psarc files. quickRS needs two keys to read them:
+Rocksmith encrypts its psarc files. SongFu needs two keys to read them:
 
 * the **PSARC key**, and
 * the **SNG key for PC** (for psarcs from a Mac install, the **SNG key for
@@ -135,7 +135,7 @@ Rocksmith encrypts its psarc files. quickRS needs two keys to read them:
 
 Each key is 64 characters long, made of `0`-`9` and `A`-`F`. They are the same
 in every copy of Rocksmith. They are not a licence key and have nothing to do
-with your Steam account. quickRS can't include them. They are published in
+with your Steam account. SongFu can't include them. They are published in
 open-source Rocksmith modding tools.
 
 Without keys, psarc songs are listed but marked *needs keys*, with `?` for the
@@ -149,14 +149,14 @@ tuning and `0:00` for the length.
    paste it into any box and they are all filled. Songs from RS's Mac edition
    (files ending `_m.psarc`) also need the Mac SNG key: paste it into
    *Mac SNG key*. If your other keys already work, paste only that one.
-3. Press *Save keys*. quickRS writes `keys.json` to its
+3. Press *Save keys*. SongFu writes `keys.json` to its
    [data folder](INSTALL.md#where-your-data-lives) and reads the songs that
    were waiting for keys straight away. There's no need to restart or press
    `F5`.
 
 *Load keys file...* uses a `keys.json` you already have instead.
 
-The top of the card says what quickRS found: *Keys found: psarc songs play*
+The top of the card says what SongFu found: *Keys found: psarc songs play*
 (with *the Mac key too* when it has that one, and which file), *No keys yet* (and where it looked), *Only one of the two
 keys*, or *Your keys file doesn't read* (and why).
 
@@ -164,8 +164,8 @@ keys*, or *Your keys file doesn't read* (and why).
 
 #### Or make keys.json
 
-quickRS also reads a file called `keys.json`. It looks in the data folder
-first, then in the quickRS folder (next to `quickrs.exe`). The file looks like
+SongFu also reads a file called `keys.json`. It looks in the data folder
+first, then in the SongFu folder (next to `songfu.exe`). The file looks like
 this:
 
 ```
@@ -181,22 +181,22 @@ already in the data folder's `keys.json`.)
 
 On Windows the easiest way is to start from `keys.example.json`:
 
-1. Right-click `keys.example.json` in the quickRS folder, *Open with* >
+1. Right-click `keys.example.json` in the SongFu folder, *Open with* >
    *Notepad*.
 2. Replace each `<...>` with its key. Select from `<` to `>`, both included,
    and paste. Leave the quotes.
 3. *File* > *Save as*. In *File name*, type `"keys.json"` with the quotes.
-4. Save it in the quickRS folder.
+4. Save it in the SongFu folder.
 
 If you type `keys.json` without quotes, Notepad saves `keys.json.txt`, and
-Windows hides the `.txt`, so the file looks right but isn't. quickRS reads
+Windows hides the `.txt`, so the file looks right but isn't. SongFu reads
 `keys.json.txt` (and `keys.json.json`) too, so this no longer matters. To see
 real file names anyway, in File Explorer choose *View* > *Show* > *File name
 extensions*.
 
 A key written as `0x1A, 0x2B, ...` works too.
 
-quickRS checks its keys files every 2 seconds while it is open. If you make or
+SongFu checks its keys files every 2 seconds while it is open. If you make or
 change `keys.json` while it runs, it reads the keys and the waiting songs
 without a restart.
 
@@ -209,14 +209,14 @@ keys, because it has to read the psarcs.
 
 ![quickRS Converter](../screenshots/converter.png)
 
-1. Double-click `quickRS Converter.exe` in the quickRS folder (on a Mac,
-   `quickrs-convert` inside `quickRS.app/Contents/MacOS`).
+1. Double-click `quickRS Converter.exe` in the SongFu folder (on a Mac,
+   `quickrs-convert` inside `SongFu.app/Contents/MacOS`).
 2. The top line should say *Keys found: ready to convert*. If not, it says
    what is wrong with your keys.
 3. Box 1, *Your Rocksmith songs (.psarc)*, is your `dlc` folder. It's filled in
    if Rocksmith is in Steam's usual place; otherwise *Browse...* to it.
 4. Box 2, *Where the feedpaks go*, defaults to a `feedpak` folder next to
-   `dlc`. Leave it: quickRS finds that folder by itself. Anywhere else, add the
+   `dlc`. Leave it: SongFu finds that folder by itself. Anywhere else, add the
    folder in Settings > Library once.
 5. Press *Convert*. Run it again after you buy songs; only new ones are
    converted.
@@ -234,14 +234,14 @@ quickrs-cli.exe convert-folder "C:\...\Rocksmith2014\dlc" "C:\...\Rocksmith2014\
 Any recording can be a song to play along with, with no tab made for it:
 
 * In the library, *Add a song* (`Ctrl+O`) at the foot of the page picks an MP3,
-  FLAC, WAV or Ogg file. Dropping the file on the quickRS window does the same.
+  FLAC, WAV or Ogg file. Dropping the file on the SongFu window does the same.
   Several files picked or dropped together each become a song.
 
   ![The library's Add a song key](../screenshots/add-a-song-key.png)
 
-* quickRS reads the file to check it is audio, then makes a feedpak for it in
+* SongFu reads the file to check it is audio, then makes a feedpak for it in
   your first songs folder. The audio is copied in as it is; your own file is
-  not moved or changed. With no songs folder yet, one is made in quickRS's
+  not moved or changed. With no songs folder yet, one is made in SongFu's
   data folder and added to the library.
 * The title and artist come from the file's name: `Artist - Title.mp3`. A
   track number in front (`03 - `) and a video site's id in square brackets at
@@ -319,7 +319,7 @@ SoundCloud for the words you type, and adds the result you pick as a song.
    two sites.
 2. Each result shows its title, who put it up, and its length. Pick one with
    the arrow keys and `Enter`, or click it.
-3. The first time, quickRS says who is responsible for the right to use a
+3. The first time, SongFu says who is responsible for the right to use a
    download, and fetches nothing until you accept.
 
    ![Before the first download](../screenshots/find-online-notice.png)
@@ -331,7 +331,7 @@ SoundCloud for the words you type, and adds the result you pick as a song.
 What you should know:
 
 * **You are responsible for having the right to use what you download, and
-  for keeping to the site's terms.** quickRS fetches the audio to your
+  for keeping to the site's terms.** SongFu fetches the audio to your
   computer for your own practice and shares it with no one.
 * The search and the download are made by the song engine on the computer you
   play on, with [yt-dlp](https://github.com/yt-dlp/yt-dlp), even when a
@@ -369,11 +369,11 @@ any song has. iReal Pro shares charts as links (`irealb://...` or
   [Essential Playlists](https://www.irealpro.com/main-playlists/): Jazz 1460,
   Brazilian 220, Latin 50, Blues 50, Pop 400 and Country 50. Click one (or
   pick it with the arrow keys and press Enter) to list its songs. The first
-  time, quickRS fetches that one page and keeps a copy in its data folder, so
+  time, SongFu fetches that one page and keeps a copy in its data folder, so
   later lists open at once with no fetch. `Esc` or *Back* goes back to the
   playlists.
 * Paste the links (from iReal Pro's *Share*, or copied from a page), or type
-  the address of a page that has them and press Enter. For a page, quickRS
+  the address of a page that has them and press Enter. For a page, SongFu
   fetches that one page, reads the iReal Pro links on it, and follows none of
   them. A saved page dropped on the window works too.
 * The charts found are listed with their composer, style and key. Type words
@@ -388,7 +388,7 @@ any song has. iReal Pro shares charts as links (`irealb://...` or
   sets give none): Medium Swing 140, Ballad 70, Up Tempo Swing 240, Bossa
   Nova 130, and so on. The speed control slows it as for any song.
 
-A chart holds the chords only: no melody, no recording. quickRS plays a
+A chart holds the chords only: no melody, no recording. SongFu plays a
 backing for it, made from the chords when the song opens (under a second):
 
 * **Piano, bass and drums**, each a stem of its own in *Controls* >
@@ -402,7 +402,7 @@ backing for it, made from the chords when the song opens (under a second):
   GeneralUser GS once in Settings > *Sound* > *INSTRUMENT SOUNDS*. Without a
   sound set the song plays silent, with its lead sheet.
 
-quickRS keeps the chart as iReal Pro wrote it inside the song
+SongFu keeps the chart as iReal Pro wrote it inside the song
 (`chords.json`), and other feedpak players skip a part they don't know.
 
 #### A chart on a recording
@@ -526,7 +526,7 @@ from then on.
 
 The models are much faster on a graphics card. If you have a second computer
 with one (a desktop with an NVIDIA card, an NVIDIA GB10 box), it can make the
-songs for the computer you play on. quickRS calls that computer a *worker*.
+songs for the computer you play on. SongFu calls that computer a *worker*.
 You pair with it once. After that, *Add a song* sends the audio to the worker,
 shows its progress, and brings the finished song back into your songs folder.
 
@@ -538,14 +538,14 @@ sending and bringing back included.
 
 * Both computers on the same network.
 * On the worker: [uv](https://docs.astral.sh/uv/), FFmpeg, and a copy of
-  quickRS's `engine` folder.
+  SongFu's `engine` folder.
 * The worker's address on your network. The worker prints it when it starts:
   a number such as `192.168.1.20`, or its name ending in `.local`. A short
   name you use for SSH is not an address: it lives in your SSH settings only.
 
 #### On the worker, once
 
-1. Copy the `engine` folder there from your copy of quickRS's source, on the
+1. Copy the `engine` folder there from your copy of SongFu's source, on the
    computer you play on:
 
    ```
@@ -581,13 +581,13 @@ waits:
 
 ```
 songengine 0.1.0 (6f944d2 2026-12-01) is running as a worker on port 47616.
-To pair, in quickRS: Settings > Library > Song engine > A worker on another computer
+To pair, in SongFu: Settings > Library > Song engine > A worker on another computer
   Address: 192.168.1.20   (or studio.local)
   Code:    123456
 ```
 
 The part in brackets is the commit the copy was made from, and its date. If
-it is older than the quickRS you play on, the worker is out of date: run
+it is older than the SongFu you play on, the worker is out of date: run
 `copy-to.sh` again, then stop the worker (`Ctrl+C`) and start it again. "with
 changes" means the copy had edits that weren't committed, and "build unknown"
 means it was copied another way.
@@ -601,13 +601,13 @@ with the song, the computer that asked, and how long it took:
 10:42:21  Add a song "A Song.mp3" for studio-mac: done in 14.2 s
 ```
 
-*Copy its command* in quickRS's Settings puts this line on the clipboard, to
-paste into a terminal on the worker. (The card does not print it: quickRS's
+*Copy its command* in SongFu's Settings puts this line on the clipboard, to
+paste into a terminal on the worker. (The card does not print it: SongFu's
 font draws two hyphens as one dash.)
 
 #### Pair, once
 
-1. In quickRS, open Settings (`F2`) > *Library* and scroll to *SONG ENGINE*,
+1. In SongFu, open Settings (`F2`) > *Library* and scroll to *SONG ENGINE*,
    *A WORKER ON ANOTHER COMPUTER*.
 
    ![The Song engine card, with no worker](../screenshots/engine-settings.png)
@@ -616,10 +616,10 @@ font draws two hyphens as one dash.)
 
    ![A paired worker](../screenshots/engine-worker-paired.png)
 
-The code works once. quickRS gets a token from the worker in exchange and
+The code works once. SongFu gets a token from the worker in exchange and
 keeps it in your system's credential store (the Keychain on a Mac), never in
 `config.json`. The worker keeps only a hash of it. On a Mac the system may ask
-whether quickRS may use the saved token, again after an update.
+whether SongFu may use the saved token, again after an update.
 
 #### Using it
 
@@ -651,7 +651,7 @@ on a song that is already in your folder.
   time it starts.
 * A song from the worker is checked before it joins your folder: it must be a
   feedpak, and hold no file path that points outside itself.
-* The link is plain http, and quickRS takes it only for an address on your own
+* The link is plain http, and SongFu takes it only for an address on your own
   network. Do not open the worker's port to the internet. To reach it from
   elsewhere, use an SSH tunnel (`ssh -L 47617:127.0.0.1:47616 you@worker`,
   then pair with `127.0.0.1:47617`) or a private network such as Tailscale.
