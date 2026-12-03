@@ -37,7 +37,7 @@ GUITAR_OPEN = [40, 45, 50, 55, 59, 64]
 BASS_OPEN = [28, 33, 38, 43]
 
 # What each stem is listened to for: (lowest Hz, highest Hz, onset threshold, frame threshold, loudest-note floor).
-# Chosen in Phase 0 on Nate's charts (spikes/engine/notes_to_parts.py).
+# Chosen in Phase 0 on hand-made Rocksmith charts (spikes/engine/notes_to_parts.py).
 LISTEN = {
     "bass": (30.0, 400.0, 0.5, 0.3, 0.25),
     "guitar": (75.0, 1400.0, 0.5, 0.3, 0.25),
