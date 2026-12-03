@@ -3649,6 +3649,7 @@ dependencies = [
  "parking_lot",
  "qrs-analysis",
  "qrs-formats",
+ "qrs-instrument",
  "realfft",
  "rtrb",
  "rubato",

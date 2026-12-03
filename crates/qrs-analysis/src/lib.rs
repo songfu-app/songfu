@@ -4,6 +4,7 @@
 pub mod chordname;
 pub mod detect;
 pub mod ear;
+pub mod horn;
 pub mod hwcamera;
 pub mod instrument;
 pub mod keyguess;
