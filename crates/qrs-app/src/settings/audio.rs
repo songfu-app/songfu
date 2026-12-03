@@ -444,7 +444,8 @@ impl SettingsView {
             knobs::led_meter(&p, pk, mr, 10);
         }
         let route_ch = plan.route.input.as_ref().map(|i| i.channel);
-        let n = st.instrument().noun();
+        let played = crate::played::kind(st);
+        let n = crate::setup_words::words(played).noun;
         let hint = match (route_ch, prefs.channel) {
             (None, _) => "Pick an input above to set its channel.".to_string(),
             (Some(_), Some(_)) | (Some(_), None) if n_ch == 1 => {
@@ -454,7 +455,11 @@ impl SettingsView {
                 format!("RS-style cables and most interfaces put the {n} on channel 1.")
             }
             (Some(_), None) if !plan.channel_fixed => {
-                format!("Pluck a string: the channel your {n} is on is found by itself.")
+                if played.family() == qrs_instrument::Family::Strings {
+                    format!("Pluck a string: the channel your {n} is on is found by itself.")
+                } else {
+                    format!("Play a note: the channel your {n} is on is found by itself.")
+                }
             }
             (Some(-1), None) => "Listening to every channel mixed.".into(),
             (Some(c), None) => format!("Your {n} is on channel {}: found by itself.", c + 1),
@@ -659,28 +664,30 @@ impl SettingsView {
         self.draw_all_devices_fold(ui, st, body, y)
     }
 
-    /// The "Instrument on this input" card (bass mode, P32.1, D89): Guitar / Bass / 5-string bass, kept per input
-    /// (`input_cal[id].instrument`; what the tuner's strings, the parts opened first and the notes heard follow). The
-    /// Sound page's second card, under the guided setup. Returns the card's bottom.
+    /// The INSTRUMENT card: every kind offered (the setup's "What do you play?" choice), the one played lit, and what
+    /// it changes. An audio instrument is kept per input (`input_cal[id].instrument`: what the tuner's strings, the
+    /// parts opened first and the notes heard follow), a keyboard by itself (`instrument_kind`). The Sound page's
+    /// second card, under the guided setup. Returns the card's bottom.
     pub(super) fn draw_instrument_card(&mut self, ui: &mut Ui, st: &mut AppState, body: Rect, y: f32) -> f32 {
-        use crate::calibrate;
-        use qrs_analysis::instrument::Instrument;
+        use qrs_instrument::{Family, Kind};
         let p = ui.painter().clone();
         let ctx = ui.ctx().clone();
         let (pad, hh) = (px(20.0), Self::h_heading(&ctx));
-        let input = calibrate::current_input(st);
-        let cal = input
-            .as_ref()
-            .map(|(id, _)| calibrate::load(&st.config, id))
-            .unwrap_or_else(|| calibrate::load(&st.config, ""));
-        let seg_h = px(40.0);
-        let card_h = 2.0 * pad + hh + seg_h.max(3.0 * line_h(&ctx, 13.0));
+        let input = crate::calibrate::current_input(st);
+        let played = crate::played::kind(st);
+        let wd = body.width() - 2.0 * pad;
+        let n = crate::played::families(&st.config).kinds().len();
+        let cols = if wd > px(900.0) { 5 } else { 3 };
+        let rows = n.div_ceil(cols) as f32;
+        let grid_h = rows * px(46.0) + (rows - 1.0).max(0.0) * px(10.0);
+        let card_h = 2.0 * pad + hh + grid_h + px(14.0) + 2.0 * line_h(&ctx, 13.0);
         let card = Rect::from_min_size(pos2(body.min.x, y), vec2(body.width(), card_h));
         paint::card(&p, card, 24.0, false);
-        let (x, wd) = (card.min.x + pad, card.width() - 2.0 * pad);
-        let note = match &input {
-            Some((_, name)) => format!("{name}  \u{b7}  each input keeps its own"),
-            None => "no input yet: the setup's pick".into(),
+        let x = card.min.x + pad;
+        let note = match (&input, played.family()) {
+            (_, Family::Keys) => "over MIDI".to_string(),
+            (Some((_, name)), _) => format!("{name}  \u{b7}  each input keeps its own"),
+            (None, _) => "no input yet: the setup's pick".into(),
         };
         let yy = self.heading(
             &p,
@@ -691,36 +698,39 @@ impl SettingsView {
             &note,
             "",
         );
-        let labels = ["Guitar", "Bass", "5-string bass"];
-        let sel = Instrument::ALL.iter().position(|i| *i == cal.instrument);
-        let seg_w = snap(wd * 0.42);
-        let seg = Rect::from_min_size(pos2(x, yy), vec2(seg_w, seg_h));
-        let mut so = Segmented::new(&labels, sel);
-        so.size = 13.0;
-        so.pad = 4.0;
-        so.r = 14.0;
-        so.inner_r = 10.0;
-        let (_, clicked) = widgets::segmented(ui, seg, "set-calinst", &so);
-        if let Some(i) = clicked {
-            self.acts.push(format!("calinst:{}", Instrument::ALL[i].key()));
-        }
-        let words = match cal.instrument {
-            Instrument::Bass5 => {
-                "Notes are read as a bass's, down to the low B; bass parts open first, and the tuner has your five \
-                 strings. Check its level as a bass."
-            }
-            Instrument::Bass => {
-                "Notes are read as a bass's, down to the low E; bass parts open first, and the tuner has your four \
-                 strings. Check its level as a bass."
-            }
-            Instrument::Guitar => {
-                "Playing a bass? Pick Bass: its notes are read a bass's way and bass parts open first. A guitar can \
-                 still play bass parts."
-            }
+        let area = Rect::from_min_size(pos2(x, yy), vec2(wd, grid_h));
+        let below = self.kind_chooser(ui, st, area, played, "playkind:");
+        let words = match played {
+            Kind::Bass5 => "Notes are read as a bass's, down to the low B; bass parts open first, and the tuner has your \
+                            five strings. Check its level as a bass."
+                .to_string(),
+            Kind::Bass => "Notes are read as a bass's, down to the low E; bass parts open first, and the tuner has your \
+                           four strings. Check its level as a bass."
+                .to_string(),
+            Kind::Guitar => "Playing a bass? Pick Bass: its notes are read a bass's way and bass parts open first. A \
+                             guitar can still play bass parts."
+                .to_string(),
+            Kind::Piano => "Your keyboard's notes come in over MIDI. The guided setup finds it, learns its range and \
+                            picks the sound you hear."
+                .to_string(),
+            k => format!(
+                "Your {}'s notes are read by pitch from the mic. The guided setup checks the level, your horn's key and \
+                 a short tune.",
+                crate::setup_words::words(k).noun
+            ),
         };
-        let hx = seg.max.x + px(20.0);
-        caption_lines(&p, words, hx, yy, x + wd - hx, 13.0, 3);
+        caption_lines(&p, &words, x, below + px(14.0), wd, 13.0, 2);
         card.max.y
+    }
+
+    /// A kind picked on the INSTRUMENT card: kept as the instrument page keeps it.
+    pub(super) fn play_kind(&mut self, st: &mut AppState, key: &str) {
+        let k = qrs_instrument::Kind::parse(key);
+        if k == crate::played::kind(st) {
+            return;
+        }
+        crate::played::set_kind(st, k);
+        self.say(format!("Playing: {}", k.label().to_lowercase()));
     }
 
     /// GUITAR INPUT and OUTPUT side by side: each the chosen device (its light and what's running) with Change…,
@@ -1659,7 +1669,7 @@ impl SettingsView {
                         prefs.channel = None; // a new device: find its channel again
                     }
                     prefs.input = choice;
-                    self.say(format!("{} input: {what}", st.instrument().noun_cap()));
+                    self.say(format!("Input: {what}"));
                 } else {
                     prefs.output = choice;
                     self.say(format!("Output: {what}"));

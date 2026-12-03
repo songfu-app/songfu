@@ -621,6 +621,7 @@ impl SettingsView {
                 self.cal_act(st, verb, arg)
             }
             "setup" => self.guide_act(st, arg),
+            "playkind" => self.play_kind(st, arg),
             "band" => {
                 self.band_act(st);
             }

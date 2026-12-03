@@ -813,9 +813,13 @@ impl FirstSetup {
         // Sound has it per input
         {
             let kind = self.kind(st);
-            let bottom = self
-                .view
-                .kind_chooser(ui, st, Rect::from_min_max(pos2(x, y), area.max), kind);
+            let bottom = self.view.kind_chooser(
+                ui,
+                st,
+                Rect::from_min_max(pos2(x, y), area.max),
+                kind,
+                "setup:kind:",
+            );
             let cr = text::draw(
                 &p,
                 kind_caption(kind),

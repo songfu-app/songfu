@@ -214,9 +214,13 @@ fn screen_note(_inst: Instrument, v: f64, was: f64, total: f64, own: f64) -> Str
     let verdict = if ms < 3.0 {
         "so your screen keeps up with the sound and the picture stays as it is.".to_string()
     } else if rest > 0.0 {
-        format!("so the screen is {still}{ms:.0} ms behind the sound, and quickRS now draws it {ms:.0} ms sooner.")
+        format!(
+            "so the screen is {still}{ms:.0} ms behind the sound, and quickRS now draws it {ms:.0} ms sooner."
+        )
     } else {
-        format!("so the screen is {still}{ms:.0} ms ahead of the sound, and quickRS now draws it {ms:.0} ms later.")
+        format!(
+            "so the screen is {still}{ms:.0} ms ahead of the sound, and quickRS now draws it {ms:.0} ms later."
+        )
     };
     format!(
         "Screen set to {} (was {}). To the dots you strummed {}, to the clicks alone {}: {verdict}",
@@ -308,7 +312,6 @@ impl TimingTool {
         self.play.stop();
     }
 }
-
 
 /// A trusted guitar run (the click tool's or the play-along's): the delay set from it (`input_offset = -median`)
 /// and the run kept in config.json `timing_cal` with the devices it was measured on. Returns the new
@@ -469,20 +472,24 @@ impl SettingsView {
             }
         }
         let beat = live.beat();
-        let timed_out = live.started.elapsed().as_secs_f64() > (COUNT_IN + tc::MAX_SCORED) as f64 * period + 6.0;
+        let timed_out =
+            live.started.elapsed().as_secs_f64() > (COUNT_IN + tc::MAX_SCORED) as f64 * period + 6.0;
         if live.mode == Mode::Along {
             return;
         }
         // the run so far, every frame (a few dozen strums): what it says, and whether it has enough. It goes on
         // from 16 strums until the estimate is precise enough (or it is clear it never will be), and no longer.
         let m = tc::match_plucks(&tc::clicks_to(tc::MAX_SCORED), &live.plucks, COUNT_IN);
-        let over = ((beat - tc::window(period) / period).floor() + 1.0).clamp(0.0, tc::MAX_SCORED as f64) as usize;
+        let over =
+            ((beat - tc::window(period) / period).floor() + 1.0).clamp(0.0, tc::MAX_SCORED as f64) as usize;
         let tr = tc::track(&m.residuals, &m.hit_clicks, over);
         let kind = |s: tc::Say| std::mem::discriminant(&s);
         live.said = match live.said {
             // (another kind of message waits out the second the last one has; a verdict does not wait)
             Some((old, since))
-                if kind(old) != kind(tr.say) && since.elapsed().as_secs_f64() < 1.0 && tr.verdict.is_none() =>
+                if kind(old) != kind(tr.say)
+                    && since.elapsed().as_secs_f64() < 1.0
+                    && tr.verdict.is_none() =>
             {
                 Some((old, since))
             }
@@ -497,7 +504,11 @@ impl SettingsView {
         let mode = live.mode;
         // (a screen run's offset holds your own timing as well as the screen's: only its screen share is judged)
         let screen_run = mode == Mode::Screen;
-        let limit = if screen_run { f64::INFINITY } else { tc::offset_limit(&rt) };
+        let limit = if screen_run {
+            f64::INFINITY
+        } else {
+            tc::offset_limit(&rt)
+        };
         let mut run = tc::measure_for(&tc::clicks_to(tc::MAX_SCORED), &live.plucks, COUNT_IN, limit);
         let screen_rest = run.fit.offset - gm.unwrap_or(0.0);
         if screen_run && run.ok() && screen_rest.abs() > tc::SCREEN_SANE {
@@ -861,7 +872,12 @@ impl SettingsView {
                     }
                     None => inst.say("4 clicks to count you in, then strum on each one until it says it has enough."),
                 };
-                let lines = text::wrap(&ctx, &msg, Style::new(13.0, 700, th.caption), lane.width() - px(36.0));
+                let lines = text::wrap(
+                    &ctx,
+                    &msg,
+                    Style::new(13.0, 700, th.caption),
+                    lane.width() - px(36.0),
+                );
                 let lh = line_h(&ctx, 13.0);
                 let mut ly = lane.center().y - lines.len() as f32 * lh / 2.0;
                 for l in lines.iter().take(4).filter(|_| !msg.is_empty()) {
@@ -886,7 +902,11 @@ impl SettingsView {
             Some(l) => {
                 let b = l.beat();
                 if b < 0.0 {
-                    (0.0, format!("counting in: {}", (-b).ceil() as i64), "Get ready…".to_string())
+                    (
+                        0.0,
+                        format!("counting in: {}", (-b).ceil() as i64),
+                        "Get ready…".to_string(),
+                    )
                 } else if let Some((n, total, say)) = l.progress() {
                     // (the bar is how far to a precise enough estimate: the strums so far of the strums it expects)
                     (
@@ -972,12 +992,24 @@ const FLASH_S: f64 = 0.30;
 /// ring spreads out from it, fast at first and then slowing, thinning and fading. All circles round the target's own
 /// centre, so it is round whatever the lane's height; `reach` is how far the ring may spread (a little past the
 /// lane, into the card's margins above and below, as it fades). `age`: seconds since it landed.
-fn landing_flash(p: &egui::Painter, c: egui::Pos2, rad: f32, ring_r: f32, reach: f32, age: f64, color: egui::Color32) {
+fn landing_flash(
+    p: &egui::Painter,
+    c: egui::Pos2,
+    rad: f32,
+    ring_r: f32,
+    reach: f32,
+    age: f64,
+    color: egui::Color32,
+) {
     let u = (age / FLASH_S).clamp(0.0, 1.0) as f32;
     let ease = 1.0 - (1.0 - u).powi(3);
     let fade = (1.0 - u).powf(1.4);
     p.circle_filled(c, rad, color.gamma_multiply(0.9 * (1.0 - u).powi(2)));
-    p.circle_stroke(c, ring_r + ease * reach, (px(3.0) * (1.0 - u) + px(1.0), color.gamma_multiply(fade)));
+    p.circle_stroke(
+        c,
+        ring_r + ease * reach,
+        (px(3.0) * (1.0 - u) + px(1.0), color.gamma_multiply(fade)),
+    );
 }
 
 /// The lane: a click lamp (it flashes on each click; dark in Screen timing) and dots coming in to a ring, one a
@@ -1019,7 +1051,8 @@ fn draw_lane(p: &egui::Painter, lane: Rect, l: &Live, disp: f64) {
             let c = if d < -0.12 {
                 th.track.gamma_multiply((1.0 + d as f32 * 1.5).clamp(0.0, 1.0))
             } else {
-                th.accent.gamma_multiply((1.0 - (d as f32 - 3.0) * 0.25).clamp(0.2, 1.0))
+                th.accent
+                    .gamma_multiply((1.0 - (d as f32 - 3.0) * 0.25).clamp(0.2, 1.0))
             };
             clip.circle_filled(pos2(x, cy), rad, c);
         }
@@ -1109,10 +1142,18 @@ fn run_strip(p: &egui::Painter, strip: Rect, res: &[f64], done: Option<f64>) {
     // (the words at the ends take room: the dots stay inside them, and not over them)
     let half = strip.width() / 2.0 - px(if done.is_some() { 46.0 } else { 58.0 });
     let at = |s: f64| cx + (((s - centre) * 1000.0 / 100.0).clamp(-1.0, 1.0) as f32) * half;
-    p.vline(cx, strip.min.y + px(4.0)..=strip.max.y - px(4.0), (1.5, th.caption));
+    p.vline(
+        cx,
+        strip.min.y + px(4.0)..=strip.max.y - px(4.0),
+        (1.5, th.caption),
+    );
     if let Some(m) = done {
         let mx = at(m);
-        p.vline(mx, strip.min.y + px(2.0)..=strip.max.y - px(2.0), (px(2.5), th.accent));
+        p.vline(
+            mx,
+            strip.min.y + px(2.0)..=strip.max.y - px(2.0),
+            (px(2.5), th.accent),
+        );
     }
     let n = res.len();
     for (i, r) in res.iter().enumerate() {
@@ -1121,7 +1162,11 @@ fn run_strip(p: &egui::Painter, strip: Rect, res: &[f64], done: Option<f64>) {
         let col = if near { th.hit } else { th.late };
         paint::dot(p, pos2(at(*r), centre_y(strip)), px(4.0), col.gamma_multiply(a));
     }
-    let (lo, hi) = if done.is_some() { ("early", "late") } else { ("earlier", "later") };
+    let (lo, hi) = if done.is_some() {
+        ("early", "late")
+    } else {
+        ("earlier", "later")
+    };
     for (w, al) in [(lo, Align2::LEFT_CENTER), (hi, Align2::RIGHT_CENTER)] {
         text::draw(
             p,
@@ -1327,7 +1372,10 @@ mod tests {
         let w = screen_note(g, 0.012, 0.0, -0.015, -0.027);
         assert!(w.starts_with("Screen set to +12 ms (was 0 ms)."), "{w}");
         assert!(w.contains("15 ms early") && w.contains("27 ms early"), "{w}");
-        assert!(w.contains("12 ms behind the sound") && w.contains("12 ms sooner"), "{w}");
+        assert!(
+            w.contains("12 ms behind the sound") && w.contains("12 ms sooner"),
+            "{w}"
+        );
         assert!(!w.contains("still"), "{w}");
         // with a Screen already set, the run drew the dots with it: what is left is "still" there
         let w = screen_note(g, 0.020, 0.008, 0.010, -0.002);
@@ -1337,7 +1385,10 @@ mod tests {
         assert!(w.contains("keeps up with the sound"), "{w}");
         // the other way
         let w = screen_note(g, -0.01, 0.0, 0.010, 0.020);
-        assert!(w.contains("10 ms ahead of the sound") && w.contains("10 ms later"), "{w}");
+        assert!(
+            w.contains("10 ms ahead of the sound") && w.contains("10 ms later"),
+            "{w}"
+        );
         // short enough for two lines under the cards
         assert!(screen_note(g, -0.011, -0.050, 0.019, -0.020).chars().count() < 230);
     }

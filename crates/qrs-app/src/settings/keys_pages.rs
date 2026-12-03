@@ -105,8 +105,9 @@ pub(super) fn draw_keys(
 }
 
 impl SettingsView {
-    /// "What do you play?": a big choice per kind offered, the one played raised. Returns the bottom.
-    pub(super) fn kind_chooser(&mut self, ui: &Ui, st: &AppState, area: Rect, kind: Kind) -> f32 {
+    /// "What do you play?": a big choice per kind offered, the one played raised; a click pushes `act` and the kind's
+    /// key. Returns the bottom.
+    pub(super) fn kind_chooser(&mut self, ui: &Ui, st: &AppState, area: Rect, kind: Kind, act: &str) -> f32 {
         let th = t();
         let p = ui.painter().clone();
         let kinds = played::families(&st.config).kinds();
@@ -123,7 +124,7 @@ impl SettingsView {
                 vec2(tw, th_h),
             );
             let on = *k == kind;
-            let resp = interact(ui, r, ("setup-kind", i), Sense::click());
+            let resp = interact(ui, r, (act.to_string(), i), Sense::click());
             if on {
                 paint::raised(&p, r, Some(14.0), 4.0, Fill::Base, 0.0);
             } else {
@@ -133,7 +134,7 @@ impl SettingsView {
                 ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
             }
             if resp.clicked() && !on {
-                self.acts.push(format!("setup:kind:{}", k.key()));
+                self.acts.push(format!("{act}{}", k.key()));
             }
             let c = pos2(r.min.x + px(18.0), centre_y(r));
             if on {

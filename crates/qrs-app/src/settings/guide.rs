@@ -921,7 +921,7 @@ impl SettingsView {
         match step {
             Step::Input => {
                 // what you play, as big choices; then where it comes in
-                let below = self.kind_chooser(ui, st, area, kind) + px(24.0);
+                let below = self.kind_chooser(ui, st, area, kind, "setup:kind:") + px(24.0);
                 let rest = Rect::from_min_max(pos2(area.min.x, below), area.max);
                 if kind.family() == Family::Keys {
                     self.guide_input_keys(ui, st, rest, staged);
