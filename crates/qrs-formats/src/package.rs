@@ -559,6 +559,14 @@ impl Package {
         }
     }
 
+    /// The song's harmony track, when it is a feedpak that names one (new in this fork).
+    pub fn harmony(&mut self) -> Option<crate::harmony::Harmony> {
+        match &mut self.kind {
+            Kind::Feedpak(f) => f.harmony(),
+            _ => None,
+        }
+    }
+
     /// The song's lyrics as display lines (empty if it has none).
     pub fn load_lyrics(&mut self) -> Result<Vec<Line>> {
         let keys = self.keys.clone();

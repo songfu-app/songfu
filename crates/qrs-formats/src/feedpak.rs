@@ -915,6 +915,17 @@ impl FeedpakPackage {
         crate::ireal::ChordPart::from_json(&v).ok()
     }
 
+    /// The song's harmony track (feedpak spec section 7.8, new in this fork): the manifest's `harmony` file, when
+    /// it names one that reads.
+    pub fn harmony(&mut self) -> Option<crate::harmony::Harmony> {
+        let rel = vstr(self.manifest.get("harmony"));
+        if rel.trim().is_empty() {
+            return None;
+        }
+        let v = self.read_json(&rel).ok()?;
+        crate::harmony::Harmony::from_json(&v).ok()
+    }
+
     pub fn stems(&self) -> Vec<Map<String, Value>> {
         dicts(self.manifest.get("stems"))
             .into_iter()

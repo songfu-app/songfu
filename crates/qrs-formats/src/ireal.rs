@@ -127,6 +127,68 @@ pub fn key_uses_flats(key: &str) -> bool {
     root.contains('b') || matches!(major, 5 | 10 | 3 | 8 | 1 | 6) || (major == 0 && !root.contains('#'))
 }
 
+/// A key ("F", "D-") moved `semis` half steps, spelled as the key it lands on is usually written.
+pub fn transpose_key(key: &str, semis: i32) -> String {
+    let minor = key.ends_with('-');
+    let root = key.trim_end_matches('-');
+    match note_number(root) {
+        Some(_) if semis.rem_euclid(12) == 0 => key.to_string(),
+        Some(pc) => {
+            let moved = pc + semis;
+            let m = if minor { "-" } else { "" };
+            let flats = key_uses_flats(&format!("{}{m}", note_name(moved, true)));
+            format!("{}{m}", note_name(moved, flats))
+        }
+        None => key.to_string(),
+    }
+}
+
+/// An iReal quality as a token of the feedpak spec's shared chord-quality vocabulary (section 6.3.1: "maj", "m",
+/// "maj7", "m7", "7", "m7b5", "dim", "aug", "sus2", "sus4", "6", "9", ...): "" and "^" "maj", "-7" "m7", "^7"
+/// "maj7", "h7" "m7b5", "o7" "dim7", "sus" "sus4", "-^7" "mmaj7". The vocabulary is open: a quality it has no
+/// word for keeps its own alterations, its symbols written as words ("^7#11" "maj7#11", "-b6" "mb6").
+pub fn harmony_quality(q: &str) -> String {
+    match q {
+        "" | "^" => return "maj".into(),
+        "2" => return "add9".into(), // (iReal's "2": a triad with the 2nd added)
+        "maj(add4)" => return "add4".into(),
+        "min(add4)" => return "madd4".into(),
+        "7susadd3" => return "7sus4add3".into(),
+        _ => {}
+    }
+    let mut out = q.replace(['(', ')'], "");
+    for (from, to) in [
+        ("-^", "mmaj"),
+        ("min^", "mmaj"),
+        ("min", "m"),
+        ("-", "m"),
+        ("^", "maj"),
+        ("h7", "m7b5"),
+        ("h9", "m9b5"),
+        ("h", "m7b5"),
+        ("o7", "dim7"),
+        ("o", "dim"),
+        ("+", "aug"),
+    ] {
+        if let Some(rest) = out.strip_prefix(from) {
+            out = format!("{to}{rest}");
+            break;
+        }
+    }
+    // "sus" alone is a suspended 4th
+    let mut s = String::new();
+    let mut rest = out.as_str();
+    while let Some(i) = rest.find("sus") {
+        s.push_str(&rest[..i + 3]);
+        rest = &rest[i + 3..];
+        if !rest.starts_with(|c: char| c.is_ascii_digit()) {
+            s.push('4');
+        }
+    }
+    s.push_str(rest);
+    if s.is_empty() { "maj".into() } else { s }
+}
+
 /// A bar as written, with its marks.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Bar {
@@ -1384,6 +1446,60 @@ impl ChordPart {
         p
     }
 
+    /// The key the chords sound in: the chart's, moved by the pairing's half steps.
+    pub fn sounding_key(&self) -> String {
+        transpose_key(&self.chart.key, self.on.map_or(0, |p| p.transpose))
+    }
+
+    /// The chords as the song's harmony track (feedpak spec section 7.8, new in this fork): one event where the
+    /// chord changes, at the time the part has it (on a recording: chart bar k on found bar k + the start), the
+    /// chords as they sound, spelled in the key they sound in, repeats played through. N.C. is an event with no
+    /// root. `beats`: the recording's found beats (time, a bar starts there); the bars after the last chorus get one
+    /// N.C. event, at the first found bar after it.
+    pub fn harmony(&self, beats: &[(f64, bool)]) -> crate::harmony::Harmony {
+        use crate::harmony::{Event, FROM_CHART, Harmony};
+        let tr = self.on.map_or(0, |p| p.transpose);
+        let key = self.sounding_key();
+        let flats = key_uses_flats(&key);
+        let mut events: Vec<Event> = Vec::new();
+        for (t, c) in self.bars.iter().flat_map(|b| b.chords.iter()) {
+            let e = if c.is_no_chord() {
+                Event::no_chord(*t)
+            } else {
+                let c = c.transposed(tr, flats);
+                Event {
+                    t: *t,
+                    bass: c.bass.clone().filter(|b| *b != c.root),
+                    quality: harmony_quality(&c.quality),
+                    root: Some(c.root),
+                }
+            };
+            // (only where the chord changes; nothing to say before the first chord)
+            let same = match events.last() {
+                Some(l) => l.same_chord(&e),
+                None => e.is_no_chord(),
+            };
+            if !same {
+                events.push(e);
+            }
+        }
+        if let Some(last) = self.bars.last()
+            && let Some(&(t, _)) = beats.iter().find(|(t, down)| *down && *t > last.time + 1e-6)
+            && events.last().is_some_and(|e| !e.is_no_chord())
+        {
+            events.push(Event::no_chord(t));
+        }
+        let key = match key.strip_suffix('-') {
+            Some(root) => format!("{root}m"),
+            None => key,
+        };
+        Harmony {
+            events,
+            key: Some(key),
+            source: Some(FROM_CHART.into()),
+        }
+    }
+
     /// The chart spelled out `choruses` times at `bpm`, after a bar's lead-in.
     pub fn new(chart: &Chart, bpm: f64, choruses: u32) -> Result<ChordPart, String> {
         let written = chart.bars()?;
@@ -1744,6 +1860,55 @@ pub fn attach_feedpak(part: &ChordPart, pack: &std::path::Path) -> Result<(), St
     write().map_err(|e| format!("couldn't write {}: {e}", pack.display()))
 }
 
+/// Lay a chart on a recording's feedpak folder `pack` (`attach_feedpak`) and, with `harmony`, write its chords as
+/// the song's harmony track too (`ChordPart::harmony` on the recording's found `beats`); without, a harmony track a
+/// chart wrote before is removed. A harmony track the song has of its own is never touched. What was done with the
+/// harmony track: None when it's off.
+pub fn lay_feedpak(
+    part: &ChordPart,
+    beats: &[(f64, bool)],
+    pack: &std::path::Path,
+    harmony: bool,
+) -> Result<Option<crate::harmony::Wrote>, String> {
+    attach_feedpak(part, pack)?;
+    if harmony {
+        crate::harmony::write_chart_harmony(pack, &part.harmony(beats)).map(Some)
+    } else {
+        crate::harmony::remove_chart_harmony(pack).map(|_| None)
+    }
+}
+
+/// Take a chart off a recording's feedpak folder `pack` (new in this fork): its `chords` part and file, and the
+/// harmony track it wrote. The recording and the rest are left as they are.
+pub fn detach_feedpak(pack: &std::path::Path) -> Result<(), String> {
+    let manifest_path = pack.join("manifest.yaml");
+    let text = std::fs::read_to_string(&manifest_path)
+        .map_err(|e| format!("couldn't read {}: {e}", manifest_path.display()))?;
+    let mut manifest: serde_json::Value = serde_norway::from_str(&text).map_err(|e| e.to_string())?;
+    let mut files = Vec::new();
+    if let Some(list) = manifest.get_mut("arrangements").and_then(|a| a.as_array_mut()) {
+        list.retain(|e| {
+            let chords = e
+                .get("type")
+                .and_then(|t| t.as_str())
+                .is_some_and(|t| t.eq_ignore_ascii_case("chords"));
+            if chords && let Some(f) = e.get("file").and_then(|f| f.as_str()) {
+                files.push(f.to_string());
+            }
+            !chords
+        });
+    }
+    let yaml = serde_norway::to_string(&manifest).map_err(|e| e.to_string())?;
+    std::fs::write(&manifest_path, yaml.as_bytes())
+        .map_err(|e| format!("couldn't write {}: {e}", pack.display()))?;
+    for f in files {
+        if let Ok(rel) = crate::feedpak::safe_relpath(&f) {
+            let _ = std::fs::remove_file(pack.join(rel));
+        }
+    }
+    crate::harmony::remove_chart_harmony(pack).map(|_| ())
+}
+
 #[cfg(test)]
 mod part_tests {
     use super::*;
@@ -1853,6 +2018,162 @@ mod part_tests {
         assert_eq!(ids, ["lead", "chords"]);
         assert_eq!(m["stems"][0]["id"], "full");
         assert_eq!(m["title"], "Song");
+    }
+
+    #[test]
+    fn ireal_qualities_become_the_specs_words() {
+        for (q, want) in [
+            ("", "maj"),
+            ("^", "maj"),
+            ("-", "m"),
+            ("^7", "maj7"),
+            ("-7", "m7"),
+            ("7", "7"),
+            ("h7", "m7b5"),
+            ("h", "m7b5"),
+            ("o", "dim"),
+            ("o7", "dim7"),
+            ("+", "aug"),
+            ("sus", "sus4"),
+            ("7sus", "7sus4"),
+            ("9sus", "9sus4"),
+            ("7b9sus", "7b9sus4"),
+            ("6", "6"),
+            ("-6", "m6"),
+            ("69", "69"),
+            ("-^7", "mmaj7"),
+            ("^7#11", "maj7#11"),
+            ("-b6", "mb6"),
+            ("7b9", "7b9"),
+            ("7alt", "7alt"),
+            ("2", "add9"),
+            ("add9", "add9"),
+            ("min^11", "mmaj11"),
+            ("min13", "m13"),
+            ("7(add13)", "7add13"),
+            ("maj(add4)", "add4"),
+        ] {
+            assert_eq!(harmony_quality(q), want, "{q}");
+        }
+        assert_eq!(transpose_key("F", -2), "Eb");
+        assert_eq!(transpose_key("D-", 2), "E-");
+        assert_eq!(transpose_key("F", 0), "F");
+    }
+
+    #[test]
+    fn a_charts_chords_become_the_songs_harmony_on_the_found_bars() {
+        // made up: a slash chord, a bar of N.C., a chord held over two bars, and a chorus that ends where it starts
+        let chart = Chart {
+            progression: "*A[T44F^7 |G-7 C7/E |F^7 |n |Bb^7 Bo7 |F^7/C D7 |G-7 C7sus |F^7 Z".into(),
+            ..chart()
+        };
+        // a recording of 24 bars of 4 beats, half a second each, its first two bars before the chart starts
+        let beats: Vec<(f64, bool)> = (0..96).map(|i| (1.0 + i as f64 * 0.5, i % 4 == 0)).collect();
+        let downbeat = |k: usize| 1.0 + k as f64 * 2.0;
+        let on = Pairing {
+            start_bar: 2,
+            transpose: 0,
+        };
+        let p = ChordPart::on_beats(&chart, &beats, on, 2).unwrap();
+        let h = p.harmony(&beats);
+        let ev: Vec<(f64, Option<&str>, &str, Option<&str>)> = h
+            .events
+            .iter()
+            .map(|e| (e.t, e.root.as_deref(), e.quality.as_str(), e.bass.as_deref()))
+            .collect();
+        // chart bar k's chord on found bar k + 2; a chord on beat 3 two beats into it
+        assert_eq!(ev[0], (downbeat(2), Some("F"), "maj7", None));
+        assert_eq!(ev[1], (downbeat(3), Some("G"), "m7", None));
+        assert_eq!(ev[2], (downbeat(3) + 1.0, Some("C"), "7", Some("E")));
+        assert_eq!(ev[3], (downbeat(4), Some("F"), "maj7", None));
+        // N.C.: no root
+        assert_eq!(ev[4], (downbeat(5), None, "", None));
+        assert_eq!(ev[5], (downbeat(6), Some("Bb"), "maj7", None));
+        assert_eq!(ev[6], (downbeat(6) + 1.0, Some("B"), "dim7", None));
+        assert_eq!(ev[7], (downbeat(7), Some("F"), "maj7", Some("C")));
+        assert_eq!(ev[9].2, "m7");
+        assert_eq!(ev[10], (downbeat(8) + 1.0, Some("C"), "7sus4", None));
+        // the last bar's F^7 and the second chorus's first: one event (only where the chord changes)
+        assert_eq!(ev[11], (downbeat(9), Some("F"), "maj7", None));
+        assert_eq!(ev[12], (downbeat(11), Some("G"), "m7", None));
+        // after the second chorus (16 bars from found bar 2): one N.C., on found bar 18, and nothing after
+        assert_eq!(*ev.last().unwrap(), (downbeat(18), None, "", None));
+        assert_eq!(ev.iter().filter(|e| e.0 >= downbeat(18)).count(), 1);
+        assert_eq!(h.key.as_deref(), Some("F"));
+        assert!(h.from_chart());
+        crate::harmony::check_schema(&h.to_json()).unwrap();
+        // (QRS_HARMONY_OUT: the track written there, to check with the spec's schema file and a validator)
+        if let Ok(out) = std::env::var("QRS_HARMONY_OUT") {
+            std::fs::write(out, serde_json::to_vec_pretty(&h.to_json()).unwrap()).unwrap();
+        }
+        // laid a whole step down: the chords as they sound, spelled in E flat
+        let low = ChordPart::on_beats(
+            &chart,
+            &beats,
+            Pairing {
+                start_bar: 2,
+                transpose: -2,
+            },
+            2,
+        )
+        .unwrap();
+        let h = low.harmony(&beats);
+        assert_eq!(h.key.as_deref(), Some("Eb"));
+        assert_eq!(
+            (h.events[2].root.as_deref(), h.events[2].bass.as_deref()),
+            (Some("Bb"), Some("D"))
+        );
+        assert_eq!(h.events[6].root.as_deref(), Some("A"));
+        // a recording that ends with the chart (as many choruses as fit, three): no N.C. after it
+        let p = ChordPart::on_beats(&chart, &beats, Pairing::default(), 0).unwrap();
+        assert_eq!(p.bars.len(), 24);
+        assert!(!p.harmony(&beats).events.last().unwrap().is_no_chord());
+    }
+
+    #[test]
+    fn a_chart_laid_with_its_harmony_is_moved_and_taken_off() {
+        let dir = tempfile::tempdir().unwrap();
+        let pack = dir.path().join("Song.feedpak");
+        std::fs::create_dir_all(&pack).unwrap();
+        std::fs::write(pack.join("manifest.yaml"), "title: Song\nartist: Band\nduration: 60\narrangements:\n- id: lead\n  name: Lead\n  file: lead.json\nstems:\n- id: full\n  file: full.ogg\n").unwrap();
+        let beats: Vec<(f64, bool)> = (0..80).map(|i| (i as f64 * 0.5, i % 4 == 0)).collect();
+        let open = |p: &std::path::Path| crate::feedpak::FeedpakPackage::open(p).unwrap();
+        let p = ChordPart::on_beats(&chart(), &beats, Pairing::default(), 1).unwrap();
+        assert_eq!(
+            lay_feedpak(&p, &beats, &pack, true).unwrap(),
+            Some(crate::harmony::Wrote::Written)
+        );
+        assert_eq!(open(&pack).harmony().unwrap().events[0].t, 0.0);
+        // moved a bar: written again
+        let on = Pairing {
+            start_bar: 1,
+            transpose: 0,
+        };
+        let p = ChordPart::on_beats(&chart(), &beats, on, 1).unwrap();
+        lay_feedpak(&p, &beats, &pack, true).unwrap();
+        assert_eq!(open(&pack).harmony().unwrap().events[0].t, 2.0);
+        // laid again with the harmony off: the chart's track goes
+        assert_eq!(lay_feedpak(&p, &beats, &pack, false).unwrap(), None);
+        assert!(open(&pack).harmony().is_none() && !pack.join("harmony.json").exists());
+        // taken off: the part, its file and its harmony; the song's other parts stay
+        lay_feedpak(&p, &beats, &pack, true).unwrap();
+        detach_feedpak(&pack).unwrap();
+        let mut pk = open(&pack);
+        assert!(pk.chord_part().is_none() && pk.harmony().is_none());
+        assert!(!pack.join("chords.json").exists() && !pack.join("harmony.json").exists());
+        assert_eq!(
+            pk.arrangements.iter().map(|a| a.key.as_str()).collect::<Vec<_>>(),
+            ["lead"]
+        );
+        // a song with a harmony track of its own: laid, and its track kept as it was
+        let own = r#"{"version": 1, "events": [{"t": 0.0, "root": "E", "quality": "m"}]}"#;
+        std::fs::write(pack.join("harmony.json"), own).unwrap();
+        assert_eq!(
+            lay_feedpak(&p, &beats, &pack, true).unwrap(),
+            Some(crate::harmony::Wrote::KeptTheSongs)
+        );
+        detach_feedpak(&pack).unwrap();
+        assert_eq!(std::fs::read_to_string(pack.join("harmony.json")).unwrap(), own);
     }
 
     #[test]
