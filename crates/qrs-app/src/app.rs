@@ -519,7 +519,8 @@ impl QuickRs {
     fn write_notes(&mut self, g: usize) {
         let e = self.state.song(g).clone();
         if !e.is_feedpak() {
-            self.state.say("Notes can be written for feedpak songs with stems");
+            self.state
+                .say("Notes can be written for feedpak songs with stems");
             return;
         }
         match crate::enginejobs::health(&self.state.config) {
@@ -619,6 +620,12 @@ impl QuickRs {
         self.open_review = false;
         // (a chord chart's backing is played with the instrument sounds, when there is a sound set)
         let sound_set = crate::sounds::ready(&self.state.config, &self.state.data.root);
+        // usage counts: which kind of part, never which song
+        self.state.analytics.capture(
+            &self.state.config,
+            "song opened",
+            &[("part", crate::analytics::part_kind(part).into())],
+        );
         self.loading = Some(Loading::start(g, &e, part, &self.state.keys, rate, sound_set));
     }
 
@@ -1715,7 +1722,12 @@ impl eframe::App for QuickRs {
         if let Some(p) = &mut self.player
             && std::mem::take(&mut p.reopen)
         {
-            let (g, part, at, bpm0) = (p.g, p.part_key.clone(), p.now(), p.lead.as_ref().map(|l| l.part.bpm));
+            let (g, part, at, bpm0) = (
+                p.g,
+                p.part_key.clone(),
+                p.now(),
+                p.lead.as_ref().map(|l| l.part.bpm),
+            );
             self.close_player();
             self.open_song(g, &part);
             // (the same bar at the new tempo: the time scaled by the tempos' ratio, read back when it's open)
@@ -1761,7 +1773,10 @@ impl eframe::App for QuickRs {
         } else if self.shots.is_none() && self.loading.is_none() {
             // a saved page or a text file with iReal Pro links in it: the Add chord charts panel, its charts listed
             let (pages, dropped): (Vec<_>, Vec<_>) = dropped.into_iter().partition(|p| {
-                let ext = p.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+                let ext = p
+                    .extension()
+                    .map(|e| e.to_string_lossy().to_lowercase())
+                    .unwrap_or_default();
                 matches!(ext.as_str(), "html" | "htm" | "txt")
             });
             if let Some(text_) = pages

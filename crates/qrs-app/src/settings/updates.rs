@@ -49,6 +49,8 @@ impl SettingsView {
                     + hh
                     + px(34.0)
                     + Self::h_switch("md", true)
+                    + Self::h_switch("md", true)
+                    + px(12.0)
                     + px(20.0)
                     + bh
                     + px(14.0)
@@ -76,6 +78,19 @@ impl SettingsView {
             "at most once a day, from songfu.app",
             st.config.bool(update::KEY_CHECK, true),
             &format!("toggle:{}", update::KEY_CHECK),
+            "md",
+            "",
+            700,
+        ) + px(12.0);
+        y += self.switch_row(
+            ui,
+            x,
+            y,
+            wd,
+            "Send anonymous usage counts",
+            "app opens and kinds of parts played; never songs or files",
+            st.config.bool(crate::analytics::KEY_ON, true),
+            &format!("toggle:{}", crate::analytics::KEY_ON),
             "md",
             "",
             700,

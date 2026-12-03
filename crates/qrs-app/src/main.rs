@@ -14,6 +14,7 @@
 
 mod addsong;
 mod ampbutton;
+mod analytics;
 mod app;
 mod applog;
 #[cfg(feature = "nux")]

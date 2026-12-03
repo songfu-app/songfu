@@ -83,6 +83,8 @@ pub struct AppState {
     pub lessons: Vec<Arc<Lesson>>,
     /// Checks for a newer release, and installs it (P20.1, D36).
     pub updater: crate::update::Updater,
+    /// Anonymous usage counts (SongFu): off in the test and screenshot modes.
+    pub analytics: crate::analytics::Analytics,
     /// The NUX MG-300 over USB MIDI, started the first time something shows it (the MG-300 tile); a simulated
     /// pedal in silent mode, so screenshots and night tests never touch the real one.
     #[cfg(feature = "nux")]
@@ -182,6 +184,13 @@ impl AppState {
         if audio_mode == AudioMode::Devices {
             updater.auto_check(&mut config);
         }
+        // usage counts: one "app opened" now, on real devices only
+        let analytics = if audio_mode == AudioMode::Devices {
+            crate::analytics::Analytics::start(&mut config)
+        } else {
+            crate::analytics::Analytics::off()
+        };
+        analytics.capture(&config, "app opened", &[]);
         // MIDI input: read from the start, on real devices only (silent mode and screenshots open no port)
         let midi = qrs_midi::Hub::new();
         let midi_map = crate::midikeys::Map::load(&config);
@@ -230,6 +239,7 @@ impl AppState {
             }),
             lessons,
             updater,
+            analytics,
             #[cfg(feature = "nux")]
             pedal: None,
             #[cfg(feature = "nux")]
@@ -285,6 +295,7 @@ impl AppState {
             rec: Default::default(),
             lessons: Vec::new(),
             updater: crate::update::Updater::new(None),
+            analytics: crate::analytics::Analytics::off(),
             data,
             #[cfg(feature = "nux")]
             pedal: None,
