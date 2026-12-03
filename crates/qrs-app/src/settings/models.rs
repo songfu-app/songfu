@@ -397,6 +397,7 @@ impl SettingsView {
                 engine::choose_model(&mut st.config, step, Some(id));
                 self.models.asking = None;
                 self.say("Songs you add from now on use that model");
+                self.install_chosen(st);
             }
             (Some("agree"), Some(step), Some(id)) => {
                 engine::agree(&mut st.config, id);
@@ -416,6 +417,20 @@ impl SettingsView {
             (Some("keep"), _, _) => self.models.asking = None,
             _ => {}
         }
+    }
+
+    /// YourMT3+ chosen and the engine on this computer was started without its packages: start it again with them
+    /// (uv installs them the first time, a few minutes; the model itself is fetched by its first job).
+    fn install_chosen(&mut self, st: &mut AppState) {
+        if !engine::wants_yourmt3(&st.config) || engine::engine_dir(&st.config).is_none() {
+            return;
+        }
+        let have = engine::health(&st.config).is_ok_and(|h| h.installed.iter().any(|m| m == "yourmt3"));
+        if have {
+            return;
+        }
+        self.engine_act(st, "restart");
+        self.say("Installing YourMT3+: the song engine starts again with it, a few minutes the first time");
     }
 }
 

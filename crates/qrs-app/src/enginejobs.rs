@@ -379,7 +379,7 @@ fn import_on_worker(
         h.set(Phase::Failed(format!(
             "The worker was installed without its models ({} missing). Settings \u{203a} Library has the command \
              that installs them.",
-            health.missing.join(", ").replace('_', " ")
+            qrs_engine::model_names(&health.missing)
         )));
         return Ok(());
     }
@@ -598,7 +598,7 @@ pub fn start_for_online(cfg: &Config) -> bool {
     if health(cfg).is_ok() || !is_here(&base(cfg)) {
         return false;
     }
-    engine_dir(cfg).is_some_and(|dir| start_engine(&dir, &base(cfg)).is_ok())
+    engine_dir(cfg).is_some_and(|dir| start_engine(&dir, &base(cfg), wants_yourmt3(cfg)).is_ok())
 }
 
 /// An engine address on this computer.
@@ -1052,7 +1052,7 @@ pub fn worker_words(found: &Option<Result<Health, String>>) -> (String, u8) {
         Some(Ok(h)) => (
             format!(
                 "Answering without its models ({} missing)",
-                h.missing.join(", ").replace('_', " ")
+                qrs_engine::model_names(&h.missing)
             ),
             1,
         ),
@@ -1093,6 +1093,11 @@ pub fn agreed(cfg: &Config) -> Vec<String> {
         .and_then(|v| v.as_array())
         .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
         .unwrap_or_default()
+}
+
+/// The engine on this computer is started with YourMT3+'s packages: it is the model chosen to write the notes.
+pub fn wants_yourmt3(cfg: &Config) -> bool {
+    chosen_model(cfg, "notes").as_deref() == Some("yourmt3")
 }
 
 /// Choose a step's model (None: back to the engine's default), and keep it.
@@ -1251,23 +1256,20 @@ pub fn port_of(base: &str) -> Option<u16> {
 }
 
 /// Start the engine in `dir` with uv, its models included, on the port of `base` (config's address for it). It
-/// answers a few seconds later.
-pub fn start_engine(dir: &Path, base: &str) -> Result<(), String> {
+/// answers a few seconds later. `yourmt3`: with YourMT3+'s packages too (chosen on the Models card; uv installs
+/// them the first time, a few minutes).
+pub fn start_engine(dir: &Path, base: &str, yourmt3: bool) -> Result<(), String> {
     if started_here() {
         return Ok(());
     }
     let mut cmd = Command::new("uv");
     cmd.args([
-        "run",
-        "--extra",
-        "models",
-        "--extra",
-        "online",
-        "--extra",
-        "notes",
-        "songengine",
-        "serve",
+        "run", "--extra", "models", "--extra", "online", "--extra", "notes",
     ]);
+    if yourmt3 {
+        cmd.args(["--extra", "yourmt3"]);
+    }
+    cmd.args(["songengine", "serve"]);
     if let Some(port) = port_of(base) {
         cmd.args(["--port", &port.to_string()]);
     }
@@ -1350,8 +1352,14 @@ pub fn stop_outside(pid: u32) -> bool {
 
 /// Stop the engine started outside this app and start it again from here, with every extra it needs (an engine
 /// started by hand may lack some), in the background. Says how it went through `done`.
-pub fn restart_here(dir: PathBuf, base: String, done: impl FnOnce(Result<(), String>) + Send + 'static) {
+pub fn restart_here(
+    dir: PathBuf,
+    base: String,
+    yourmt3: bool,
+    done: impl FnOnce(Result<(), String>) + Send + 'static,
+) {
     std::thread::spawn(move || {
+        stop_engine(); // (one this app started: started again below, with what it needs now)
         let r = match started_outside(&base) {
             Some(pid) if !stop_outside(pid) => Err("it didn't stop".to_string()),
             _ => {
@@ -1360,7 +1368,7 @@ pub fn restart_here(dir: PathBuf, base: String, done: impl FnOnce(Result<(), Str
                 while Instant::now() < until && started_outside(&base).is_some() {
                     std::thread::sleep(Duration::from_millis(100));
                 }
-                start_engine(&dir, &base)
+                start_engine(&dir, &base, yourmt3)
             }
         };
         done(r);

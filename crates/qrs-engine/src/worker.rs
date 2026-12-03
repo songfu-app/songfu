@@ -196,7 +196,7 @@ impl Worker {
             for (name, have) in m {
                 if have.as_bool() == Some(true) {
                     h.installed.push(name.clone());
-                } else {
+                } else if !crate::OPTIONAL_MODELS.contains(&name.as_str()) {
                     h.missing.push(name.clone());
                 }
             }

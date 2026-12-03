@@ -44,7 +44,7 @@ pub fn status_words(found: &Result<qrs_engine::Health, String>) -> (String, u8) 
         Ok(h) => (
             format!(
                 "Running without its models ({} missing)",
-                h.missing.join(", ").replace('_', " ")
+                qrs_engine::model_names(&h.missing)
             ),
             1,
         ),
@@ -382,7 +382,11 @@ impl SettingsView {
     pub(super) fn engine_act(&mut self, st: &mut AppState, arg: &str) {
         match arg {
             "start" => match engine::engine_dir(&st.config) {
-                Some(dir) => match engine::start_engine(&dir, &engine::base(&st.config)) {
+                Some(dir) => match engine::start_engine(
+                    &dir,
+                    &engine::base(&st.config),
+                    engine::wants_yourmt3(&st.config),
+                ) {
                     Ok(()) => self.say("Starting the song engine: it answers in a few seconds"),
                     Err(e) => self.say(format!("The song engine didn't start: {e}")),
                 },
@@ -393,10 +397,15 @@ impl SettingsView {
                     let slot = Arc::new(Mutex::new(None));
                     let back = slot.clone();
                     let ctx = st.ctx.clone();
-                    engine::restart_here(dir, engine::base(&st.config), move |r| {
-                        *back.lock().unwrap_or_else(|e| e.into_inner()) = Some(r);
-                        ctx.request_repaint();
-                    });
+                    engine::restart_here(
+                        dir,
+                        engine::base(&st.config),
+                        engine::wants_yourmt3(&st.config),
+                        move |r| {
+                            *back.lock().unwrap_or_else(|e| e.into_inner()) = Some(r);
+                            ctx.request_repaint();
+                        },
+                    );
                     self.engine.restarting = Some(slot);
                     self.say("Stopping the song engine to start it again from quickRS");
                 }
@@ -450,7 +459,7 @@ mod tests {
         assert_eq!(status_words(&Ok(h(&[]))), ("Running, version 0.1.0".into(), 2));
         assert_eq!(
             status_words(&Ok(h(&["beat_this", "demucs"]))),
-            ("Running without its models (beat this, demucs missing)".into(), 1)
+            ("Running without its models (Beat This, Demucs missing)".into(), 1)
         );
         assert_eq!(status_words(&Err("refused".into())), ("Not running".into(), 0));
     }

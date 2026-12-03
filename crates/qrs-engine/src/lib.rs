@@ -96,7 +96,8 @@ pub struct Health {
     pub version: String,
     /// The models that are installed, by name ("demucs", "beat_this").
     pub installed: Vec<String>,
-    /// Those that are missing.
+    /// Those that are missing (the defaults' only: a model chosen by hand, such as YourMT3+, is not missing when
+    /// it is left out).
     pub missing: Vec<String>,
     pub busy: bool,
     /// It can search YouTube and SoundCloud and fetch a result (its `online` extra is installed).
@@ -298,7 +299,7 @@ impl Client {
             for (name, have) in m {
                 if have.as_bool() == Some(true) {
                     h.installed.push(name.clone());
-                } else {
+                } else if !crate::OPTIONAL_MODELS.contains(&name.as_str()) {
                     h.missing.push(name.clone());
                 }
             }
@@ -381,4 +382,25 @@ impl Client {
     pub fn forget(&self, id: &str) -> Result<(), Error> {
         self.call("DELETE", &format!("/v1/jobs/{id}"), None).map(|_| ())
     }
+}
+
+/// Models an engine may be installed without and still be whole: chosen by hand on the Models card, installed when
+/// they are (YourMT3+), or a server named by address (MuScriptor).
+pub const OPTIONAL_MODELS: &[&str] = &["yourmt3", "muscriptor_server"];
+
+/// A model's name as people know it, from the engine's key for it ("beat_this" -> "Beat This").
+pub fn model_name(key: &str) -> String {
+    match key {
+        "demucs" => "Demucs".into(),
+        "beat_this" => "Beat This".into(),
+        "basic_pitch" => "Basic Pitch".into(),
+        "yourmt3" => "YourMT3+".into(),
+        "muscriptor_server" => "MuScriptor".into(),
+        k => k.replace('_', " "),
+    }
+}
+
+/// A list of model keys as people read them: "Demucs, Beat This".
+pub fn model_names(keys: &[String]) -> String {
+    keys.iter().map(|k| model_name(k)).collect::<Vec<_>>().join(", ")
 }

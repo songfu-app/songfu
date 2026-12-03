@@ -171,7 +171,7 @@ fn health_and_models_say_what_is_installed_and_under_which_licence() {
         if line.starts_with("GET /v1/health") {
             (
                 200,
-                r#"{"ok": true, "name": "songengine", "version": "0.1.0", "models": {"demucs": true, "beat_this": false}, "busy": true}"#.into(),
+                r#"{"ok": true, "name": "songengine", "version": "0.1.0", "models": {"demucs": true, "beat_this": false, "yourmt3": false}, "busy": true}"#.into(),
             )
         } else {
             (
@@ -186,7 +186,12 @@ fn health_and_models_say_what_is_installed_and_under_which_licence() {
     assert_eq!(h.version, "0.1.0");
     assert_eq!(
         (h.installed, h.missing, h.busy),
+        // (YourMT3+ left out is not missing: it is installed when it is chosen)
         (vec!["demucs".to_string()], vec!["beat_this".to_string()], true)
+    );
+    assert_eq!(
+        qrs_engine::model_names(&["beat_this".into(), "yourmt3".into()]),
+        "Beat This, YourMT3+"
     );
     let m = c.models().unwrap();
     assert_eq!(m.len(), 1);
