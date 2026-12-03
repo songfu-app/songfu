@@ -365,6 +365,13 @@ any song has. iReal Pro shares charts as links (`irealb://...` or
 
 *Chord charts* (`Ctrl+I`) at the foot of the library opens a panel:
 
+* Below the box are iReal Pro's own
+  [Essential Playlists](https://www.irealpro.com/main-playlists/): Jazz 1460,
+  Brazilian 220, Latin 50, Blues 50, Pop 400 and Country 50. Click one (or
+  pick it with the arrow keys and press Enter) to list its songs. The first
+  time, quickRS fetches that one page and keeps a copy in its data folder, so
+  later lists open at once with no fetch. `Esc` or *Back* goes back to the
+  playlists.
 * Paste the links (from iReal Pro's *Share*, or copied from a page), or type
   the address of a page that has them and press Enter. For a page, quickRS
   fetches that one page, reads the iReal Pro links on it, and follows none of
