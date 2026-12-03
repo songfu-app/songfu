@@ -765,11 +765,17 @@ impl SettingsView {
             + 2.0 * line_h(&ctx, 13.0)
             + pad;
         let card_h = in_h.max(out_h);
-        let inst = st.instrument();
-        let (in_title, in_note) = (
-            inst.say("GUITAR INPUT"),
-            format!("what your {} plugs into", inst.noun()),
-        );
+        // (named for what is played: never a device's name, never a guitar's words for a piano or a horn)
+        let played = crate::played::kind(st);
+        let (in_title, in_note) = if played.family() == qrs_instrument::Family::Keys {
+            (
+                "AUDIO INPUT".to_string(),
+                "a mic or cable; your keyboard comes in over MIDI".to_string(),
+            )
+        } else {
+            let c = crate::setup_words::input_card(played);
+            (c.heading, c.help)
+        };
         for (c, (kind, title, note, rows_, cur, stat, open)) in [
             (
                 "input",
@@ -937,22 +943,19 @@ impl SettingsView {
         let colw = snap((card.width() - 2.0 * pad - gap) / 2.0);
         let yy = self.heading(&p, "HEARING YOURSELF", x, card.min.y + pad, None, "", "");
         let monitor = engine.monitor();
+        let played = crate::played::kind(st);
+        let words = crate::setup_words::output(played, st.mic_input());
+        let (hear, hear_note, volume) = match words.hear {
+            Some((h, n)) => (h, n, words.volume),
+            // (a keyboard plays its own sound: this is the audio input's, a mic's or a cable's)
+            None => (
+                "Hear the audio input".to_string(),
+                "a mic or cable through quickRS".to_string(),
+                "Input volume".to_string(),
+            ),
+        };
         let h = self.switch_row(
-            ui,
-            x,
-            yy,
-            colw,
-            &st.instrument().say("Hear guitar"),
-            &if st.mic_input() {
-                "a microphone: off at first, it can feed back".to_string()
-            } else {
-                st.instrument().say("play your guitar through quickRS")
-            },
-            monitor,
-            "monitor",
-            "lg",
-            "M",
-            700,
+            ui, x, yy, colw, &hear, &hear_note, monitor, "monitor", "lg", "M", 700,
         );
         caption_lines(
             &p,
@@ -982,7 +985,7 @@ impl SettingsView {
             sx,
             card.min.y + pad + slider_h + px(14.0),
             colw,
-            &st.instrument().say("Guitar volume"),
+            &volume,
             &format!("{}%", (gvol * 100.0).round() as i64),
             gvol / 2.0,
             "gvol",
@@ -1191,7 +1194,22 @@ impl SettingsView {
         );
         let tx = card.min.x + pad + px(20.0);
         let tw = br.min.x - tx - pad;
+        let played = crate::played::kind(st);
         let (title, note) = match (&input, &cal) {
+            // (a keyboard: the setup is its own, over MIDI; the audio input's name is not what you play)
+            _ if played.family() == qrs_instrument::Family::Keys => (
+                match crate::played::saved_range(&st.config) {
+                    Some(r) => format!("Your keyboard is set up: {}", crate::played::range_words(r)),
+                    None => "Set up your keyboard, step by step".to_string(),
+                },
+                "About two minutes: your keyboard, its range, the sound you hear, the output, shortcuts and a \
+                 short tune to play."
+                    .to_string(),
+            ),
+            (None, _) if played.family() == qrs_instrument::Family::Mic => (
+                format!("Set up your {}, step by step", crate::setup_words::words(played).noun),
+                "About a minute: the mic, the output, a level check and a short tune to play.".to_string(),
+            ),
             (Some((_, name)), Some(c)) => (
                 format!("{name} is set up"),
                 match c.floor_db {
@@ -1559,6 +1577,7 @@ impl SettingsView {
             ("calinst", k) => {
                 let was = cal.instrument;
                 cal.instrument = qrs_analysis::instrument::Instrument::parse(k);
+                cal.played = cal.instrument.kind();
                 if cal.instrument == was {
                     return;
                 }

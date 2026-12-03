@@ -222,7 +222,12 @@ impl PlayerView {
         let th = t();
         let (pad_x, pad_y) = (px(16.0), px(12.0));
         let tw = w - 2.0 * pad_x;
-        let (lo, hi) = keyboard::fit(range_of(&self.keys.right, &self.keys.left), None, tw / px(1.0));
+        // (the keyboard's own range when the setup learned it: OpenSpec `add-instrument-setups` 4.3)
+        let (lo, hi) = keyboard::fit(
+            range_of(&self.keys.right, &self.keys.left),
+            crate::played::saved_range(&st.config),
+            tw / px(1.0),
+        );
         let lay = Layout::new(lo, hi, tw);
         // (keys about four and a half times as long as wide, within what a tile can spare)
         let kh = (lay.white_w * 4.5).clamp(px(46.0), px(92.0));

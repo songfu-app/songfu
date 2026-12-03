@@ -30,6 +30,8 @@ qrs-feedforge = { workspace = true, features = ["keychain"] }
 # the song engine's jobs (stems and beats for a song made from audio); nothing happens with no engine running
 qrs-engine = { workspace = true, features = ["keychain"] }
 qrs-midi.workspace = true
+# what the player plays: the instrument page, each family's steps and words
+qrs-instrument.workspace = true
 anyhow.workspace = true
 eframe.workspace = true
 image.workspace = true
@@ -60,3 +62,7 @@ winresource = "0.1.34"
 [[bin]]
 name = "quickrs"
 path = "src/main.rs"
+
+[dev-dependencies]
+# the keys setup's tests play a virtual MIDI keyboard (Unix: a port this test makes)
+midir.workspace = true

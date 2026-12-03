@@ -34,9 +34,11 @@ use qrs_ui::widgets::{self, ButtonStyle};
 use super::timing::delay_label;
 use super::timing_tool::{Live, Mode, save_guitar_run};
 use super::{SettingsView, line_h, snap};
-use crate::playcheck::{self as pc, Mark, Outcome, TuneNote};
+use crate::playcheck::{self as pc, KeyPress, Mark, Outcome, TuneNote};
+use crate::setup_words as words;
 use crate::state::AppState;
 use crate::timing_cal as tc;
+use qrs_instrument::{Family, Notation};
 
 /// config.json: whether the timing step's Advanced fine-tuning fold is open (additive; absent: rolled up).
 pub(super) const FOLD_KEY: &str = "timing_fine_open";
@@ -50,15 +52,15 @@ struct Hear {
 }
 
 impl Hear {
-    fn start(engine: Arc<Engine>, inst: Instrument) -> Hear {
+    fn start(engine: Arc<Engine>, tune: Vec<TuneNote>, bass: bool) -> Hear {
         let ready = Arc::new(Mutex::new(None));
         let rate = engine.rate();
-        let tone = qrs_audio::synth::synth_tone(&engine.tone(), inst.is_bass());
+        let tone = qrs_audio::synth::synth_tone(&engine.tone(), bass);
         let slot = ready.clone();
         let _ = std::thread::Builder::new()
             .name("qrs-tune".into())
             .spawn(move || {
-                let samples = pc::render(inst, rate, Some(tone));
+                let samples = pc::render_tune(&tune, bass, rate, Some(tone));
                 if let Ok(mut s) = slot.lock() {
                     *s = Some(Clip { rate, samples });
                 }
@@ -228,6 +230,51 @@ impl Run {
     }
 }
 
+/// "Play it" on a keyboard (OpenSpec `add-instrument-setups` 4.5): the jam's click as for a guitar, and each key's
+/// note-on read off the jam's clock as it arrived. The clock gives the beat being heard at that moment, so the output's
+/// delay is already taken off; a keyboard's notes arrive at once, so nothing else is.
+struct KeysRun {
+    live: Live,
+    tune: Vec<TuneNote>,
+    presses: Vec<KeyPress>,
+}
+
+impl KeysRun {
+    fn start(engine: Arc<Engine>, tune: Vec<TuneNote>) -> KeysRun {
+        KeysRun {
+            live: Live::start_at(engine, Mode::Guitar, pc::BPM, true),
+            tune,
+            presses: Vec::new(),
+        }
+    }
+
+    /// Once a frame: this frame's keys (`events`, the ones not mapped as shortcuts). True once the tune is over.
+    fn tick(&mut self, events: &[qrs_midi::Event]) -> bool {
+        let Some(e) = self.live.engine.clone() else {
+            return false;
+        };
+        let clock = e.jam_clock();
+        for ev in events {
+            if let qrs_midi::Kind::NoteOn { note, .. } = ev.kind
+                && clock.playing
+            {
+                self.presses.push(KeyPress {
+                    t: pc::press_time(&clock, ev.at),
+                    note,
+                });
+            }
+        }
+        let beat = self.live.beat();
+        let end = pc::length_beats(&self.tune) + 0.3;
+        beat >= end
+            || self.live.started.elapsed().as_secs_f64() > (end + pc::COUNT_IN as f64) * pc::period() + 6.0
+    }
+
+    fn now(&self) -> f64 {
+        (self.live.beat() + pc::COUNT_IN as f64) * pc::period()
+    }
+}
+
 /// Screenshots: what's shown.
 struct Staged {
     beat: f64,
@@ -240,6 +287,7 @@ struct Staged {
 pub(super) struct PlayAlong {
     hear: Option<Hear>,
     run: Option<Run>,
+    keys: Option<KeysRun>,
     pub outcome: Option<Outcome>,
     /// What it last said beyond a result (no input, no engine).
     note: Option<String>,
@@ -285,17 +333,18 @@ impl PlayAlong {
 
     /// Listening or playing.
     pub fn busy(&self) -> bool {
-        self.hear.is_some() || self.run.is_some()
+        self.hear.is_some() || self.running()
     }
 
     pub fn running(&self) -> bool {
-        self.run.is_some()
+        self.run.is_some() || self.keys.is_some()
     }
 
     /// Stop listening or playing (the jam and the preview put back).
     pub fn stop(&mut self) {
         self.hear = None;
         self.run = None;
+        self.keys = None;
     }
 }
 
@@ -304,10 +353,18 @@ impl SettingsView {
     pub(super) fn play_act(&mut self, st: &mut AppState, arg: &str) {
         let engine = st.audio.as_ref().map(|a| a.engine.clone());
         let input = crate::calibrate::current_input(st).is_some();
-        let inst = st.instrument();
+        let keyboard = !st.midi.devices().is_empty();
         let io = st.config.f64("input_offset", 0.0);
         let disp = st.config.f64("display_offset", 0.0);
         let Some(g) = self.setup.as_mut() else { return };
+        let kind = g.now;
+        let keys = kind.family() == Family::Keys;
+        // (a horn is heard as a guitar's notes are: by pitch, on the guitar's scorer)
+        let inst = if kind.family() == Family::Strings {
+            Instrument::from_kind(kind).unwrap_or_default()
+        } else {
+            Instrument::Guitar
+        };
         let staged = g.staged;
         let tool = &mut g.timing;
         match arg {
@@ -327,7 +384,12 @@ impl SettingsView {
                     tool.play.note = Some("The audio engine isn't running.".into());
                     return;
                 };
-                if arg == "play" && !input {
+                if arg == "play" && keys && !keyboard {
+                    tool.play.note =
+                        Some("No MIDI keyboard is connected: plug yours in by USB and switch it on.".into());
+                    return;
+                }
+                if arg == "play" && !keys && !input {
                     tool.play.note =
                         Some("No input is listening: pick yours in Settings > Sound first.".into());
                     return;
@@ -337,7 +399,12 @@ impl SettingsView {
                 tool.play.stop();
                 tool.play.note = None;
                 if arg == "listen" {
-                    tool.play.hear = Some(Hear::start(e, inst));
+                    tool.play.hear = Some(Hear::start(e, pc::tune_for(kind), inst.is_bass()));
+                } else if keys {
+                    // (a keyboard sets no delay: nothing to undo)
+                    tool.play.outcome = None;
+                    tool.play.set = None;
+                    tool.play.keys = Some(KeysRun::start(e, pc::tune_for(kind)));
                 } else {
                     tool.was.get_or_insert((io, disp));
                     tool.play.outcome = None;
@@ -359,14 +426,31 @@ impl SettingsView {
             .map(|(id, _)| crate::calibrate::load(&st.config, &id).onset_or_default(mic))
             .unwrap_or(crate::calibrate::ONSET_GUITAR);
         let level = st.audio.as_ref().map(|a| a.engine.meters().level).unwrap_or(0.0);
+        let limit = tc::offset_limit(&super::timing_tool::route(st));
         let Some(g) = self.setup.as_mut() else { return };
+        let kind = g.now;
         let midi = g.listen.midi;
         let play = &mut g.timing.play;
         if play.staged.as_ref().is_some_and(|s| s.beat > 90.0) && play.outcome.is_none() {
             // (screenshots: the result, for the instrument shown)
-            let o = pc::example(inst);
-            play.set = Some(tc::guitar_offset(o.fit.offset));
+            let o = match kind.family() {
+                Family::Keys => pc::keys_example(),
+                Family::Mic => pc::example(Instrument::Guitar),
+                Family::Strings => pc::example(inst),
+            };
+            if kind.family() != Family::Keys {
+                play.set = Some(tc::guitar_offset(o.fit.offset));
+            }
             play.outcome = Some(o);
+        }
+        if let Some(k) = &mut play.keys {
+            ctx.request_repaint();
+            if k.tick(&st.midi_playing) {
+                let o = pc::score_keys(&k.tune, &k.presses, limit);
+                play.keys = None;
+                play.outcome = Some(o);
+            }
+            return;
         }
         if let Some(h) = &mut play.hear {
             ctx.request_repaint();
@@ -379,7 +463,7 @@ impl SettingsView {
         if !run.tick(midi, level, io) {
             return;
         }
-        let o = run.outcome(onset, tc::offset_limit(&super::timing_tool::route(st)));
+        let o = run.outcome(onset, limit);
         play.run = None;
         if o.ok() {
             play.set = Some(save_guitar_run(st, &o.fit));
@@ -396,8 +480,12 @@ impl SettingsView {
         let th = t();
         let p = ui.painter().clone();
         let inst = st.instrument();
-        let tune = pc::tune(inst);
         let Some(g) = self.setup.as_ref() else { return };
+        let kind = g.now;
+        let tune = pc::tune_for(kind);
+        // tab for the strings; a staff for a keyboard and the horns (OpenSpec `add-instrument-setups` 4.6)
+        let notation = kind.setup().map(|s| s.notation(kind)).unwrap_or(Notation::Tab);
+        let staff = notation != Notation::Tab;
         let staged = g.staged;
         let play = &g.timing.play;
         // what's shown: the beat (None: nothing playing), listening or playing, each note's mark
@@ -407,6 +495,12 @@ impl SettingsView {
             (Some(s.beat), s.listening, s.marks.clone())
         } else if let Some(r) = &play.run {
             (Some(r.live.beat()), false, r.marks())
+        } else if let Some(k) = &play.keys {
+            (
+                Some(k.live.beat()),
+                false,
+                pc::keys_marks_so_far(&k.tune, &k.presses, k.now()),
+            )
         } else if let Some(h) = &play.hear {
             (Some(h.beat()), true, vec![None; tune.len()])
         } else if let Some(o) = &play.outcome {
@@ -415,6 +509,19 @@ impl SettingsView {
             (None, false, vec![None; tune.len()])
         };
         let outcome = play.outcome.clone();
+        // (a wrong key: the one played, for the staff)
+        let heard: Vec<Option<i32>> = match &outcome {
+            Some(o) if beat.is_none() => o
+                .played
+                .iter()
+                .map(|p| {
+                    (p.mark == Mark::Wrong)
+                        .then(|| p.result.heard.map(|h| h.round() as i32))
+                        .flatten()
+                })
+                .collect(),
+            _ => Vec::new(),
+        };
         let note = play.note.clone();
         let set = play.set;
         let can_undo = g.timing.was.is_some();
@@ -422,7 +529,11 @@ impl SettingsView {
         let pad = px(20.0);
         let n_strings = inst.open_strings().len();
         let gap = px(22.0);
-        let tab_h = px(44.0) + (n_strings - 1) as f32 * gap + px(40.0);
+        let tab_h = if staff {
+            super::play_staff::well_h()
+        } else {
+            px(44.0) + (n_strings - 1) as f32 * gap + px(40.0)
+        };
         let row_h = px(72.0);
         let hh = Self::h_heading(&ctx);
         let card_h = 2.0 * pad + hh + tab_h + px(16.0) + row_h;
@@ -445,7 +556,11 @@ impl SettingsView {
             "",
         );
         let well = Rect::from_min_size(pos2(x, yy), vec2(w, tab_h));
-        draw_tab(&p, well, inst, &tune, beat, listening, &marks);
+        if staff {
+            super::play_staff::draw_staff(&p, well, kind, &tune, beat, listening, &marks, &heard);
+        } else {
+            draw_tab(&p, well, inst, &tune, beat, listening, &marks);
+        }
         // what to do: the picture, the words, Listen first and Play it
         let ry = well.max.y + px(16.0);
         let pic = Rect::from_min_size(pos2(x, ry), vec2(px(190.0), row_h));
@@ -455,7 +570,12 @@ impl SettingsView {
             ctx.request_repaint_after(Duration::from_millis(33));
             (ctx.input(|i| i.time) / 3.0).fract()
         };
-        draw_picture(&p, pic, phase as f32);
+        draw_picture(
+            &p,
+            pic,
+            phase as f32,
+            if staff { ["E", "F", "G"] } else { ["0", "1", "3"] },
+        );
         let listen_l = if listening { "Stop" } else { "Listen first" };
         let play_l = if running {
             "Stop"
@@ -524,14 +644,7 @@ impl SettingsView {
             ),
             None => (
                 "Play the notes as the line reaches them.".to_string(),
-                format!(
-                    "The numbers are frets: 0 is the open string. Don't worry about mistakes. {}",
-                    if inst.is_bass() {
-                        "On the D, G and A strings."
-                    } else {
-                        "All on the G and B strings."
-                    }
-                ),
+                words::play_idle_line(kind),
             ),
         };
         let hr = text::draw(
@@ -556,11 +669,11 @@ impl SettingsView {
             let delay = delay_label(set.unwrap_or(st.config.f64("input_offset", 0.0)));
             let lines = [
                 (
-                    pc::timing_words(o, inst, &delay),
+                    pc::timing_words_for(o, kind, &delay),
                     if o.ok() { th.hit } else { th.late },
                 ),
                 (
-                    pc::notes_words(o, inst),
+                    pc::notes_words_for(o, kind),
                     if o.heard() == o.total() {
                         th.text_2
                     } else {
@@ -613,7 +726,10 @@ impl SettingsView {
             );
             y += lh;
         }
-        // Advanced fine-tuning, rolled up, at the bottom
+        // Advanced fine-tuning, rolled up, at the bottom (a guitar's and a bass's: the click tool is for strums)
+        if kind.family() != Family::Strings {
+            return;
+        }
         let fh = px(widgets::FOLD_ROW_H);
         let fy = (area.max.y - fh).max(y + px(8.0));
         self.timing_fold(
@@ -887,7 +1003,7 @@ fn draw_tab(
 
 /// What to do, as a picture: a string with three notes and a line sweeping across them (`phase` 0..1 of its pass),
 /// each note lit as the line reaches it, a pick's stroke under it.
-fn draw_picture(p: &egui::Painter, r: Rect, phase: f32) {
+fn draw_picture(p: &egui::Painter, r: Rect, phase: f32, labels: [&str; 3]) {
     let th = t();
     paint::display(p, r, Some(14.0), 3.0);
     let y = snap(r.center().y - px(6.0));
@@ -905,7 +1021,7 @@ fn draw_picture(p: &egui::Painter, r: Rect, phase: f32) {
         p.rect_filled(chip, px(9.0), if lit { th.accent } else { th.screen });
         text::draw(
             p,
-            ["0", "1", "3"][i],
+            labels[i],
             chip.center(),
             Align2::CENTER_CENTER,
             Style::new(

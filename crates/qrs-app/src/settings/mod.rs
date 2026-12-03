@@ -32,6 +32,7 @@ mod engine;
 pub mod fastout;
 mod feedforge;
 mod guide;
+mod keys_pages;
 mod library;
 mod midi;
 mod models;
@@ -39,6 +40,7 @@ mod nam;
 pub mod nav;
 mod pages;
 mod play_along;
+mod play_staff;
 pub mod reset;
 mod setup;
 mod sounds;
@@ -299,6 +301,24 @@ impl SettingsView {
         // Calibrate, P23.10)
         if let Some(rest) = section.strip_prefix("setup") {
             self.section = sound_id();
+            // ("setup_<step>~<kind>": a screenshot of that step for a piano, a horn, ...; OpenSpec
+            // `add-instrument-setups`)
+            let (rest, kind) = match rest.split_once('~') {
+                Some((r, k)) => (r, Some(qrs_instrument::Kind::parse(k))),
+                None => (rest, None),
+            };
+            self.open_setup_shot(rest);
+            if let (Some(k), Some(g)) = (kind, self.setup.as_mut()) {
+                g.stage_kind(k);
+            }
+            return;
+        }
+        self.show_rest(section);
+    }
+
+    /// A "setup..." section's guide (`show`).
+    fn open_setup_shot(&mut self, rest: &str) {
+        {
             match rest.strip_prefix('_') {
                 Some("measure") => self.open_staged_measure(false),
                 Some("timingmeasure") => self.open_staged_timing("measure"),
@@ -318,8 +338,10 @@ impl SettingsView {
                 },
                 None => self.open_guide(crate::guitar_setup::Step::Input, false),
             }
-            return;
         }
+    }
+
+    fn show_rest(&mut self, section: &str) {
         // Settings > Timing's Calibrate timing ("timingtool"; "timingtool_<state>": a screenshot of it, P36.2)
         if let Some(rest) = section.strip_prefix("timingtool") {
             self.section = nav::resolve("timing", theme::classic()).unwrap_or("timing");

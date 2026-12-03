@@ -16,6 +16,7 @@
 use qrs_analysis::Judgement;
 use qrs_analysis::instrument::Instrument;
 use qrs_formats::model::{Arrangement, Beat, Note};
+use qrs_instrument::{Family, Kind};
 
 use crate::timing_cal as tc;
 
@@ -102,6 +103,34 @@ pub fn tune(inst: Instrument) -> Vec<TuneNote> {
         .collect()
 }
 
+/// The tune for a kind of instrument (OpenSpec `add-instrument-setups` 4.5, 4.6): a guitar's and a bass's on their
+/// strings as above; a keyboard's in C from middle C (E E F G G F E D C C D E E D D, the right hand's five keys);
+/// a horn's at a guitar's pitches (G A B C D from the G under middle C), in every horn's range. A keyboard's notes
+/// are kept as their pitch (`open`, fret 0): they have no string.
+pub fn tune_for(kind: Kind) -> Vec<TuneNote> {
+    match kind.family() {
+        Family::Strings => tune(Instrument::from_kind(kind).unwrap_or_default()),
+        Family::Mic => tune(Instrument::Guitar),
+        Family::Keys => {
+            const C_MAJOR: [i32; 5] = [60, 62, 64, 65, 67];
+            let mut beat = 0.0;
+            MELODY
+                .iter()
+                .map(|&(d, len)| {
+                    let n = TuneNote {
+                        beat,
+                        beats: len,
+                        open: C_MAJOR[d - 1],
+                        fret: 0,
+                    };
+                    beat += len;
+                    n
+                })
+                .collect()
+        }
+    }
+}
+
 /// The beats the tune takes (after the count-in).
 pub fn length_beats(tune: &[TuneNote]) -> f64 {
     tune.last().map(|n| n.beat + n.beats).unwrap_or(0.0)
@@ -120,13 +149,23 @@ pub fn string_of(opens: &[i32], open: i32) -> usize {
 /// The tune as a chart for the scorer: E standard (a bass's four strings), notes at `TuneNote::time`, a beat grid
 /// from the count-in's first click.
 pub fn arrangement(inst: Instrument) -> Arrangement {
-    let t = tune(inst);
+    arrangement_of(&tune(inst), inst.is_bass())
+}
+
+/// Any of the tunes as such a chart: each note on the highest string at or under it (a keyboard's tune lands on a
+/// guitar's B and high E strings, for the synth guitar to play it).
+pub fn arrangement_of(t: &[TuneNote], bass: bool) -> Arrangement {
+    let inst = if bass {
+        Instrument::Bass
+    } else {
+        Instrument::Guitar
+    };
     let opens: &[i32] = if inst.is_bass() {
         &qrs_analysis::instrument::BASS4
     } else {
         &[40, 45, 50, 55, 59, 64]
     };
-    let total = COUNT_IN + length_beats(&t).ceil() as usize;
+    let total = COUNT_IN + length_beats(t).ceil() as usize;
     let beats = (0..=total)
         .map(|k| Beat {
             time: k as f64 * period(),
@@ -140,7 +179,8 @@ pub fn arrangement(inst: Instrument) -> Arrangement {
     let notes = t
         .iter()
         .map(|n| {
-            let mut note = Note::new(n.time(), string_of(opens, n.open) as i32, n.fret);
+            let s = string_of(opens, n.midi());
+            let mut note = Note::new(n.time(), s as i32, n.midi() - opens[s]);
             note.sustain = (n.beats - 0.25) * period();
             note
         })
@@ -162,9 +202,20 @@ pub fn arrangement(inst: Instrument) -> Arrangement {
 /// "Listen first": the tune on the synth guitar (through `tone`) with its count-in and a click on every beat, as
 /// interleaved stereo at `rate`; sample 0 is the count-in's first click, so the clip's time is `TuneNote::time`'s.
 /// Off the UI thread (it renders the whole tune).
+#[cfg(test)]
 pub fn render(inst: Instrument, rate: u32, tone: Option<qrs_audio::tone::ToneParams>) -> Vec<f32> {
+    render_tune(&tune(inst), inst.is_bass(), rate, tone)
+}
+
+/// `render` for any of the tunes (a keyboard's and a horn's on the synth guitar).
+pub fn render_tune(
+    tune_notes: &[TuneNote],
+    bass: bool,
+    rate: u32,
+    tone: Option<qrs_audio::tone::ToneParams>,
+) -> Vec<f32> {
     use qrs_audio::synth::{self, SynthNote};
-    let arr = arrangement(inst);
+    let arr = arrangement_of(tune_notes, bass);
     let opens = arr.open_string_midi();
     let notes: Vec<SynthNote> = arr
         .notes
@@ -182,12 +233,12 @@ pub fn render(inst: Instrument, rate: u32, tone: Option<qrs_audio::tone::TonePar
         .collect();
     let cancel = std::sync::atomic::AtomicBool::new(false);
     let place = |t: f64| t;
-    let beats = COUNT_IN + length_beats(&tune(inst)).ceil() as usize;
+    let beats = COUNT_IN + length_beats(tune_notes).ceil() as usize;
     let end = beats as f64 * period();
     let o = synth::RenderOptions {
         rate,
         speed: 1.0,
-        bass: inst.is_bass(),
+        bass,
         tone,
         looped: false,
         seed: 3,
@@ -572,6 +623,260 @@ pub fn notes_words(o: &Outcome, inst: Instrument) -> String {
     inst.say(&line)
 }
 
+// -- a keyboard's notes, from MIDI (OpenSpec `add-instrument-setups` 4.5) ------------------------------------------
+
+/// A key pressed in the play-along: when (s from the count-in's first click, read off the jam's clock as heard at
+/// the moment the note-on arrived) and which key.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct KeyPress {
+    pub t: f64,
+    pub note: u8,
+}
+
+/// When a note-on that arrived at `at` was, on the jam's clock (`clock`, in beats, as the click is heard): the time
+/// of the key in the clock's own units, from the wall clock the audio is stamped with. The clock maps a wall time to
+/// what is being heard then, so the output's delay is already taken away: a key pressed with the click you hear
+/// lands on its beat. A keyboard's note-on has no input delay to speak of (a millisecond or two over USB).
+pub fn press_time(clock: &qrs_audio::clock::SongClock, at: std::time::Instant) -> f64 {
+    let ago = at.elapsed().as_nanos() as u64;
+    let wall = qrs_audio::clock::now_ns().saturating_sub(ago);
+    (clock.at(wall) + COUNT_IN as f64) * period()
+}
+
+/// Score the keys pressed against the tune: each press goes to the nearest note within its window (as plucks do);
+/// a note is right when one of its presses is exactly its key (no octave either way: a keyboard says which key), and
+/// that press's timing is judged as the songs judge a pluck (`detect::PERFECT` either side is on time). A press near
+/// a note that is not its key is a wrong note; no press is a miss. `limit`: how far off the timing may be and still
+/// be trusted (`timing_cal::offset_limit`).
+pub fn score_keys(tune_notes: &[TuneNote], presses: &[KeyPress], limit: f64) -> Outcome {
+    let times: Vec<f64> = tune_notes.iter().map(|n| n.time()).collect();
+    let mut by_note: Vec<Vec<KeyPress>> = vec![Vec::new(); tune_notes.len()];
+    let mut ps: Vec<KeyPress> = presses.iter().copied().filter(|p| p.t.is_finite()).collect();
+    ps.sort_by(|a, b| a.t.total_cmp(&b.t));
+    for p in ps {
+        let i = times.partition_point(|t| *t < p.t);
+        let k = [i.checked_sub(1), (i < times.len()).then_some(i)]
+            .into_iter()
+            .flatten()
+            .min_by(|a, b| (times[*a] - p.t).abs().total_cmp(&(times[*b] - p.t).abs()));
+        if let Some(k) = k
+            && (p.t - times[k]).abs() < window_at(&times, k)
+        {
+            by_note[k].push(p);
+        }
+    }
+    let mut doubles = 0;
+    let played = tune_notes
+        .iter()
+        .zip(&by_note)
+        .zip(&times)
+        .map(|((n, got), t)| {
+            doubles += got.len().saturating_sub(1);
+            let right = got.iter().find(|p| p.note as i32 == n.midi());
+            let first = right.or(got.first());
+            let dt = first.map(|p| p.t - t);
+            let mark = match (right, dt) {
+                (Some(_), Some(d)) if d > qrs_analysis::detect::PERFECT => Mark::Late,
+                (Some(_), Some(d)) if d < -qrs_analysis::detect::PERFECT => Mark::Early,
+                (Some(_), _) => Mark::Hit,
+                (None, Some(_)) => Mark::Wrong,
+                (None, None) => Mark::Missed,
+            };
+            Played {
+                note: *n,
+                result: tc::NoteResult {
+                    expected: n.midi(),
+                    dt,
+                    plucks: got.len(),
+                    heard: first.map(|p| p.note as f64),
+                    soft: false,
+                },
+                mark,
+            }
+        })
+        .collect();
+    assess_for(played, doubles, limit)
+}
+
+/// The marks so far while playing: a note is marked once its window has passed (by `now`, s on the same clock), or
+/// as soon as its key was pressed.
+pub fn keys_marks_so_far(tune_notes: &[TuneNote], presses: &[KeyPress], now: f64) -> Vec<Option<Mark>> {
+    let o = score_keys(tune_notes, presses, tc::SANE_OFFSET);
+    let times: Vec<f64> = tune_notes.iter().map(|n| n.time()).collect();
+    o.played
+        .iter()
+        .enumerate()
+        .map(|(k, p)| {
+            let passed = now > times[k] + window_at(&times, k);
+            (passed || p.mark.heard()).then_some(p.mark)
+        })
+        .collect()
+}
+
+/// Screenshots and the words' tests: a run on a keyboard about 20 ms behind, the 3rd note a wrong key (G4 for F4),
+/// the 7th late (180 ms) and the 9th not played.
+pub fn keys_example() -> Outcome {
+    let t = tune_for(Kind::Piano);
+    let presses: Vec<KeyPress> = t
+        .iter()
+        .enumerate()
+        .filter(|(k, _)| *k != 8)
+        .map(|(k, n)| KeyPress {
+            t: n.time() + if k == 6 { 0.18 } else { 0.02 },
+            note: if k == 2 { 67 } else { n.midi() as u8 },
+        })
+        .collect();
+    score_keys(&t, &presses, tc::SANE_OFFSET)
+}
+
+/// "1st", "2nd", "3rd", "4th"...
+fn ordinal(k: usize) -> String {
+    let suffix = match (k % 10, k % 100) {
+        (_, 11..=13) => "th",
+        (1, _) => "st",
+        (2, _) => "nd",
+        (3, _) => "rd",
+        _ => "th",
+    };
+    format!("{k}{suffix}")
+}
+
+/// A note's name with its octave as written for a kind ("F4"; a horn's in its own key).
+fn written_name(kind: Kind, midi: i32) -> String {
+    qrs_midi::note_name((midi + kind.written_above_concert()).clamp(0, 127) as u8)
+}
+
+/// The timing line for a keyboard or a horn: how far behind or ahead the notes were. A keyboard's sets nothing (its
+/// notes arrive with no delay to set); a horn's sets the input's delay as a guitar's does (`delay`: its label).
+pub fn timing_words_for(o: &Outcome, kind: Kind, delay: &str) -> String {
+    if kind.family() == Family::Strings {
+        return timing_words(o, Instrument::from_kind(kind).unwrap_or_default(), delay);
+    }
+    let keys = kind.family() == Family::Keys;
+    let ms = (o.fit.offset * 1000.0).round();
+    let side = if ms > 0.0 { "behind" } else { "ahead of" };
+    match o.problem {
+        None if keys && ms.abs() < 3.0 => "You play right on the beat.".into(),
+        None if keys => format!(
+            "You play about {:.0} ms {side} the beat. A keyboard's notes arrive at once, so there is no delay to \
+             set.",
+            ms.abs()
+        ),
+        None if ms.abs() < 3.0 => format!("You play right on the beat: input delay {delay}."),
+        None => format!(
+            "You play about {:.0} ms {side} the beat: quickRS shifts your timing by {:.0} ms (input delay {delay}).",
+            ms.abs(),
+            ms.abs()
+        ),
+        Some(tc::Problem::Missed) => format!(
+            "Only {} of {} notes were played near their beat: play along again, each note as the line reaches it.",
+            o.fit.n,
+            o.total()
+        ),
+        Some(tc::Problem::Scattered) => format!(
+            "Your notes were spread too widely to tell ({:.0} ms apart): play along again, right on the click.",
+            o.fit.spread * 1000.0
+        ),
+        Some(tc::Problem::TooFar) if keys => format!(
+            "Your notes were about {:.0} ms {side} the beat: play along again, right on the click.",
+            ms.abs()
+        ),
+        Some(tc::Problem::TooFar) => tc::too_far_words(o.fit.offset),
+    }
+}
+
+/// The notes line for a keyboard or a horn: how many were right, and the first to look at, by its place in the tune
+/// and its name as written ("the 3rd note should be F4: you played G4").
+pub fn notes_words_for(o: &Outcome, kind: Kind) -> String {
+    if kind.family() == Family::Strings {
+        return notes_words(o, Instrument::from_kind(kind).unwrap_or_default());
+    }
+    let keys = kind.family() == Family::Keys;
+    let (heard, total) = (o.heard(), o.total());
+    let (ok_word, verb_wrong, verb_missed) = if keys {
+        ("right", "you played", "was not played")
+    } else {
+        ("heard", "it sounded as", "was not heard")
+    };
+    if heard == 0 && o.played.iter().all(|p| p.result.plucks == 0) {
+        return if keys {
+            "No keys arrived: check the keyboard is the one picked on the first page, and play each note as the \
+             line reaches it."
+                .into()
+        } else {
+            "Nothing was heard: check the mic (Settings > Sound) and play each note as the line reaches it."
+                .into()
+        };
+    }
+    let at = |p: &Played| o.played.iter().position(|q| std::ptr::eq(q, p)).unwrap_or(0) + 1;
+    let why = o
+        .played
+        .iter()
+        .find(|p| p.mark == Mark::Wrong)
+        .map(|p| {
+            format!(
+                "the {} note should be {}: {verb_wrong} {}",
+                ordinal(at(p)),
+                written_name(kind, p.note.midi()),
+                p.result
+                    .heard
+                    .map(|h| written_name(kind, h.round() as i32))
+                    .unwrap_or_else(|| "another note".into())
+            )
+        })
+        .or_else(|| {
+            o.played.iter().find(|p| p.mark == Mark::Missed).map(|p| {
+                format!(
+                    "the {} note, {}, {verb_missed}",
+                    ordinal(at(p)),
+                    written_name(kind, p.note.midi())
+                )
+            })
+        });
+    let late = o.played.iter().filter(|p| p.mark == Mark::Late).count();
+    let early = o.played.iter().filter(|p| p.mark == Mark::Early).count();
+    let timing = match (late, early) {
+        (0, 0) => String::new(),
+        (l, 0) => format!(" {l} late."),
+        (0, e) => format!(" {e} early."),
+        (l, e) => format!(" {l} late, {e} early."),
+    };
+    match why {
+        None if heard == total => format!("All {total} notes {ok_word}.{timing}"),
+        None => format!("{heard} of {total} notes {ok_word}.{timing}"),
+        Some(w) => format!("{heard} of {total} notes {ok_word}; {w}.{timing}"),
+    }
+}
+
+/// Every line the play-along can draw for a kind (the tests check its words): the steps of a run and the result of
+/// a made-up one.
+#[cfg(test)]
+pub fn play_lines(kind: Kind) -> Vec<String> {
+    let mut v: Vec<String> = [
+        "PLAY THIS",
+        "Four clicks count it in. Listen to how it goes.",
+        "Four clicks count you in. Play the first note on the next one.",
+        "Listen: this is how it goes.",
+        "Then Play it, and play along with the click.",
+        "Play each note as the line reaches it.",
+        "Don't worry about mistakes: keep going to the end.",
+        "Play the notes as the line reaches them.",
+        "play as the line reaches each note",
+        "Advanced fine-tuning",
+    ]
+    .map(str::to_string)
+    .to_vec();
+    let examples = match kind.family() {
+        Family::Keys => vec![keys_example()],
+        _ => vec![example(Instrument::Guitar)],
+    };
+    for o in examples {
+        v.push(timing_words_for(&o, kind, "18 ms"));
+        v.push(notes_words_for(&o, kind));
+    }
+    v
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -781,7 +1086,10 @@ mod tests {
         assert_eq!(o.problem, Some(tc::Problem::TooFar), "{o:?}");
         assert!(!o.ok());
         let w = timing_words(&o, Instrument::Guitar, "");
-        assert!(w.contains("ahead of the beat") && w.contains("left as it was"), "{w}");
+        assert!(
+            w.contains("ahead of the beat") && w.contains("left as it was"),
+            "{w}"
+        );
         // a slow output's limit lets it through
         let played: Vec<Played> = o.played.clone();
         assert!(assess_for(played, 0, tc::GUITAR_RANGE.1).ok());
@@ -869,6 +1177,75 @@ mod tests {
         );
         assert!(timing_words(&o, g, "18 ms").starts_with("You play about 18 ms behind the beat"));
         assert!(notes_words(&example(b), b).contains("the open G string was quiet"));
+    }
+
+    #[test]
+    fn a_keyboards_tune_is_in_c_from_middle_c() {
+        let t = tune_for(Kind::Piano);
+        let m: Vec<i32> = t.iter().map(|n| n.midi()).collect();
+        assert_eq!(m, [64, 64, 65, 67, 67, 65, 64, 62, 60, 60, 62, 64, 64, 62, 62]);
+        assert_eq!(length_beats(&t), 16.0);
+        // the guitar's and the bass's tunes are as they were
+        assert_eq!(tune_for(Kind::Guitar), tune(Instrument::Guitar));
+        assert_eq!(tune_for(Kind::Bass5), tune(Instrument::Bass5));
+        // the synth guitar can play it: on the B and high E strings, frets 0 to 3
+        let arr = arrangement_of(&t, false);
+        let opens = arr.open_string_midi();
+        for (n, tn) in arr.notes.iter().zip(&t) {
+            assert_eq!(opens[n.string as usize] + n.fret, tn.midi());
+            assert!((0..=3).contains(&n.fret), "{n:?}");
+        }
+    }
+
+    #[test]
+    fn keys_are_scored_by_their_exact_key_and_their_timing() {
+        let t = tune_for(Kind::Piano);
+        let at = |k: usize, off: f64, note: i32| KeyPress {
+            t: t[k].time() + off,
+            note: note as u8,
+        };
+        // all right, 20 ms behind: every note a hit, the timing measured
+        let all: Vec<KeyPress> = (0..t.len()).map(|k| at(k, 0.02, t[k].midi())).collect();
+        let o = score_keys(&t, &all, tc::SANE_OFFSET);
+        assert!(o.ok(), "{o:?}");
+        assert_eq!(o.heard(), 15);
+        assert!((o.fit.offset - 0.02).abs() < 1e-9);
+        assert_eq!(notes_words_for(&o, Kind::Piano), "All 15 notes right.");
+        assert_eq!(
+            timing_words_for(&o, Kind::Piano, ""),
+            "You play about 20 ms behind the beat. A keyboard's notes arrive at once, so there is no delay to set."
+        );
+        // an octave off is a wrong key (a keyboard says which key it was)
+        let mut p = all.clone();
+        p[3] = at(3, 0.02, t[3].midi() + 12);
+        assert_eq!(score_keys(&t, &p, tc::SANE_OFFSET).played[3].mark, Mark::Wrong);
+        // a wrong key, then the right one inside the window: right, and the extra counted
+        let mut p = all.clone();
+        p.push(at(5, -0.05, 70));
+        let o = score_keys(&t, &p, tc::SANE_OFFSET);
+        assert_eq!(o.played[5].mark, Mark::Hit);
+        assert_eq!(o.doubles, 1);
+        // the example: a wrong key, a late one, a missed one
+        let o = keys_example();
+        let marks: Vec<Mark> = o.played.iter().map(|p| p.mark).collect();
+        assert_eq!(marks[2], Mark::Wrong);
+        assert_eq!(marks[6], Mark::Late);
+        assert_eq!(marks[8], Mark::Missed);
+        assert_eq!(marks.iter().filter(|m| **m == Mark::Hit).count(), 12);
+        assert_eq!(
+            notes_words_for(&o, Kind::Piano),
+            "13 of 15 notes right; the 3rd note should be F4: you played G4. 1 late."
+        );
+        // the marks while playing: a note is marked once its key is right or its window has passed
+        let so_far = keys_marks_so_far(&t, &all[..3], t[3].time());
+        assert_eq!(so_far[..3], [Some(Mark::Hit); 3]);
+        assert_eq!(so_far[3], None);
+        let so_far = keys_marks_so_far(&t, &[], t[1].time());
+        assert_eq!(so_far[0], Some(Mark::Missed));
+        assert_eq!(so_far[1], None);
+        assert_eq!(ordinal(1), "1st");
+        assert_eq!(ordinal(12), "12th");
+        assert_eq!(ordinal(22), "22nd");
     }
 
     #[test]

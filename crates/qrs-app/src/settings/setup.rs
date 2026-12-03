@@ -24,9 +24,11 @@ use super::{SettingsView, centre_y, line_h, snap};
 use crate::calibrate;
 use crate::guitar_setup::{Mark, Step};
 use crate::keyfile::{self, KeyState};
+use crate::played;
 use crate::player::PlayerView;
 use crate::setup::{self as fs, Flow, Page, Pic};
 use crate::state::AppState;
+use qrs_instrument::{Family, Kind as Played};
 
 /// The first-time setup under way.
 pub struct FirstSetup {
@@ -43,6 +45,8 @@ pub struct FirstSetup {
     /// Use NAM? (P36.7): the answer while staged (screenshots save nothing), the TONE3000 pick under way (the
     /// suggestion's row) and what it last said.
     nam_staged: Option<bool>,
+    /// Screenshots: what is played (otherwise the config's, `played::kind`).
+    kind_staged: Option<Played>,
     /// The download this page started last (`crate::downloads`).
     nam_pick: Option<u64>,
     nam_note: Option<String>,
@@ -59,11 +63,28 @@ fn theme_words(t: ThemeName) -> &'static str {
 
 /// A page's words under its heading, a paragraph each, for what you play (`inst`) and on an output that's ASIO
 /// already (`asio`: the low-latency page has nothing to set then, P37.6a).
-fn intro(page: Page, inst: qrs_analysis::instrument::Instrument, asio: bool) -> Vec<String> {
+fn intro(page: Page, kind: Played, asio: bool) -> Vec<String> {
     let v = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<String>>();
+    let inst = title_inst(kind);
     let n = inst.noun();
+    let noun = crate::setup_words::words(kind).noun;
     match page {
         Page::Look => v(&["Three looks, the same app. Pick one and the whole app changes as you pick."]),
+        Page::Guitar if kind.family() == Family::Keys => vec![
+            "Pick what you play. quickRS reads a digital piano or keyboard over USB MIDI: each key you press, \
+             exactly. A few short steps set it up: your keyboard, its range, the sound you hear, where the song \
+             plays, a few spare keys as shortcuts, and a short tune to play along with."
+                .into(),
+            "About two minutes. Have your keyboard plugged in and switched on.".into(),
+        ],
+        Page::Guitar if kind.family() == Family::Mic => vec![
+            format!(
+                "Pick what you play. quickRS listens to your {noun} through a microphone and scores your playing. \
+                 A few short steps set it up: the mic, where you hear the song, a level check and a short tune to \
+                 play along with."
+            ),
+            format!("About two minutes. Have your mic plugged in and your {noun} ready."),
+        ],
         Page::Guitar => vec![
             format!(
                 "quickRS listens to your {n}: it scores your playing and plays it through its amps and pedals. A \
@@ -136,6 +157,7 @@ impl FirstSetup {
             staged: false,
             acts: Vec::new(),
             nam_staged: None,
+            kind_staged: None,
             nam_pick: None,
             nam_note: None,
         }
@@ -155,6 +177,12 @@ impl FirstSetup {
     pub fn staged(page: &str) -> FirstSetup {
         let mut s = FirstSetup::new();
         s.staged = true;
+        // ("guitar~piano", "guitar_presskey~piano": for what is played)
+        let (page, kind) = match page.split_once('~') {
+            Some((p, k)) => (p, Some(Played::parse(k))),
+            None => (page, None),
+        };
+        s.kind_staged = kind;
         let (p, step) = match page.split_once('_') {
             Some((p, step)) => (p, Step::parse(step)),
             None => (page, None),
@@ -170,8 +198,16 @@ impl FirstSetup {
             s.nam_staged = (page == "nam_yes").then_some(true);
         } else if let Some(step) = step {
             s.view.open_guide_embedded(step, true);
+            if let (Some(k), Some(g)) = (kind, s.view.setup.as_mut()) {
+                g.stage_kind(k);
+            }
         }
         s
+    }
+
+    /// What is played (the screenshots' pick, else the config's).
+    fn kind(&self, st: &AppState) -> Played {
+        self.kind_staged.unwrap_or_else(|| played::kind(st))
     }
 
     pub fn say(&mut self, msg: impl Into<String>) {
@@ -235,7 +271,9 @@ impl FirstSetup {
     fn act(&mut self, st: &mut AppState, player: Option<&mut PlayerView>, name: &str) {
         let (verb, arg) = name.split_once(':').unwrap_or((name, ""));
         match verb {
-            "next" if self.flow.page == Page::Guitar && !guitar_ready(st) => self.start_guitar(),
+            "next" if self.flow.page == Page::Guitar && !guitar_ready(st, self.kind(st)) => {
+                self.start_guitar(st)
+            }
             "next" => self.flow.next(),
             "skip" => self.flow.skip(),
             "back" => {
@@ -246,7 +284,16 @@ impl FirstSetup {
                     self.flow.go(p);
                 }
             }
-            "guitar" => self.start_guitar(),
+            "guitar" => self.start_guitar(st),
+            // the instrument page's choice, before the setup is open (inside it, the guide takes it)
+            "setup" if self.view.setup.is_none() && arg.starts_with("kind:") => {
+                let k = Played::parse(&arg["kind:".len()..]);
+                if self.staged {
+                    self.kind_staged = Some(k);
+                } else {
+                    played::set_kind(st, k);
+                }
+            }
             "instrument" => set_instrument(st, qrs_analysis::instrument::Instrument::parse(arg)),
             "nam" => {
                 let on = arg == "yes";
@@ -306,8 +353,13 @@ impl FirstSetup {
         }
     }
 
-    fn start_guitar(&mut self) {
+    fn start_guitar(&mut self, st: &AppState) {
         self.view.open_guide_embedded(Step::Input, self.staged);
+        if self.staged
+            && let Some(g) = self.view.setup.as_mut()
+        {
+            g.stage_kind(self.kind_staged.unwrap_or_else(|| played::kind(st)));
+        }
     }
 
     /// Esc or Close: it doesn't open by itself again (Settings has it).
@@ -383,7 +435,7 @@ impl FirstSetup {
         );
         self.draw_steps(
             ui,
-            st.instrument(),
+            title_inst(self.kind(st)),
             Rect::from_min_max(pos2(tr.max.x + px(28.0), head.min.y), head.max),
         );
         let body = Rect::from_min_max(
@@ -497,12 +549,8 @@ impl FirstSetup {
         }
         let next_label = if last {
             "Finish"
-        } else if page == Page::Guitar && !guitar_ready(st) {
-            if st.instrument().is_bass() {
-                "Set up my bass"
-            } else {
-                "Set up my guitar"
-            }
+        } else if page == Page::Guitar && !guitar_ready(st, self.kind(st)) {
+            set_up_label(self.kind(st))
         } else {
             "Next"
         };
@@ -566,7 +614,7 @@ impl FirstSetup {
             if asio {
                 "Low latency: already on"
             } else {
-                page.title_for(st.instrument())
+                page.title_for(title_inst(self.kind(st)))
             },
             pos2(x, cr.max.y + px(8.0)),
             Align2::LEFT_TOP,
@@ -575,7 +623,7 @@ impl FirstSetup {
         );
         let mut y = tr.max.y + px(10.0);
         let ist = Style::new(15.0, 500, th.text_2);
-        let paras = intro(page, st.instrument(), asio);
+        let paras = intro(page, self.kind(st), asio);
         // (the folders page is tight: its words in one line less)
         for (k, para) in paras.iter().enumerate() {
             if k > 0 {
@@ -612,7 +660,9 @@ impl FirstSetup {
             Some(w - px(16.0)),
         );
         // the picture, in a framed screen, with what it shows under it
-        if let Some(pic) = Pic::of(page) {
+        // (the guitar page's picture is the calibration's sliders: a guitar's and a bass's only)
+        let pic = Pic::of(page).filter(|p| *p != Pic::Guitar || self.kind(st).family() == Family::Strings);
+        if let Some(pic) = pic {
             let col = Rect::from_min_max(pos2(x + lw + gap, content.min.y), content.max);
             picture(ui, pic, col, pic_caption(pic));
         }
@@ -738,8 +788,12 @@ impl FirstSetup {
         let ctx = ui.ctx().clone();
         let (x, w) = (area.min.x, area.width());
         let mut y = area.min.y;
-        let ready = guitar_ready(st);
-        let (status, ok) = guitar_status(st);
+        let ready = guitar_ready(st, self.kind(st));
+        let (status, ok) = if self.kind(st).family() == Family::Strings {
+            guitar_status(st)
+        } else {
+            played_status(st, self.kind(st), self.staged)
+        };
         let sr = text::draw(
             &p,
             &status,
@@ -755,44 +809,28 @@ impl FirstSetup {
             paint::dot(&p, c, px(4.0), th.track);
         }
         y = sr.max.y + px(18.0);
-        // what you play (P32.1): a guitar unless you say bass; Settings > Audio has it per input
+        // what you play (P32.1, OpenSpec `add-instrument-setups` 3.1): big choices, one per kind offered; Settings >
+        // Sound has it per input
         {
-            use qrs_analysis::instrument::Instrument;
-            let labels = ["Guitar", "Bass", "5-string bass"];
-            let now = st.instrument();
-            let sel = Instrument::ALL.iter().position(|i| *i == now);
-            let seg = Rect::from_min_size(pos2(x, y), vec2(px(360.0).min(w), px(40.0)));
-            let mut so = widgets::Segmented::new(&labels, sel);
-            so.size = 13.0;
-            so.pad = 4.0;
-            so.r = 14.0;
-            so.inner_r = 10.0;
-            let (_, clicked) = widgets::segmented(ui, seg, "first-setup-instrument", &so);
-            if let Some(i) = clicked {
-                self.acts.push(format!("instrument:{}", Instrument::ALL[i].key()));
-            }
+            let kind = self.kind(st);
+            let bottom = self
+                .view
+                .kind_chooser(ui, st, Rect::from_min_max(pos2(x, y), area.max), kind);
             let cr = text::draw(
                 &p,
-                match now {
-                    Instrument::Bass5 => {
-                        "A 5-string bass: its notes are read down to the low B, and songs open on their bass part."
-                    }
-                    Instrument::Bass => {
-                        "A bass: its notes are read down to the low E, and songs open on their bass part."
-                    }
-                    Instrument::Guitar => "What you play. A guitar can play bass parts too.",
-                },
-                pos2(x, seg.max.y + px(8.0)),
+                kind_caption(kind),
+                pos2(x, bottom + px(8.0)),
                 Align2::LEFT_TOP,
                 Style::new(13.0, 500, th.caption),
                 Some(w),
             );
             y = cr.max.y + px(18.0);
         }
-        let label = match (ready, st.instrument().is_bass()) {
-            (true, _) => "Set it up again",
-            (false, true) => "Set up my bass",
-            (false, false) => "Set up my guitar",
+        let kind = self.kind(st);
+        let label = if ready {
+            "Set it up again"
+        } else {
+            set_up_label(kind)
         };
         let bw = widgets::button_width(&ctx, label, "", 15.0, false).max(px(220.0));
         if widgets::button(
@@ -813,6 +851,10 @@ impl FirstSetup {
             self.acts.push("guitar".into());
         }
         y += px(50.0) + px(26.0);
+        if kind.family() != Family::Strings {
+            // (the amp room is a guitar's and a bass's)
+            return;
+        }
         // the amp room works with no songs and no keys
         let nst = Style::new(14.0, 500, th.text_2);
         let words = format!(
@@ -1395,19 +1437,29 @@ impl FirstSetup {
         } else {
             gs.trim_start_matches("Now: ").to_string()
         };
-        rows.push((Page::Guitar.short_for(st.instrument()), gs, gok));
+        let kind = self.kind(st);
+        let (gs, gok) = if kind.family() == Family::Strings {
+            (gs, gok)
+        } else {
+            let (s, ok) = played_status(st, kind, self.staged);
+            (s.trim_start_matches("Now: ").to_string(), ok)
+        };
+        rows.push((Page::Guitar.short_for(title_inst(kind)), gs, gok));
+        // (a keyboard's notes arrive at once: no timing to measure)
         let timing = super::timing_tool::summary(st);
-        rows.push((
-            "Timing",
-            match &timing {
-                Some(t) => t.clone(),
-                None if skipped(Step::Timing) => {
-                    "Skipped: Settings > Timing > Calibrate timing any time".into()
-                }
-                None => "not measured yet (Settings > Timing > Calibrate timing)".into(),
-            },
-            timing.is_some(),
-        ));
+        if kind.family() != Family::Keys {
+            rows.push((
+                "Timing",
+                match &timing {
+                    Some(t) => t.clone(),
+                    None if skipped(Step::Timing) => {
+                        "Skipped: Settings > Timing > Calibrate timing any time".into()
+                    }
+                    None => "not measured yet (Settings > Timing > Calibrate timing)".into(),
+                },
+                timing.is_some(),
+            ));
+        }
         if self.flow.pages().contains(&Page::Latency) {
             let on = st
                 .audio
@@ -1598,8 +1650,82 @@ pub(super) fn nam_suggestions(
 
 /// Whether the guitar input listening now has been calibrated (the guitar page's Next moves on then): a run that
 /// asked for another go doesn't count, unless it was kept anyway (P36.3).
-fn guitar_ready(st: &AppState) -> bool {
-    calibrate::current_input(st).is_some_and(|(id, _)| calibrate::load(&st.config, &id).calibrated())
+fn guitar_ready(st: &AppState, kind: Played) -> bool {
+    match kind.family() {
+        // (a keyboard: once its range is known; a horn: once its setup was finished)
+        Family::Keys => played::saved_range(&st.config).is_some(),
+        Family::Mic => {
+            st.config.get(crate::guitar_setup::KEY).and_then(|v| v.as_str()) == Some("done")
+                && calibrate::current_input(st).is_some()
+        }
+        Family::Strings => {
+            calibrate::current_input(st).is_some_and(|(id, _)| calibrate::load(&st.config, &id).calibrated())
+        }
+    }
+}
+
+/// The strings instrument that words the page's title and step name ("Your bass"; "Your instrument" for the rest).
+fn title_inst(kind: Played) -> qrs_analysis::instrument::Instrument {
+    qrs_analysis::instrument::Instrument::from_kind(kind).unwrap_or_default()
+}
+
+/// The instrument page's button before it is set up.
+fn set_up_label(kind: Played) -> &'static str {
+    match kind {
+        Played::Bass | Played::Bass5 => "Set up my bass",
+        Played::Piano => "Set up my keyboard",
+        Played::AltoSax | Played::TenorSax => "Set up my sax",
+        Played::Trumpet => "Set up my trumpet",
+        Played::Trombone => "Set up my trombone",
+        Played::OtherMic => "Set up my instrument",
+        _ => "Set up my guitar",
+    }
+}
+
+/// The line under the instrument choices.
+fn kind_caption(kind: Played) -> &'static str {
+    match kind {
+        Played::Bass5 => {
+            "A 5-string bass: its notes are read down to the low B, and songs open on their bass part."
+        }
+        Played::Bass => "A bass: its notes are read down to the low E, and songs open on their bass part.",
+        Played::Piano => {
+            "A digital piano or keyboard, over USB MIDI: each key is read exactly, no microphone."
+        }
+        Played::AltoSax | Played::TenorSax | Played::Trumpet => {
+            "Heard through a microphone; its notes are written in its own key."
+        }
+        Played::Trombone => "Heard through a microphone; its notes are written in bass clef.",
+        Played::OtherMic => "Anything else you play into a microphone.",
+        _ => "What you play. A guitar can play bass parts too.",
+    }
+}
+
+/// How a keyboard or a horn stands, in a line, and whether it's set up.
+fn played_status(st: &AppState, kind: Played, staged: bool) -> (String, bool) {
+    if kind.family() == Family::Keys {
+        let devs = if staged {
+            vec![super::keys_pages::STAGED_DEVICE.to_string()]
+        } else {
+            st.midi.devices()
+        };
+        return match played::pick(&devs, played::saved_device(&st.config).as_deref()) {
+            played::Pick::None => (
+                "No MIDI keyboard found yet: plug yours in by USB and switch it on".into(),
+                false,
+            ),
+            played::Pick::Ask(v) => (format!("Now: {} keyboards connected", v.len()), true),
+            played::Pick::One(name) => match played::saved_range(&st.config) {
+                Some(r) => (format!("Now: {name}, {}", played::range_words(r)), true),
+                None => (format!("Now: {name}, connected"), true),
+            },
+        };
+    }
+    match calibrate::current_input(st) {
+        Some((_, name)) => (format!("Now: {name}"), true),
+        None if st.audio.is_none() => ("The audio engine isn't running".into(), false),
+        None => ("No microphone found yet: plug yours in".into(), false),
+    }
 }
 
 /// How the guitar stands, in a line, and whether it's set up.

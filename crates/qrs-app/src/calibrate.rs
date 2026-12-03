@@ -103,6 +103,10 @@ pub struct InputCal {
     pub rec_onset: Option<f32>,
     /// What it plays (P32.1): a guitar unless set.
     pub instrument: Instrument,
+    /// The kind picked on the setup's instrument page (OpenSpec `add-instrument-setups`): `instrument`'s own kind for
+    /// guitar and bass, or a horn or something else played into a mic. Kept in the same config key, `instrument`
+    /// ("trumpet", "alto_sax"...), which an older quickRS reads as a guitar.
+    pub played: qrs_instrument::Kind,
     /// The last calibration's verdict (`Verdict::key`; None: an older config, read as good), and whether a verdict
     /// that asked for another go was kept anyway ("Keep these settings anyway", P36.3).
     pub verdict: Option<String>,
@@ -121,6 +125,7 @@ impl Default for InputCal {
             rec_trim_db: None,
             rec_onset: None,
             instrument: Instrument::Guitar,
+            played: qrs_instrument::Kind::Guitar,
             verdict: None,
             kept: false,
         }
@@ -196,10 +201,16 @@ pub fn default_instrument(cfg: &Config) -> Instrument {
     Instrument::parse(cfg.get("instrument").and_then(Value::as_str).unwrap_or(""))
 }
 
+/// The kind an input not set plays: config.json `instrument` read as a kind (a guitar with none).
+pub fn default_kind(cfg: &Config) -> qrs_instrument::Kind {
+    qrs_instrument::Kind::parse(cfg.get("instrument").and_then(Value::as_str).unwrap_or(""))
+}
+
 pub fn load(cfg: &Config, id: &str) -> InputCal {
     let Some(m) = cfg.get("input_cal").and_then(|m| m.get(id)) else {
         return InputCal {
             instrument: default_instrument(cfg),
+            played: default_kind(cfg),
             ..InputCal::default()
         };
     };
@@ -216,6 +227,10 @@ pub fn load(cfg: &Config, id: &str) -> InputCal {
         instrument: match m.get("instrument").and_then(Value::as_str) {
             Some(i) => Instrument::parse(i),
             None => default_instrument(cfg),
+        },
+        played: match m.get("instrument").and_then(Value::as_str) {
+            Some(i) => qrs_instrument::Kind::parse(i),
+            None => default_kind(cfg),
         },
         verdict: m.get("verdict").and_then(Value::as_str).map(str::to_string),
         kept: m.get("kept").and_then(Value::as_bool).unwrap_or(false),
@@ -255,8 +270,12 @@ pub fn save(cfg: &mut Config, id: &str, c: &InputCal) {
     if c.kept {
         v["kept"] = json!(true);
     }
-    // (a guitar's entry stays as it was, unless the setup's default is a bass: then it says guitar)
-    if c.instrument.is_bass() || default_instrument(cfg).is_bass() {
+    // (a guitar's entry stays as it was, unless the setup's default is a bass or not a guitar: then it says guitar;
+    // a horn or another instrument into a mic is kept by its kind)
+    let horn = c.played.family() != qrs_instrument::Family::Strings && c.instrument == Instrument::Guitar;
+    if horn {
+        v["instrument"] = json!(c.played.key());
+    } else if c.instrument.is_bass() || default_kind(cfg) != qrs_instrument::Kind::Guitar {
         v["instrument"] = json!(c.instrument.key());
     }
     all.insert(id.to_string(), v);
@@ -579,6 +598,7 @@ pub fn recommend_device(m: &Measure, kind: Kind, inst: Instrument, device: Kind)
         rec_trim_db: Some(trim),
         rec_onset: Some(onset),
         instrument: inst,
+        played: inst.kind(),
         verdict: None,
         kept: false,
     };

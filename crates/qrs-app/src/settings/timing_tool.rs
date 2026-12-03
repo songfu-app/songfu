@@ -548,6 +548,10 @@ impl SettingsView {
         if !g.staged {
             g.timing.advanced = fold_open;
         }
+        if g.now.family() != qrs_instrument::Family::Strings {
+            // (a keyboard's and a horn's: the play-along only; the click tool is for strums)
+            g.timing.advanced = false;
+        }
         if !g.timing.advanced {
             return self.guide_play(ui, st, area);
         }

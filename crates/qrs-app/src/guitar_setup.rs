@@ -14,9 +14,11 @@ use serde_json::Value;
 /// The config.json key recording the prompt and the setup.
 pub const KEY: &str = "guitar_setup";
 
-/// The steps, in order.
+/// The steps. A guitar or a bass walks the first nine in this order, as it always did; a keyboard and a horn walk
+/// the ones their setup asks for (`Flow::for_kind`, from `qrs_instrument`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Step {
+    /// What you play, then its device (OpenSpec `add-instrument-setups` 3.1: once only the guitar's input).
     Input,
     Output,
     /// What's plugged in, and whether it's a guitar or a bass (before Level: its advice depends on both, P36.6).
@@ -26,13 +28,37 @@ pub enum Step {
     /// What calibration recommends, as sliders to adjust while you play (P23.10).
     Settings,
     Notes,
+    /// Keys: press any key, lit on a keyboard on screen.
+    PressKey,
+    /// Keys: the lowest and highest key.
+    Range,
+    /// Keys: the keyboard's own sound, or the app's.
+    KeysSound,
+    /// Keys: spare keys as shortcuts (play, loop, slower, faster).
+    Shortcuts,
     /// The timing tool (P36.2): guitar timing and screen timing.
     Timing,
     Done,
 }
 
+/// A guitar's and a bass's steps, in order: today's nine.
+pub const STRINGS: [Step; 9] = [
+    Step::Input,
+    Step::Output,
+    Step::Kind,
+    Step::Level,
+    Step::Calibrate,
+    Step::Settings,
+    Step::Notes,
+    Step::Timing,
+    Step::Done,
+];
+
+/// How many steps there are.
+const N: usize = 13;
+
 impl Step {
-    pub const ALL: [Step; 9] = [
+    pub const ALL: [Step; N] = [
         Step::Input,
         Step::Output,
         Step::Kind,
@@ -40,9 +66,64 @@ impl Step {
         Step::Calibrate,
         Step::Settings,
         Step::Notes,
+        Step::PressKey,
+        Step::Range,
+        Step::KeysSound,
+        Step::Shortcuts,
         Step::Timing,
         Step::Done,
     ];
+
+    /// The app's step for a setup's step; None for the mic family's own pages (a held note, the horn's key), which
+    /// are OpenSpec group 5 and not built yet.
+    pub fn of(s: qrs_instrument::Step) -> Option<Step> {
+        use qrs_instrument::Step as I;
+        Some(match s {
+            I::Instrument => Step::Input,
+            I::Output => Step::Output,
+            I::Kind => Step::Kind,
+            I::Level => Step::Level,
+            I::Calibrate => Step::Calibrate,
+            I::Settings => Step::Settings,
+            I::OpenStrings => Step::Notes,
+            I::PressKey => Step::PressKey,
+            I::Range => Step::Range,
+            I::KeysSound => Step::KeysSound,
+            I::Shortcuts => Step::Shortcuts,
+            I::PlayAlong => Step::Timing,
+            I::Done => Step::Done,
+            // TODO(add-instrument-setups group 5): the mic family's held note and transposition pages
+            I::HeldNote | I::Transposition => return None,
+        })
+    }
+
+    /// The setup's own step for this one.
+    pub fn inst(self) -> qrs_instrument::Step {
+        use qrs_instrument::Step as I;
+        match self {
+            Step::Input => I::Instrument,
+            Step::Output => I::Output,
+            Step::Kind => I::Kind,
+            Step::Level => I::Level,
+            Step::Calibrate => I::Calibrate,
+            Step::Settings => I::Settings,
+            Step::Notes => I::OpenStrings,
+            Step::PressKey => I::PressKey,
+            Step::Range => I::Range,
+            Step::KeysSound => I::KeysSound,
+            Step::Shortcuts => I::Shortcuts,
+            Step::Timing => I::PlayAlong,
+            Step::Done => I::Done,
+        }
+    }
+
+    /// The steps for a kind, in its setup's order.
+    pub fn path(kind: qrs_instrument::Kind) -> Vec<Step> {
+        match kind.setup() {
+            Some(s) => s.steps(kind).into_iter().filter_map(Step::of).collect(),
+            None => STRINGS.to_vec(),
+        }
+    }
 
     pub fn index(self) -> usize {
         Step::ALL.iter().position(|s| *s == self).unwrap_or(0)
@@ -57,6 +138,10 @@ impl Step {
             Step::Calibrate => "calibrate",
             Step::Settings => "settings",
             Step::Notes => "notes",
+            Step::PressKey => "presskey",
+            Step::Range => "range",
+            Step::KeysSound => "keyssound",
+            Step::Shortcuts => "shortcuts",
             Step::Timing => "timing",
             Step::Done => "done",
         }
@@ -76,6 +161,10 @@ impl Step {
             Step::Calibrate => "Calibrate",
             Step::Settings => "Your input settings",
             Step::Notes => "Check the open strings",
+            Step::PressKey => "Press any key",
+            Step::Range => "Your lowest and highest keys",
+            Step::KeysSound => "Which sound do you hear?",
+            Step::Shortcuts => "Spare keys as shortcuts",
             // (the play-along, P38.4: its Advanced is the click tool, titled on its own in the guide)
             Step::Timing => "Can you play this?",
             Step::Done => "All set",
@@ -92,8 +181,24 @@ impl Step {
             Step::Calibrate => "Calibration",
             Step::Settings => "Settings",
             Step::Notes => "Notes",
+            Step::PressKey => "Keys",
+            Step::Range => "Range",
+            Step::KeysSound => "Sound",
+            Step::Shortcuts => "Shortcuts",
             Step::Timing => "Timing",
             Step::Done => "Done",
+        }
+    }
+
+    /// Its short name for a kind: a keyboard's first step is its keyboard, a horn's its mic, and a play-along that
+    /// sets no timing is a play-along.
+    pub fn short_for(self, kind: qrs_instrument::Kind) -> &'static str {
+        use qrs_instrument::Family;
+        match (self, kind.family()) {
+            (Step::Input, Family::Keys) => "Keyboard",
+            (Step::Input, Family::Mic) => "Instrument",
+            (Step::Timing, Family::Keys | Family::Mic) => "Play-along",
+            _ => self.short(),
         }
     }
 }
@@ -107,18 +212,20 @@ pub enum Mark {
     Skipped,
 }
 
-/// Where the setup is, and how each step was left.
+/// Where the setup is, how each step was left, and the steps it walks (a guitar's nine unless set for a kind).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Flow {
     pub step: Step,
-    pub marks: [Mark; 9],
+    pub marks: [Mark; N],
+    pub path: Vec<Step>,
 }
 
 impl Default for Flow {
     fn default() -> Self {
         Flow {
             step: Step::Input,
-            marks: [Mark::Todo; 9],
+            marks: [Mark::Todo; N],
+            path: STRINGS.to_vec(),
         }
     }
 }
@@ -129,6 +236,26 @@ impl Flow {
             step,
             ..Flow::default()
         }
+    }
+
+    /// The steps for a kind. The marks are kept; a step not on the new path goes back to the first.
+    pub fn set_path(&mut self, path: Vec<Step>) {
+        if path.is_empty() || path == self.path {
+            return;
+        }
+        if !path.contains(&self.step) {
+            self.step = path[0];
+        }
+        self.path = path;
+    }
+
+    pub fn for_kind(&mut self, kind: qrs_instrument::Kind) {
+        self.set_path(Step::path(kind));
+    }
+
+    /// Where the step is on the path.
+    fn pos(&self) -> usize {
+        self.path.iter().position(|s| *s == self.step).unwrap_or(0)
     }
 
     pub fn mark(&self, s: Step) -> Mark {
@@ -147,22 +274,23 @@ impl Flow {
 
     fn leave(&mut self, how: Mark) {
         let i = self.step.index();
-        if self.step == Step::Done {
+        let k = self.pos();
+        if k + 1 >= self.path.len() {
             return;
         }
         if !(how == Mark::Skipped && self.marks[i] == Mark::Done) {
             self.marks[i] = how;
         }
-        self.step = Step::ALL[i + 1];
+        self.step = self.path[k + 1];
     }
 
     /// Back a step (none before the first).
     pub fn back(&mut self) -> bool {
-        let i = self.step.index();
-        if i == 0 {
+        let k = self.pos();
+        if k == 0 {
             return false;
         }
-        self.step = Step::ALL[i - 1];
+        self.step = self.path[k - 1];
         true
     }
 }
@@ -433,6 +561,60 @@ mod tests {
             assert_eq!(Step::ALL[s.index()], s);
         }
         assert_eq!(Flow::at(Step::Notes).step, Step::Notes);
+        // a guitar's and a bass's steps are today's nine, in today's order
+        for k in [
+            qrs_instrument::Kind::Guitar,
+            qrs_instrument::Kind::Bass,
+            qrs_instrument::Kind::Bass5,
+        ] {
+            assert_eq!(Step::path(k), STRINGS.to_vec());
+        }
+        assert_eq!(Flow::default().path, STRINGS.to_vec());
+    }
+
+    #[test]
+    fn a_keyboard_and_a_horn_walk_their_own_steps() {
+        use qrs_instrument::Kind;
+        let piano = Step::path(Kind::Piano);
+        assert_eq!(
+            piano,
+            [
+                Step::Input,
+                Step::PressKey,
+                Step::Range,
+                Step::KeysSound,
+                Step::Output,
+                Step::Shortcuts,
+                Step::Timing,
+                Step::Done
+            ]
+        );
+        for no in [Step::Level, Step::Calibrate, Step::Notes, Step::Kind] {
+            assert!(!piano.contains(&no), "{no:?}");
+        }
+        // a horn: the shared pages (its held note and key are group 5's)
+        assert_eq!(
+            Step::path(Kind::Trumpet),
+            [Step::Input, Step::Output, Step::Level, Step::Timing, Step::Done]
+        );
+        let mut f = Flow::default();
+        f.next();
+        f.for_kind(Kind::Piano);
+        // (Output is on the piano's path too: it stays there)
+        assert_eq!(f.step, Step::Output);
+        f.next();
+        assert_eq!(f.step, Step::Shortcuts);
+        assert!(f.back() && f.back());
+        assert_eq!(f.step, Step::KeysSound);
+        f.for_kind(Kind::Guitar);
+        assert_eq!(
+            f.step,
+            Step::Input,
+            "a step not on the guitar's path goes back to the first"
+        );
+        for s in Step::ALL {
+            assert_eq!(Step::of(s.inst()), Some(s));
+        }
     }
 
     #[test]
