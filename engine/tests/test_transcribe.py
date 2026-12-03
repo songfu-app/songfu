@@ -143,3 +143,52 @@ def test_basic_pitch_hears_notes_of_known_pitch():
     found = transcribe.basic_pitch_notes(y, sr, "bass")
     for start, p in line:
         assert any(abs(n[0] - start) < 0.05 and n[2] == p for n in found), f"{p} at {start}: {found}"
+
+
+def test_yourmt3_is_a_choice_without_agreement_and_runs_window_by_window(tmp_path):
+    p = song(tmp_path)
+    job = Job("j", "transcribe", {})
+    done = []
+    orig = job.add_notes
+    job.add_notes = lambda stem, notes, d: (orig(stem, notes, d), done.append((stem, round(d, 2))))
+    r = transcribe.transcribe(job, p, {"notes_model": "yourmt3"}, steps_for())
+    assert r["model"] == "yourmt3" and r["notes"]["bass"] == 48
+    assert [d for s, d in done if s == "bass"] == [0.33, 0.67, 1.0]  # its notes published a window at a time
+    man = yaml.safe_load((p / "manifest.yaml").read_text())
+    rec = man["arrangements"][0]["transcribed"]
+    assert (rec["engine"], rec["licence"], rec["commercial_use"]) == ("yourmt3", "Apache-2.0", True)
+
+
+def test_yourmt3_keeps_every_note_but_drums_and_singing():
+    from types import SimpleNamespace as N
+
+    from songengine import yourmt3
+
+    # on a stem it often names the instrument wrongly (a bass as strings), so the name doesn't decide what is kept
+    found = [
+        N(is_drum=False, program=33, onset=0.5, offset=0.9, pitch=40, velocity=1),  # a fingered bass
+        N(is_drum=False, program=48, onset=1.0, offset=1.4, pitch=43, velocity=1),  # the bass, called strings
+        N(is_drum=True, program=128, onset=0.5, offset=0.6, pitch=36, velocity=1),  # a kick
+        N(is_drum=False, program=100, onset=2.0, offset=2.5, pitch=64, velocity=1),  # a voice's bleed
+        N(is_drum=False, program=0, onset=3.0, offset=3.5, pitch=60, velocity=100),  # a piano, with loudness
+        N(is_drum=False, program=33, onset=4.0, offset=4.0, pitch=41, velocity=1),  # no length
+    ]
+    assert yourmt3.kept(found) == [(0.5, 0.9, 40, 1.0), (1.0, 1.4, 43, 1.0), (3.0, 3.5, 60, 100 / 127)]
+
+
+def test_yourmt3_not_installed_says_how(tmp_path, monkeypatch):
+    from songengine import yourmt3
+
+    monkeypatch.setattr(yourmt3, "installed", lambda: False)
+    steps = steps_for()
+    steps.notes = None
+    with pytest.raises(JobError, match="uv sync --extra yourmt3"):
+        transcribe.transcribe(Job("j", "transcribe", {}), song(tmp_path), {"notes_model": "yourmt3"}, steps)
+
+
+def test_the_command_line_refuses_muscriptor_without_agreement(tmp_path, capsys):
+    from songengine import cli
+
+    p = song(tmp_path)
+    assert cli.main(["transcribe", str(p), "--model", "muscriptor", "--muscriptor-url", "http://127.0.0.1:9"]) == 1
+    assert "non-commercial" in capsys.readouterr().out

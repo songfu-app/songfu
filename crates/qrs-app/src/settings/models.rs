@@ -21,6 +21,8 @@ pub struct ModelsCard {
     card_h: f32,
     /// A non-commercial model the person picked and hasn't agreed to yet: (step, id).
     asking: Option<(String, String)>,
+    /// What is typed in MuScriptor's address box (None until it is first shown: then config.json's).
+    address_in: Option<String>,
 }
 
 /// The words beside a model's name: its licence, and what it allows.
@@ -39,6 +41,11 @@ pub enum Pick {
     Already,
     Choose,
     Ask,
+}
+
+/// Whether a model runs on a server the person names by its address (MuScriptor): its row gets a box for it.
+pub fn asks_for_address(m: &Model) -> bool {
+    m.step == "notes" && m.id == engine::MUSCRIPTOR
 }
 
 pub fn pick(m: &Model, in_use: bool, agreed: &[String]) -> Pick {
@@ -154,6 +161,10 @@ impl SettingsView {
                             in_use.as_deref() == Some(m.id.as_str()),
                             &agreed,
                         );
+                        if asks_for_address(m) {
+                            let using = in_use.as_deref() == Some(m.id.as_str());
+                            y = self.address_box(ui, st, x, y, wd, m, using, &agreed);
+                        }
                     }
                 }
             }
@@ -297,6 +308,88 @@ impl SettingsView {
         qy + bh + px(12.0)
     }
 
+    /// Under MuScriptor's row: its server's address, typed and saved (config.json `muscriptor_url`), with its
+    /// licence said first when the person hasn't agreed to it yet. Returns the y under it.
+    #[allow(clippy::too_many_arguments)]
+    fn address_box(
+        &mut self,
+        ui: &mut Ui,
+        st: &mut AppState,
+        x: f32,
+        y: f32,
+        wd: f32,
+        m: &Model,
+        in_use: bool,
+        agreed: &[String],
+    ) -> f32 {
+        let th = t();
+        let p = ui.painter().clone();
+        let ctx = ui.ctx().clone();
+        let tx = x + px(34.0);
+        let tw = wd - px(34.0) - px(10.0);
+        let saved = engine::muscriptor_url(&st.config);
+        let typed = self
+            .models
+            .address_in
+            .get_or_insert_with(|| saved.clone().unwrap_or_default());
+        let mut words = String::new();
+        if !agreed.iter().any(|a| *a == m.id) {
+            let terms = if m.terms.trim().is_empty() {
+                "Its licence does not allow commercial use."
+            } else {
+                m.terms.trim()
+            };
+            words += &format!("{terms} Choosing it asks you to agree to that first. ");
+        }
+        words += "It runs on a MuScriptor server of yours: its address, on this computer or another.";
+        let mut y = caption_lines(&p, &words, tx, y, tw, 13.0, 3) + px(8.0);
+        let bh = px(40.0);
+        let label = "Save";
+        let bw = widgets::button_width(&ctx, label, "", 13.0, false);
+        let aw = (tw - bw - px(10.0)).clamp(px(160.0), px(420.0));
+        let resp = super::library::text_box(
+            ui,
+            Rect::from_min_size(pos2(tx, y), vec2(aw, bh)),
+            "muscriptor",
+            typed,
+            "http://192.168.1.20:8222",
+        );
+        let changed = engine::server_address(typed) != saved;
+        let entered = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        self.button(
+            ui,
+            Rect::from_min_size(pos2(tx + aw + px(10.0), y), vec2(bw, bh)),
+            label,
+            "",
+            "models:address",
+            ButtonStyle {
+                size: 13.0,
+                r: Some(12.0),
+                enabled: changed,
+                primary: changed,
+                ..Default::default()
+            },
+        );
+        if entered && changed {
+            self.acts.push("models:address".into());
+        }
+        y += bh + px(8.0);
+        // chosen with no address: it can't write notes yet
+        if in_use && saved.is_none() {
+            y = text::draw(
+                &p,
+                "Its address is needed before it can write notes.",
+                pos2(tx, y),
+                Align2::LEFT_TOP,
+                Style::new(13.0, 600, th.miss),
+                Some(tw),
+            )
+            .max
+            .y + px(8.0);
+        }
+        y + px(4.0)
+    }
+
     pub(super) fn models_act(&mut self, st: &mut AppState, arg: &str) {
         let mut parts = arg.splitn(3, ':');
         match (parts.next(), parts.next(), parts.next()) {
@@ -310,6 +403,15 @@ impl SettingsView {
                 engine::choose_model(&mut st.config, step, Some(id));
                 self.models.asking = None;
                 self.say("Songs you add from now on use that model, for your own practice");
+            }
+            (Some("address"), _, _) => {
+                let typed = self.models.address_in.clone().unwrap_or_default();
+                engine::set_muscriptor_url(&mut st.config, &typed);
+                self.models.address_in = Some(engine::muscriptor_url(&st.config).unwrap_or_default());
+                self.say(match engine::muscriptor_url(&st.config) {
+                    Some(a) => format!("MuScriptor's address is {a}"),
+                    None => "MuScriptor's address is forgotten".into(),
+                });
             }
             (Some("keep"), _, _) => self.models.asking = None,
             _ => {}
@@ -333,6 +435,18 @@ mod tests {
             about: String::new(),
             terms: String::new(),
         }
+    }
+
+    #[test]
+    fn only_muscriptor_under_writing_the_notes_asks_for_an_address() {
+        let mut m = model(false);
+        assert!(!asks_for_address(&m));
+        m.id = engine::MUSCRIPTOR.into();
+        assert!(!asks_for_address(&m), "a stems model of that name is not it");
+        m.step = "notes".into();
+        assert!(asks_for_address(&m));
+        m.id = "basic_pitch".into();
+        assert!(!asks_for_address(&m));
     }
 
     #[test]

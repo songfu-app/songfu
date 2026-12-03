@@ -53,7 +53,13 @@ def models_installed() -> dict[str, bool]:
     return {
         name: importlib.util.find_spec(mod) is not None
         for name, mod in (("demucs", "demucs"), ("beat_this", "beat_this"), ("basic_pitch", "basic_pitch"))
-    } | {"muscriptor_server": True}
+    } | {"yourmt3": _yourmt3_installed(), "muscriptor_server": True}
+
+
+def _yourmt3_installed() -> bool:
+    from . import yourmt3
+
+    return yourmt3.installed()
 
 
 def _need(model: str, installed: dict[str, bool]) -> None:

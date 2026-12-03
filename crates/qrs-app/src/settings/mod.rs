@@ -487,7 +487,7 @@ impl SettingsView {
         // typing a key: the box has the keys (Esc leaves it)
         let typing = st.ctx.memory(|m| {
             m.focused().is_some_and(|id| {
-                ["psarc", "sng", "t3k", "ffp"]
+                ["psarc", "sng", "t3k", "ffp", "muscriptor"]
                     .iter()
                     .any(|k| id == library::key_box_id(k))
             })

@@ -481,11 +481,23 @@ It takes seconds: a three-minute song is written in about 7 seconds on a Mac.
 Transcriptions are rough on dense or live music: they are a start to correct
 by ear, not a finished chart.
 
-The model is chosen on the Models card (*WRITING THE NOTES*): Basic Pitch
-(Apache-2.0) by default, or MuScriptor, which writes about twice as many
-notes right but is licensed for non-commercial use only (the card asks you
-to agree first). MuScriptor runs as a server of its own: put its address in
-config.json as `muscriptor_url`.
+The model is chosen on the Models card (*WRITING THE NOTES*):
+
+* **Basic Pitch** (Apache-2.0), the default. About 7 seconds a song.
+* **YourMT3+** (Apache-2.0), a model trained on many instruments. The engine
+  needs it installed (`uv sync --extra yourmt3` in the engine's folder) and
+  fetches its code and checkpoint (about 560 MB) from its authors' Hugging
+  Face page the first time it is used. On a stem it finds fewer notes right
+  than Basic Pitch; it is there to compare.
+* **MuScriptor**, which writes about twice as many notes right as Basic
+  Pitch but is licensed for non-commercial use only (the card asks you to
+  agree first). It runs as a server of its own, on this computer or another:
+  type its address in the box under its row, like
+  `http://192.168.1.20:8222`, and *Save* (or Enter). It is kept in
+  config.json as `muscriptor_url`. A whole song takes it about two minutes
+  on a GB10.
+
+Each part records the model that wrote it and its licence.
 
 ### Models: which one does each step
 
@@ -500,13 +512,14 @@ from then on.
 * A model whose licence forbids commercial use is marked *non-commercial
   only*. Picking one first shows what that means and asks; nothing uses it
   until you agree. The engine checks this again for every job, so no script
-  or other app can use such a model by accident. No such model ships today.
+  or other app can use such a model by accident. MuScriptor is the one today.
 * A song records which model made its stems and its beats, and under which
   licence, in its `manifest.yaml` (`stem_separation`, `beat_detection`).
 * The list comes from the engine that makes your songs: the paired worker's
   when it answers, else this computer's.
 * The choice is kept in `config.json` (`engine_stem_model`,
-  `engine_beat_model`).
+  `engine_beat_model`,
+  `engine_notes_model`).
 
 
 ### A worker: the song engine on another computer

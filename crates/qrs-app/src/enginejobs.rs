@@ -765,9 +765,8 @@ pub fn transcribe(cfg: &Config, pack: &Path, title: &str, ctx: egui::Context) ->
     if let Some(m) = chosen_model(cfg, "notes") {
         options["notes_model"] = m.into();
     }
-    let url = cfg.str(KEY_MUSCRIPTOR, "");
-    if !url.trim().is_empty() {
-        options["muscriptor_url"] = url.trim().into();
+    if let Some(url) = muscriptor_url(cfg) {
+        options["muscriptor_url"] = url.into();
     }
     let pack = pack.to_path_buf();
     local_job(
@@ -1118,6 +1117,40 @@ pub fn agree(cfg: &mut Config, id: &str) {
         cfg.set(KEY_NONCOMMERCIAL_OK, ids);
         let _ = cfg.save();
     }
+}
+
+/// The notes model that runs on a server the person names by its address (new in this fork).
+pub const MUSCRIPTOR: &str = "muscriptor";
+
+/// A server's address as the engine is given it: trimmed, "http://" put in front when no scheme was typed, no
+/// slash at the end. None when nothing was typed.
+pub fn server_address(typed: &str) -> Option<String> {
+    let a = typed.trim().trim_end_matches('/');
+    if a.is_empty() {
+        return None;
+    }
+    let lower = a.to_ascii_lowercase();
+    Some(if lower.starts_with("http://") || lower.starts_with("https://") {
+        a.to_string()
+    } else {
+        format!("http://{a}")
+    })
+}
+
+/// The MuScriptor server's address kept in config.json, when one is.
+pub fn muscriptor_url(cfg: &Config) -> Option<String> {
+    server_address(&cfg.str(KEY_MUSCRIPTOR, ""))
+}
+
+/// Keep the MuScriptor server's address (nothing typed: forget it).
+pub fn set_muscriptor_url(cfg: &mut Config, typed: &str) {
+    match server_address(typed) {
+        Some(a) => cfg.set(KEY_MUSCRIPTOR, a),
+        None => {
+            cfg.remove(KEY_MUSCRIPTOR);
+        }
+    }
+    let _ = cfg.save();
 }
 
 /// What a job is told about models: the choices, and which non-commercial ones were agreed to. (The engine
@@ -1701,6 +1734,39 @@ pub fn stage_shot(name: &str) {
                     "Stands in for a model whose licence forbids commercial use.",
                 ),
             );
+        }
+        // the third group, with MuScriptor's address box under its row
+        if name.ends_with("-notes") {
+            list.extend([
+                model(
+                    "notes",
+                    "basic_pitch",
+                    "Basic Pitch",
+                    "Apache-2.0",
+                    true,
+                    true,
+                    "Notes from the bass, guitar and piano stems. About 13 seconds a song on a processor.",
+                ),
+                model(
+                    "notes",
+                    "yourmt3",
+                    "YourMT3+",
+                    "Apache-2.0",
+                    true,
+                    false,
+                    "Notes from the bass, guitar and piano stems by a model trained on many instruments. Fetched \
+                     the first time (about 560 MB).",
+                ),
+                model(
+                    "notes",
+                    MUSCRIPTOR,
+                    "MuScriptor",
+                    "non-commercial",
+                    false,
+                    false,
+                    "Notes from a MuScriptor server you run (its address is asked for).",
+                ),
+            ]);
         }
         *lock(&STAGED_MODELS) = Some(list);
     }
@@ -2311,6 +2377,35 @@ mod tests {
         println!("{:?}", packs(&dir));
         assert_eq!(packs(&dir).len(), 2);
         assert!(packs(&dir)[0].ends_with(" (2).feedpak") || packs(&dir)[1].ends_with(" (2).feedpak"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn muscriptors_address_is_kept_as_the_engine_needs_it() {
+        assert_eq!(server_address("  "), None);
+        assert_eq!(
+            server_address(" 192.168.1.20:8222/ ").as_deref(),
+            Some("http://192.168.1.20:8222")
+        );
+        assert_eq!(
+            server_address("HTTPS://spark.local:8222").as_deref(),
+            Some("HTTPS://spark.local:8222")
+        );
+        let dir = std::env::temp_dir().join(format!("qrs-muscriptor-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut cfg = Config::load(dir.join("config.json"));
+        assert_eq!(muscriptor_url(&cfg), None);
+        set_muscriptor_url(&mut cfg, "192.168.1.20:8222");
+        // kept across a restart, under the key the transcribe job reads
+        let again = Config::load(dir.join("config.json"));
+        assert_eq!(again.str(KEY_MUSCRIPTOR, ""), "http://192.168.1.20:8222");
+        assert_eq!(
+            muscriptor_url(&again).as_deref(),
+            Some("http://192.168.1.20:8222")
+        );
+        set_muscriptor_url(&mut cfg, "");
+        assert_eq!(muscriptor_url(&Config::load(dir.join("config.json"))), None);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
