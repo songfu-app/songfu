@@ -243,6 +243,8 @@ mod tests {
     }
 
     #[test]
+    // the source file's name holds `"` and `:`, which Windows does not allow in a file name, so it cannot exist there
+    #[cfg_attr(windows, ignore = "Windows file names cannot hold \" or :")]
     fn a_song_is_made_from_an_audio_file_and_never_written_twice() {
         let dir = std::env::temp_dir().join(format!("qrs-audio-pack-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
