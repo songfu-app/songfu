@@ -25,6 +25,7 @@ impl InstrumentSetup for Mic {
             Kind::AltoSax => "alto sax",
             Kind::TenorSax => "tenor sax",
             Kind::Trumpet => "trumpet",
+            Kind::Trombone => "trombone",
             _ => "instrument",
         };
         Words {

@@ -65,12 +65,14 @@ pub enum Kind {
     AltoSax,
     TenorSax,
     Trumpet,
+    /// A tenor trombone: concert pitch, read in bass clef.
+    Trombone,
     /// Something else played into a mic (a flute, a voice, a violin): heard at concert pitch.
     OtherMic,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 8] = [
+    pub const ALL: [Kind; 9] = [
         Kind::Guitar,
         Kind::Bass,
         Kind::Bass5,
@@ -78,6 +80,7 @@ impl Kind {
         Kind::AltoSax,
         Kind::TenorSax,
         Kind::Trumpet,
+        Kind::Trombone,
         Kind::OtherMic,
     ];
 
@@ -85,7 +88,7 @@ impl Kind {
         match self {
             Kind::Guitar | Kind::Bass | Kind::Bass5 => Family::Strings,
             Kind::Piano => Family::Keys,
-            Kind::AltoSax | Kind::TenorSax | Kind::Trumpet | Kind::OtherMic => Family::Mic,
+            Kind::AltoSax | Kind::TenorSax | Kind::Trumpet | Kind::Trombone | Kind::OtherMic => Family::Mic,
         }
     }
 
@@ -99,6 +102,7 @@ impl Kind {
             Kind::AltoSax => "alto_sax",
             Kind::TenorSax => "tenor_sax",
             Kind::Trumpet => "trumpet",
+            Kind::Trombone => "trombone",
             Kind::OtherMic => "other_mic",
         }
     }
@@ -118,6 +122,7 @@ impl Kind {
             Kind::AltoSax => "Alto sax",
             Kind::TenorSax => "Tenor sax",
             Kind::Trumpet => "Trumpet",
+            Kind::Trombone => "Trombone",
             Kind::OtherMic => "Something else, into a mic",
         }
     }
@@ -130,6 +135,15 @@ impl Kind {
             Kind::TenorSax => 14,
             Kind::Trumpet => 2,
             _ => 0,
+        }
+    }
+
+    /// The clef its music is read in: bass clef for a trombone, treble for the rest (a piano reads both, on a
+    /// grand staff, drawn by the app).
+    pub fn clef(self) -> Clef {
+        match self {
+            Kind::Trombone => Clef::Bass,
+            _ => Clef::Treble,
         }
     }
 
@@ -202,6 +216,13 @@ impl Step {
             Step::Done => "done",
         }
     }
+}
+
+/// The clef a staff is drawn in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Clef {
+    Treble,
+    Bass,
 }
 
 /// Where the notes played are read from.
@@ -381,6 +402,7 @@ mod tests {
             Kind::AltoSax,
             Kind::TenorSax,
             Kind::Trumpet,
+            Kind::Trombone,
             Kind::OtherMic,
         ] {
             for t in all_text(k) {
@@ -420,6 +442,18 @@ mod tests {
         assert_eq!(Kind::TenorSax.written_above_concert(), 14);
         assert_eq!(Kind::Trumpet.key_name(), "B\u{266d}");
         assert_eq!(Kind::Piano.written_above_concert(), 0);
+        // a trombone reads concert pitch, in bass clef, with no key to set
+        assert_eq!(Kind::Trombone.written_above_concert(), 0);
+        assert_eq!(Kind::Trombone.clef(), Clef::Bass);
+        assert_eq!(Kind::Trumpet.clef(), Clef::Treble);
+        assert_eq!(Kind::Trombone.family(), Family::Mic);
+        assert!(
+            !Kind::Trombone
+                .setup()
+                .unwrap()
+                .steps(Kind::Trombone)
+                .contains(&Step::Transposition)
+        );
         assert_eq!(
             Kind::AltoSax.setup().unwrap().notation(Kind::AltoSax),
             Notation::TransposedStaff
