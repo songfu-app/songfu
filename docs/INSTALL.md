@@ -104,9 +104,12 @@ change it later.
 1. **Look.** Pick a theme: Midnight (dark blue, the default), Graphite (dark
    grey) or Daylight (light). The pick at the top left, beside "quickRS" in
    the sidebar, switches themes later.
-2. **Your guitar.** The guided guitar setup: the input and its channel, where
-   you hear it, a level check, what's plugged in, calibration and the open
-   strings. About two minutes; have the guitar plugged in and tuned. See
+2. **Your instrument.** Pick what you play: guitar, bass, a piano or
+   keyboard, or a horn. Then the guided setup for it. A guitar's: the input
+   and its channel, where you hear it, a level check, what's plugged in,
+   calibration and the open strings; have it plugged in and tuned. A
+   keyboard's: the keyboard, its range, the sound you hear, the output and a
+   few spare keys as shortcuts. About two minutes. See
    [AUDIO-SETUP](AUDIO-SETUP.md#the-guided-setup).
 3. **Low latency** (Windows only). Turns on *Low-latency output*, so what you
    play comes back sooner. While it's on and quickRS is playing, other

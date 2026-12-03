@@ -6,6 +6,8 @@ picked automatically; Settings (`F2`) > *Sound* shows what was
 picked and lets you choose something else.
 
 * [The guided setup](#the-guided-setup)
+* [Setting up a piano or keyboard](#setting-up-a-piano-or-keyboard)
+* [Setting up a horn](#setting-up-a-horn)
 * [Inputs](#inputs)
 * [ASIO and WASAPI](#asio-and-wasapi)
 * [Calibrating your input](#calibrating-your-input)
@@ -25,6 +27,14 @@ from 0.1.0, run it once: calibration and the scoring are new since then.
 
 Every step has *Back*, *Skip* and *Next* (or `Backspace`, `S` and `Enter`).
 `Esc` leaves.
+
+The first page asks **What do you play?** Guitar, bass and 5-string bass
+take the steps below. A piano or keyboard takes
+[its own steps](#setting-up-a-piano-or-keyboard), and so does a
+[horn](#setting-up-a-horn). Each page then speaks of what you picked: a
+piano is never asked to strum or tune. What you pick is kept: a guitar or a
+horn for the input it plays into, a piano by itself, as config.json
+`instrument_kind`.
 
 1. **Pick your guitar's input.** Plug the guitar in first. *Automatic* picks
    the best input it finds; pick yours if it chose wrong. On an interface,
@@ -52,6 +62,56 @@ Every step has *Back*, *Skip* and *Next* (or `Backspace`, `S` and `Enter`).
 
 Everything is saved for that input. Plug in another and set it up the same
 way.
+
+
+### Setting up a piano or keyboard
+
+Pick *Piano or keyboard* on the first page. A digital piano or a MIDI
+keyboard plugs in by USB (or a MIDI cable and interface) and is read over
+MIDI: every key, exactly, with no microphone and no level to set. The
+keyboard's own name is shown as the device, never as what you play. The
+setup is in Settings > *Sound* > *Set up*, and on the *Your instrument* page
+of the first-time setup.
+
+1. **What do you play?** Pick *Piano or keyboard*. The keyboards connected are
+   listed under it. One is found by itself; with several, pick yours or press
+   a key on it. With none, it says so and finds yours within two seconds of
+   plugging it in.
+2. **Press any key.** A keyboard on screen lights each key you hold, and the
+   page says which key it heard.
+3. **Your lowest and highest keys.** Press the lowest key, then the highest.
+   The range is kept (config.json `keys_range`, e.g. 49 keys, C2 to C6) and
+   the song screen's keyboard fits to it. *Start over* (`R`) if you pressed
+   the wrong key. *Skip*, and a full 88 keys is assumed.
+4. **Which sound do you hear?** Your keyboard's own sound, or the app's
+   piano. For now the app does not play the keys you press, so you hear the
+   keyboard's own sound either way; your choice is kept (`keys_sound`) for
+   when it can.
+5. **Pick where you hear the song**: speakers or headphones.
+6. **Spare keys as shortcuts** (optional). Four actions (play and pause, loop
+   this section, slower, faster) with *Learn* and *Clear*, as in
+   [Shortcuts from MIDI keys](#shortcuts-from-midi-keys). *Skip* maps
+   nothing.
+7. **Can you play this?** Ode to Joy, right hand, five keys from middle C,
+   on a treble staff with a click. Each key is judged from the note your
+   keyboard sends: the pitch must be the exact key, and the timing is judged
+   as a guitar's is, from when the note arrived against the beat you heard.
+   A keyboard's notes arrive at once, so no delay is set. After the run the
+   staff shows each note right, early, late, wrong (with the key you played
+   beside it) or missed.
+8. **All set.** A summary of the keyboard, its range, the sound, the output,
+   the shortcuts and the tune.
+
+
+### Setting up a horn
+
+Pick *Alto sax*, *Tenor sax*, *Trumpet*, *Trombone* or *Something else, into a mic*
+on the first page, then the microphone you play into. The steps are the
+microphone, where you hear the song, a level check in a horn's words (move
+the mic, turn its gain), and Ode to Joy to play along with. The tune is shown
+on a staff written in your instrument's key (an alto sax's notes a major
+sixth above the pitch they sound, a trumpet's a tone above) and in bass clef
+for a trombone. A held-note check and a transposition step are planned.
 
 
 ### Inputs
