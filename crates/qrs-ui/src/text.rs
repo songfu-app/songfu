@@ -318,9 +318,54 @@ fn tracked(text: &str, st: Style) -> bool {
     st.track > 0.0 && text.chars().nth(1).is_some()
 }
 
+/// A line with a character Manrope lacks, cut where the font changes: Manrope's runs and the symbol font's (only
+/// the characters it needs: a whole line in the symbol font looks like another typeface). None when one font draws
+/// it all.
+fn font_runs<'a>(ctx: &egui::Context, text: &'a str) -> Option<Vec<&'a str>> {
+    if !symbol_line(ctx, text) || SYMBOL_FACE.get().is_none() {
+        return None;
+    }
+    let m = face(500);
+    let mut runs = Vec::new();
+    let (mut start, mut cur) = (0usize, None);
+    for (i, c) in text.char_indices() {
+        let own = m.has(c) || c.is_whitespace();
+        if cur.is_some_and(|o| o != own) {
+            runs.push(&text[start..i]);
+            start = i;
+        }
+        cur = Some(own);
+    }
+    runs.push(&text[start..]);
+    (runs.len() > 1).then_some(runs)
+}
+
+/// A mixed line's runs laid out: each run's line and its left (pixels), the whole width, height and baseline.
+fn mixed(ctx: &egui::Context, runs: &[&str], st: Style) -> (Vec<(Arc<pyfont::Line>, f64)>, f64, f64, f64) {
+    let lines: Vec<Arc<pyfont::Line>> = runs.iter().map(|r| py_line(ctx, r, st)).collect();
+    let base = lines.iter().map(|l| l.base).max().unwrap_or(0) as f64;
+    let below = lines.iter().map(|l| l.h - l.base).max().unwrap_or(0) as f64;
+    // (letter-spaced text keeps its spacing across a change of font)
+    let gap = st.track as f64 * font_px(st, ctx.pixels_per_point());
+    let mut x = 0.0;
+    let mut out = Vec::with_capacity(lines.len());
+    for (i, l) in lines.into_iter().enumerate() {
+        if i > 0 {
+            x += gap;
+        }
+        let w = l.w as f64;
+        out.push((l, x));
+        x += w;
+    }
+    (out, x, base + below, base)
+}
+
 /// The width of a line of text in pixels, as pygame makes it.
 fn width_px(ctx: &egui::Context, text: &str, st: Style) -> f64 {
-    py_line(ctx, text, st).w as f64
+    match font_runs(ctx, text) {
+        Some(runs) => mixed(ctx, &runs, st).1,
+        None => py_line(ctx, text, st).w as f64,
+    }
 }
 
 /// The width text takes (points).
@@ -463,6 +508,17 @@ pub fn draw(p: &Painter, text: &str, pos: Pos2, anchor: Align2, st: Style, max_w
         Some(m) => fit(ctx, text, st, m),
         None => text.to_string(),
     };
+    if let Some(runs) = font_runs(ctx, &s) {
+        let (lines, w, h, base) = mixed(ctx, &runs, st);
+        let (left, top) = place(pos, anchor, w, h, ppp);
+        for (r, (l, x)) in runs.iter().zip(&lines) {
+            line_at(p, r, st, left + x, top + base - l.base as f64, ppp);
+        }
+        return Rect::from_min_size(
+            Pos2::new((left / ppp) as f32, (top / ppp) as f32),
+            egui::vec2((w / ppp) as f32, (h / ppp) as f32),
+        );
+    }
     let line = py_line(ctx, &s, st);
     let (w, h) = (line.w as f64, line.h as f64);
     let (left, top) = place(pos, anchor, w, h, ppp);
@@ -604,6 +660,29 @@ pub fn draw_runs(p: &Painter, runs: &[(&str, Style)], pos: Pos2, anchor: Align2)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A line with a flat keeps Manrope for everything but the flat (it was drawn wholly in the symbol font, which
+    /// looks like another typeface).
+    #[test]
+    fn only_the_characters_manrope_lacks_take_the_symbol_font() {
+        let ctx = egui::Context::default();
+        install(&ctx);
+        if SYMBOL_FACE.get().is_none() {
+            return; // (no symbol font on this computer: the line is drawn as before)
+        }
+        assert_eq!(
+            font_runs(&ctx, "Your tenor sax is in B\u{266d}"),
+            Some(vec!["Your tenor sax is in B", "\u{266d}"])
+        );
+        assert_eq!(
+            font_runs(&ctx, "B\u{266d} (a tenor sax's own)"),
+            Some(vec!["B", "\u{266d}", " (a tenor sax's own)"])
+        );
+        assert_eq!(font_runs(&ctx, "Concert pitch"), None);
+        let st = Style::new(28.0, 800, Color32::WHITE);
+        let all = width(&ctx, "Your tenor sax is in B\u{266d}", st);
+        assert!(all > width(&ctx, "Your tenor sax is in B", st));
+    }
 
     #[test]
     fn the_cursor_stands_after_the_text_or_where_it_would_begin() {
