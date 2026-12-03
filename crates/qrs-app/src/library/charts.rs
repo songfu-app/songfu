@@ -616,7 +616,16 @@ impl LibView {
                         Align2::LEFT_BOTTOM,
                         Some(r.width() * 0.6),
                     );
-                    txt(&p, what, pos2(tx, mid), 13.0, th.caption, 500, Align2::LEFT_TOP, Some(r.width() * 0.6));
+                    txt(
+                        &p,
+                        what,
+                        pos2(tx, mid),
+                        13.0,
+                        th.caption,
+                        500,
+                        Align2::LEFT_TOP,
+                        Some(r.width() * 0.6),
+                    );
                     txt(
                         &p,
                         &format!("{songs} songs  \u{203a}"),
@@ -695,7 +704,14 @@ impl LibView {
                     );
                     txt(
                         &p,
-                        &about(chart, if c.browsing.is_some() { None } else { list_name.as_deref() }),
+                        &about(
+                            chart,
+                            if c.browsing.is_some() {
+                                None
+                            } else {
+                                list_name.as_deref()
+                            },
+                        ),
                         pos2(tx, mid),
                         13.0,
                         th.caption,
