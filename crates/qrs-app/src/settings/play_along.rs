@@ -275,6 +275,96 @@ impl KeysRun {
     }
 }
 
+/// "Play it" on a horn (OpenSpec `add-instrument-setups` 5.3): the jam's click as for a guitar; the input followed
+/// by the horn tracker (`qrs_analysis::horn`), a reading every 10 ms off the capture ring, and each note start it
+/// decides read off the jam's clock as heard. The level detector's starts sharpen its timing. Scored by the note
+/// each start was heard as, not by a guitar's strings (the spike in the change's notes.md).
+struct HornRun {
+    live: Live,
+    tune: Vec<TuneNote>,
+    tracker: qrs_analysis::horn::Tracker,
+    sp: qrs_analysis::spectrum::Spectra,
+    buf: Vec<f32>,
+    rate: u32,
+    /// The ring index of the next window's end.
+    next: Option<u64>,
+    /// A ring index and the wall time it was captured (ns): from the level detector's last start.
+    anchor: Option<(u64, u64)>,
+    /// The note starts heard (s from the count-in's first click, as heard: before the delay).
+    heard: Vec<qrs_analysis::horn::Heard>,
+}
+
+impl HornRun {
+    fn start(engine: Arc<Engine>, kind: qrs_instrument::Kind, tune: Vec<TuneNote>) -> HornRun {
+        engine.set_onset_bass(false);
+        let rate = engine.capture().rate();
+        let tracker = qrs_analysis::horn::Tracker::new(kind, rate);
+        let buf = vec![0.0; tracker.window()];
+        HornRun {
+            live: Live::start_at(engine, Mode::Guitar, pc::BPM, true),
+            tune,
+            tracker,
+            sp: qrs_analysis::spectrum::Spectra::new(),
+            buf,
+            rate,
+            next: None,
+            anchor: None,
+            heard: Vec::new(),
+        }
+    }
+
+    /// Once a frame: the input since the last read, through the tracker. True once the tune is over.
+    fn tick(&mut self) -> bool {
+        let Some(e) = self.live.engine.clone() else {
+            return false;
+        };
+        let clock = e.jam_clock();
+        let ring = e.capture();
+        for o in e.take_onsets() {
+            self.anchor = Some((o.index, o.wall_ns));
+            self.tracker.onset(o.index);
+        }
+        let written = ring.written();
+        let rate = self.rate as f64;
+        // (no level-detector start yet: the newest sample is about now, less the input's delay)
+        let latency = e.status().input.as_ref().map(|i| i.latency).unwrap_or(0.0);
+        let anchor = self.anchor.unwrap_or_else(|| {
+            let now = qrs_audio::clock::now_ns() as f64 - latency * 1e9;
+            (written, now.max(0.0) as u64)
+        });
+        let (n, hop) = (self.tracker.window() as u64, self.tracker.hop() as u64);
+        let mut next = self.next.unwrap_or(written);
+        // (fallen behind past what the ring keeps: on from what it has)
+        if next + ring.window() < written + n {
+            next = written;
+        }
+        while next <= written {
+            if next >= n && ring.read(next - n, &mut self.buf) {
+                if let Some(s) = self.tracker.push(&mut self.sp, &self.buf, next)
+                    && clock.playing
+                {
+                    let wall = anchor.1 as f64 + (s.at as f64 - anchor.0 as f64) / rate * 1e9;
+                    let t = (clock.at(wall.max(0.0) as u64) + pc::COUNT_IN as f64) * pc::period();
+                    self.heard.push(qrs_analysis::horn::Heard {
+                        t,
+                        midi: Some(s.midi),
+                    });
+                }
+            }
+            next += hop;
+        }
+        self.next = Some(next);
+        let beat = self.live.beat();
+        let end = pc::length_beats(&self.tune) + 0.3;
+        beat >= end
+            || self.live.started.elapsed().as_secs_f64() > (end + pc::COUNT_IN as f64) * pc::period() + 6.0
+    }
+
+    fn now(&self) -> f64 {
+        (self.live.beat() + pc::COUNT_IN as f64) * pc::period()
+    }
+}
+
 /// Screenshots: what's shown.
 struct Staged {
     beat: f64,
@@ -288,6 +378,7 @@ pub(super) struct PlayAlong {
     hear: Option<Hear>,
     run: Option<Run>,
     keys: Option<KeysRun>,
+    horn: Option<HornRun>,
     pub outcome: Option<Outcome>,
     /// What it last said beyond a result (no input, no engine).
     note: Option<String>,
@@ -337,7 +428,7 @@ impl PlayAlong {
     }
 
     pub fn running(&self) -> bool {
-        self.run.is_some() || self.keys.is_some()
+        self.run.is_some() || self.keys.is_some() || self.horn.is_some()
     }
 
     /// Stop listening or playing (the jam and the preview put back).
@@ -345,6 +436,7 @@ impl PlayAlong {
         self.hear = None;
         self.run = None;
         self.keys = None;
+        self.horn = None;
     }
 }
 
@@ -359,7 +451,9 @@ impl SettingsView {
         let Some(g) = self.setup.as_mut() else { return };
         let kind = g.now;
         let keys = kind.family() == Family::Keys;
-        // (a horn is heard as a guitar's notes are: by pitch, on the guitar's scorer)
+        let horn = kind.family() == Family::Mic;
+        let tune = pc::tune_in(kind, crate::played::written_shift(&st.config, kind));
+        // (a horn has its own run: `HornRun`; the guitar's synth plays its tune for Listen first)
         let inst = if kind.family() == Family::Strings {
             Instrument::from_kind(kind).unwrap_or_default()
         } else {
@@ -399,12 +493,17 @@ impl SettingsView {
                 tool.play.stop();
                 tool.play.note = None;
                 if arg == "listen" {
-                    tool.play.hear = Some(Hear::start(e, pc::tune_for(kind), inst.is_bass()));
+                    tool.play.hear = Some(Hear::start(e, tune, inst.is_bass()));
                 } else if keys {
                     // (a keyboard sets no delay: nothing to undo)
                     tool.play.outcome = None;
                     tool.play.set = None;
-                    tool.play.keys = Some(KeysRun::start(e, pc::tune_for(kind)));
+                    tool.play.keys = Some(KeysRun::start(e, tune));
+                } else if horn {
+                    tool.was.get_or_insert((io, disp));
+                    tool.play.outcome = None;
+                    tool.play.set = None;
+                    tool.play.horn = Some(HornRun::start(e, kind, tune));
                 } else {
                     tool.was.get_or_insert((io, disp));
                     tool.play.outcome = None;
@@ -429,13 +528,14 @@ impl SettingsView {
         let limit = tc::offset_limit(&super::timing_tool::route(st));
         let Some(g) = self.setup.as_mut() else { return };
         let kind = g.now;
+        let shift = crate::played::written_shift(&st.config, kind);
         let midi = g.listen.midi;
         let play = &mut g.timing.play;
         if play.staged.as_ref().is_some_and(|s| s.beat > 90.0) && play.outcome.is_none() {
             // (screenshots: the result, for the instrument shown)
             let o = match kind.family() {
                 Family::Keys => pc::keys_example(),
-                Family::Mic => pc::example(Instrument::Guitar),
+                Family::Mic => pc::horn_example(kind, shift),
                 Family::Strings => pc::example(inst),
             };
             if kind.family() != Family::Keys {
@@ -457,6 +557,21 @@ impl SettingsView {
             if !h.tick() {
                 play.hear = None;
             }
+        }
+        if let Some(h) = &mut play.horn {
+            ctx.request_repaint();
+            if !h.tick() {
+                return;
+            }
+            let o = pc::score_horn(&h.tune, &h.heard, limit);
+            play.horn = None;
+            if o.ok() {
+                play.set = Some(save_guitar_run(st, &o.fit));
+            }
+            if let Some(g) = self.setup.as_mut() {
+                g.timing.play.outcome = Some(o);
+            }
+            return;
         }
         let Some(run) = &mut play.run else { return };
         ctx.request_repaint();
@@ -482,7 +597,8 @@ impl SettingsView {
         let inst = st.instrument();
         let Some(g) = self.setup.as_ref() else { return };
         let kind = g.now;
-        let tune = pc::tune_for(kind);
+        let shift = crate::played::written_shift(&st.config, kind);
+        let tune = pc::tune_in(kind, shift);
         // tab for the strings; a staff for a keyboard and the horns (OpenSpec `add-instrument-setups` 4.6)
         let notation = kind.setup().map(|s| s.notation(kind)).unwrap_or(Notation::Tab);
         let staff = notation != Notation::Tab;
@@ -500,6 +616,12 @@ impl SettingsView {
                 Some(k.live.beat()),
                 false,
                 pc::keys_marks_so_far(&k.tune, &k.presses, k.now()),
+            )
+        } else if let Some(h) = &play.horn {
+            (
+                Some(h.live.beat()),
+                false,
+                pc::horn_marks_so_far(&h.tune, &h.heard, h.now()),
             )
         } else if let Some(h) = &play.hear {
             (Some(h.beat()), true, vec![None; tune.len()])
@@ -557,7 +679,7 @@ impl SettingsView {
         );
         let well = Rect::from_min_size(pos2(x, yy), vec2(w, tab_h));
         if staff {
-            super::play_staff::draw_staff(&p, well, kind, &tune, beat, listening, &marks, &heard);
+            super::play_staff::draw_staff(&p, well, kind, shift, &tune, beat, listening, &marks, &heard);
         } else {
             draw_tab(&p, well, inst, &tune, beat, listening, &marks);
         }
@@ -673,7 +795,7 @@ impl SettingsView {
                     if o.ok() { th.hit } else { th.late },
                 ),
                 (
-                    pc::notes_words_for(o, kind),
+                    pc::notes_words_in(o, kind, shift),
                     if o.heard() == o.total() {
                         th.text_2
                     } else {

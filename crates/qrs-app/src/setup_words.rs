@@ -5,7 +5,7 @@
 //! it has them.
 
 use qrs_analysis::instrument::Instrument;
-use qrs_instrument::{Family, Kind, Words};
+use qrs_instrument::{Family, HornKey, Kind, Words};
 
 use crate::guitar_setup::{Level, Step};
 
@@ -112,9 +112,11 @@ pub fn intro(kind: Kind, step: Step, only_cal: bool) -> String {
                  finds; pick yours if it chose wrong.",
                 w.noun
             ),
-            Step::Output => "Where the song plays: speakers or headphones. Automatic follows the computer's \
-                             default output."
-                .into(),
+            Step::Output => {
+                "Where the song plays: speakers or headphones. Hearing yourself through the app is off \
+                             at first: a mic near the speakers can howl."
+                    .into()
+            }
             Step::Level => format!(
                 "Play your {} into the mic and watch the meter: it says what to change, if anything.",
                 w.noun
@@ -168,7 +170,9 @@ fn strings_intro(step: Step, only_cal: bool) -> &'static str {
         }
         Step::Done => "Saved for this input: plug in another and set it up the same way.",
         // (a keyboard's steps: never on a guitar's path)
-        Step::PressKey | Step::Range | Step::KeysSound | Step::Shortcuts => "",
+        Step::PressKey | Step::Range | Step::KeysSound | Step::Shortcuts | Step::HeldNote | Step::HornKey => {
+            ""
+        }
     }
 }
 
@@ -408,6 +412,57 @@ pub fn play_idle_line(kind: Kind) -> String {
     }
 }
 
+// -- a horn's pages ---------------------------------------------------------------------------------------------
+
+/// The key page's choices: (label, the line under it), concert, B♭, E♭; the horn's own marked.
+pub fn horn_key_rows(kind: Kind) -> [(String, String); 3] {
+    let own = HornKey::of(kind);
+    let label = |k: HornKey, l: &str| {
+        if k == own {
+            format!("{l} (a {}'s own)", words(kind).noun)
+        } else {
+            l.to_string()
+        }
+    };
+    [
+        (
+            label(HornKey::Concert, "Concert pitch"),
+            "the notes as they sound, as a piano part is written".into(),
+        ),
+        (
+            label(HornKey::BFlat, "B\u{266d}"),
+            "trumpet, clarinet, tenor sax and soprano sax parts".into(),
+        ),
+        (
+            label(HornKey::EFlat, "E\u{266d}"),
+            "alto sax and baritone sax parts".into(),
+        ),
+    ]
+}
+
+/// The line under the key page's choices: what a note is shown as in the key picked.
+pub fn horn_key_note(kind: Kind, key: HornKey) -> String {
+    let shift = key.above_concert(kind);
+    if shift == 0 {
+        return "Notes are shown as they sound. Pick this if you read concert parts.".into();
+    }
+    let n = crate::held::name;
+    format!(
+        "Concert {} is shown as {}, as your music is written. The test tune and its review use this key.",
+        n(58),
+        n(58 + shift)
+    )
+}
+
+/// The summary's row for the key page.
+pub fn horn_key_summary(kind: Kind, key: HornKey) -> String {
+    match key {
+        HornKey::Concert => "concert pitch".into(),
+        k if k == HornKey::of(kind) => format!("{} (its own)", k.name()),
+        k => k.name().to_string(),
+    }
+}
+
 /// The summary's line on timing (not inside the first-time setup).
 pub fn done_timing(kind: Kind) -> String {
     match kind.family() {
@@ -524,6 +579,21 @@ mod tests {
                     v.extend(crate::playcheck::play_lines(kind));
                 }
                 Step::Done => v.push(done_timing(kind)),
+                Step::HeldNote => {
+                    use crate::held::Held;
+                    for h in [Held::Waiting, Held::Wobbly(60.2), Held::Steady(60.0)] {
+                        let (a, b) = crate::held::words(kind, kind.written_above_concert(), h);
+                        v.extend([a, b]);
+                    }
+                }
+                Step::HornKey => {
+                    for (a, b) in horn_key_rows(kind) {
+                        v.extend([a, b]);
+                    }
+                    for k in HornKey::ALL {
+                        v.extend([horn_key_note(kind, k), horn_key_summary(kind, k)]);
+                    }
+                }
                 _ => {}
             }
         }

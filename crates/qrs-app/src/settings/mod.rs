@@ -32,6 +32,7 @@ mod engine;
 pub mod fastout;
 mod feedforge;
 mod guide;
+mod horn_pages;
 mod keys_pages;
 mod library;
 mod midi;

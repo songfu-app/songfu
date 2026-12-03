@@ -106,12 +106,48 @@ of the first-time setup.
 ### Setting up a horn
 
 Pick *Alto sax*, *Tenor sax*, *Trumpet*, *Trombone* or *Something else, into a mic*
-on the first page, then the microphone you play into. The steps are the
-microphone, where you hear the song, a level check in a horn's words (move
-the mic, turn its gain), and Ode to Joy to play along with. The tune is shown
-on a staff written in your instrument's key (an alto sax's notes a major
-sixth above the pitch they sound, a trumpet's a tone above) and in bass clef
-for a trombone. A held-note check and a transposition step are planned.
+on the first page. The steps are:
+
+1. **What do you play?** Your instrument, then the microphone you play into.
+2. **Is it working?** Play a few loud notes. The meter says what to change:
+   move the mic closer or further away, or turn its gain up or down.
+3. **Play one long note.** Hold any comfortable note at one volume. The page
+   shows the note it hears, named as your music writes it, with a tuner's
+   gauge. It says *Steady* once the note stays within 30 cents for a second.
+   A note that never gets steady means the mic hears noise, or the note moves.
+4. **Your key** (alto sax, tenor sax and trumpet only). Pick how your music
+   is written: concert pitch, B♭ or E♭. Each horn starts on its own key: E♭
+   for an alto sax, B♭ for a tenor sax and a trumpet. Pick concert if you
+   read concert parts. A trombone and *Something else* read concert pitch, so
+   they skip this page. The choice is kept per instrument in config.json
+   `horn_keys`, for example `{"alto_sax": "concert"}`.
+5. **Pick where you hear it.** Speakers or headphones. *Hear yourself* is off
+   at first: a mic near the speakers can howl. Turn it on with headphones if
+   you like (M).
+6. **Can you play this?** Ode to Joy with a click, on a staff in your key. A
+   trumpet in B♭ reads C to G from middle C. An alto or tenor sax reads G to D
+   from the G above middle C. A trombone reads C to G from the C below middle
+   C, in bass clef. Every key gives the same notes with no sharps or flats.
+   The app follows the pitch you play. Each note is marked right, early,
+   late, wrong (with the note you played beside it) or missed. When enough
+   notes were heard, your input delay is set, as a guitar's is.
+7. **All set.** A summary of the mic, the level, the held note, your key, the
+   output and the tune.
+
+How notes are heard: the app reads your pitch 100 times a second over your
+instrument's range, and a note starts when the pitch settles on a new note,
+or when the same note comes back after a gap or a new attack. So slurred
+notes and soft starts are heard too. A scoop into a note is not a note of
+its own. A note an octave off still counts.
+
+Things to try with a horn, and to tell us about:
+
+* Hold a note on step 3. Does it name the note you meant? Does it say
+  *Steady*?
+* Play the tune tongued, then again slurred. Are the marks right?
+* Play it softly. Are notes missed?
+* On a trombone, slide between notes. Are the notes heard?
+* Tongue the repeated notes clearly, as in the first two notes. Are both heard?
 
 
 ### Inputs

@@ -35,6 +35,7 @@ mod gallery;
 mod gearindex;
 mod gpu;
 mod guitar_setup;
+mod held;
 mod home;
 mod keyfile;
 #[cfg(all(test, unix))]

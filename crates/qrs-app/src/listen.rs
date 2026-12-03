@@ -40,6 +40,9 @@ pub struct Listen {
     fake: Option<(f32, f64)>,
     /// What the input plays (P32.5): a bass's notes are read lower, over a longer window.
     instrument: qrs_analysis::instrument::Instrument,
+    /// A horn's pitch settings, when a horn is played (OpenSpec `add-instrument-setups` 5.2): its own range, read as
+    /// the horn play-along reads it.
+    horn: Option<qrs_analysis::horn::Settings>,
 }
 
 impl Default for Listen {
@@ -61,6 +64,7 @@ impl Default for Listen {
             last: None,
             fake: None,
             instrument: qrs_analysis::instrument::Instrument::Guitar,
+            horn: None,
         }
     }
 }
@@ -93,6 +97,20 @@ impl Listen {
             self.instrument = inst;
             self.buf = vec![0.0; inst.pitch_window(48000)];
             self.hist.clear();
+        }
+    }
+
+    /// What is played, for the note reading: a horn by its own settings, anything else as `set_instrument`.
+    pub fn set_kind(&mut self, kind: qrs_instrument::Kind) {
+        if kind.family() == qrs_instrument::Family::Mic {
+            let s = qrs_analysis::horn::Settings::for_kind(kind);
+            if self.horn != Some(s) {
+                self.horn = Some(s);
+                self.hist.clear();
+            }
+        } else {
+            self.horn = None;
+            self.set_instrument(qrs_analysis::instrument::Instrument::from_kind(kind).unwrap_or_default());
         }
     }
 
@@ -134,11 +152,30 @@ impl Listen {
         if sounding && self.pitch_at.is_none_or(|t| now - t > Duration::from_millis(50)) {
             self.pitch_at = Some(now);
             let rate = e.capture().rate();
+            let want = match &self.horn {
+                Some(s) => s.window_len(rate),
+                None => self.instrument.pitch_window(rate),
+            };
+            if self.buf.len() != want {
+                self.buf = vec![0.0; want];
+            }
             if e.capture().latest(&mut self.buf).is_some() {
-                let (hz, clarity) =
-                    qrs_analysis::instrument::pitch_for(self.instrument, &mut self.sp, &self.buf, rate);
-                if hz > 0.0 && clarity > 0.85 {
-                    self.hist.push_back(69.0 + 12.0 * (hz / 440.0).log2());
+                let read = match &self.horn {
+                    Some(s) => qrs_analysis::horn::read(&mut self.sp, &self.buf, rate, s)
+                        .filter(|r| r.1 >= s.clarity)
+                        .map(|r| r.0),
+                    None => {
+                        let (hz, clarity) = qrs_analysis::instrument::pitch_for(
+                            self.instrument,
+                            &mut self.sp,
+                            &self.buf,
+                            rate,
+                        );
+                        (hz > 0.0 && clarity > 0.85).then(|| 69.0 + 12.0 * (hz / 440.0).log2())
+                    }
+                };
+                if let Some(m) = read {
+                    self.hist.push_back(m);
                     while self.hist.len() > 5 {
                         self.hist.pop_front();
                     }

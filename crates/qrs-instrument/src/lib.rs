@@ -147,7 +147,7 @@ impl Kind {
         }
     }
 
-    /// The key it is in, as players say it: "B♭", "E♭", or "C" (concert).
+    /// The key it is in, as players say it: "Bâ­", "Eâ­", or "C" (concert).
     pub fn key_name(self) -> &'static str {
         match self.written_above_concert() {
             2 | 14 => "B\u{266d}",
@@ -159,6 +159,61 @@ impl Kind {
     /// Its setup.
     pub fn setup(self) -> Option<&'static dyn InstrumentSetup> {
         setup_for(self.family())
+    }
+}
+
+/// The key a horn's music is written in, as picked on its key page: concert pitch, B♭ or E♭. A player who
+/// reads concert parts picks concert; each horn starts on its own key.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum HornKey {
+    Concert,
+    BFlat,
+    EFlat,
+}
+
+impl HornKey {
+    pub const ALL: [HornKey; 3] = [HornKey::Concert, HornKey::BFlat, HornKey::EFlat];
+
+    /// Its config key.
+    pub fn key(self) -> &'static str {
+        match self {
+            HornKey::Concert => "concert",
+            HornKey::BFlat => "bflat",
+            HornKey::EFlat => "eflat",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<HornKey> {
+        HornKey::ALL.into_iter().find(|k| k.key() == s)
+    }
+
+    /// As players say it: "C" for concert, "B♭", "E♭".
+    pub fn name(self) -> &'static str {
+        match self {
+            HornKey::Concert => "C",
+            HornKey::BFlat => "B\u{266d}",
+            HornKey::EFlat => "E\u{266d}",
+        }
+    }
+
+    /// The kind's own key.
+    pub fn of(kind: Kind) -> HornKey {
+        match kind.written_above_concert() {
+            2 | 14 => HornKey::BFlat,
+            9 => HornKey::EFlat,
+            _ => HornKey::Concert,
+        }
+    }
+
+    /// How far the written notes sit above the sound (semitones) for this kind in this key: a B♭ tenor sax reads
+    /// a major ninth up, any other B♭ part a whole step, an E♭ part a major sixth.
+    pub fn above_concert(self, kind: Kind) -> i32 {
+        match self {
+            HornKey::Concert => 0,
+            HornKey::BFlat if kind == Kind::TenorSax => 14,
+            HornKey::BFlat => 2,
+            HornKey::EFlat => 9,
+        }
     }
 }
 
@@ -187,7 +242,7 @@ pub enum Step {
     KeysSound,
     /// One long note, to check the pitch is heard.
     HeldNote,
-    /// The instrument's key: concert, B♭ or E♭.
+    /// The instrument's key: concert, Bâ­ or Eâ­.
     Transposition,
     /// Spare keys as shortcuts (play, loop, slower, faster).
     Shortcuts,
@@ -467,6 +522,63 @@ mod tests {
             Kind::Guitar.setup().unwrap().notation(Kind::Guitar),
             Notation::Tab
         );
+    }
+
+    #[test]
+    fn a_horn_s_steps_come_in_order() {
+        use Step::{Done, HeldNote, Instrument, Level, Output, PlayAlong, Transposition};
+        assert_eq!(
+            Kind::AltoSax.setup().unwrap().steps(Kind::AltoSax),
+            vec![
+                Instrument,
+                Level,
+                HeldNote,
+                Transposition,
+                Output,
+                PlayAlong,
+                Done
+            ]
+        );
+        assert_eq!(
+            Kind::Trombone.setup().unwrap().steps(Kind::Trombone),
+            vec![Instrument, Level, HeldNote, Output, PlayAlong, Done]
+        );
+    }
+
+    #[test]
+    fn b_flat_and_e_flat_parts_sit_above_concert() {
+        // each horn starts on its own key
+        assert_eq!(HornKey::of(Kind::Trumpet), HornKey::BFlat);
+        assert_eq!(HornKey::of(Kind::TenorSax), HornKey::BFlat);
+        assert_eq!(HornKey::of(Kind::AltoSax), HornKey::EFlat);
+        assert_eq!(HornKey::of(Kind::Trombone), HornKey::Concert);
+        assert_eq!(HornKey::of(Kind::OtherMic), HornKey::Concert);
+        // its own key matches how far its music is written above the sound
+        for k in [
+            Kind::AltoSax,
+            Kind::TenorSax,
+            Kind::Trumpet,
+            Kind::Trombone,
+            Kind::OtherMic,
+        ] {
+            assert_eq!(
+                HornKey::of(k).above_concert(k),
+                k.written_above_concert(),
+                "{k:?}"
+            );
+        }
+        // a trumpet's concert B-flat 3 (58) is its written C4 (60); an alto's concert C4 (60) its written A4 (69); a
+        // tenor's concert B-flat 2 (46) its written C4 (60)
+        assert_eq!(58 + HornKey::BFlat.above_concert(Kind::Trumpet), 60);
+        assert_eq!(60 + HornKey::EFlat.above_concert(Kind::AltoSax), 69);
+        assert_eq!(46 + HornKey::BFlat.above_concert(Kind::TenorSax), 60);
+        // a player who reads concert parts sees the sound
+        assert_eq!(HornKey::Concert.above_concert(Kind::AltoSax), 0);
+        for k in HornKey::ALL {
+            assert_eq!(HornKey::parse(k.key()), Some(k));
+        }
+        assert_eq!(HornKey::parse("f"), None);
+        assert_eq!(HornKey::EFlat.name(), "E\u{266d}");
     }
 
     #[test]

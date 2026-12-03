@@ -12,11 +12,12 @@ impl InstrumentSetup for Mic {
     }
 
     fn steps(&self, kind: Kind) -> Vec<Step> {
-        let mut v = vec![Step::Instrument, Step::Output, Step::Level, Step::HeldNote];
+        // (the mic, its level and one held note first; hearing yourself, which a mic can feed back, comes after)
+        let mut v = vec![Step::Instrument, Step::Level, Step::HeldNote];
         if kind.written_above_concert() != 0 {
             v.push(Step::Transposition);
         }
-        v.extend([Step::PlayAlong, Step::Done]);
+        v.extend([Step::Output, Step::PlayAlong, Step::Done]);
         v
     }
 
@@ -59,11 +60,11 @@ impl InstrumentSetup for Mic {
             }
             Step::Level => format!("{} a few loud notes and watch the meter.", cap(w.strike)),
             Step::HeldNote => format!(
-                "Hold one note on your {}. The app shows the note it hears.",
+                "Hold one long note on your {}. The app shows the note it hears, in your key.",
                 w.noun
             ),
             Step::Transposition => format!(
-                "Music is shown in {} for your {}. Change it if you read concert pitch.",
+                "Notes are shown in {} for your {}. Pick concert if you read concert parts.",
                 kind.key_name(),
                 w.noun
             ),

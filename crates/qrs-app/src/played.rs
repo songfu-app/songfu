@@ -10,8 +10,11 @@
 //! - `keys_range`: [lowest, highest] key (MIDI notes) of that keyboard; absent: a full 88-key piano.
 //! - `keys_sound`: "keyboard" (its own sound, the default) or "app" (the app plays the keys pressed, once it can).
 //! - `instrument_families`: a list of family keys offered ("strings", "keys", "mic"); absent: every family built in.
+//! - `horn_keys`: per horn kind, the key its music is shown in, e.g. `{"alto_sax": "concert"}` ("concert", "bflat",
+//!   "eflat"); absent: the horn's own key (E-flat for an alto sax, B-flat for a tenor sax and a trumpet, concert for
+//!   the rest).
 
-use qrs_instrument::{Families, Family, Kind};
+use qrs_instrument::{Families, Family, HornKey, Kind};
 use qrs_library::Config;
 use serde_json::{Value, json};
 
@@ -22,6 +25,7 @@ pub const DEVICE_KEY: &str = "keys_device";
 pub const RANGE_KEY: &str = "keys_range";
 pub const SOUND_KEY: &str = "keys_sound";
 pub const FAMILIES_KEY: &str = "instrument_families";
+pub const HORN_KEYS: &str = "horn_keys";
 
 /// A full piano: A0 to C8.
 pub const PIANO: (u8, u8) = crate::keyboard::PIANO;
@@ -81,6 +85,37 @@ pub fn set_kind(st: &mut AppState, k: Kind) {
     set_kind_in(&mut st.config, input.as_deref(), k);
     st.save_config();
     crate::calibrate::apply(st);
+}
+
+// -- a horn's key ------------------------------------------------------------------------------------------------
+
+/// The key a horn's music is shown in: the one picked on its key page, else its own.
+pub fn horn_key(cfg: &Config, kind: Kind) -> HornKey {
+    cfg.get(HORN_KEYS)
+        .and_then(|m| m.get(kind.key()))
+        .and_then(Value::as_str)
+        .and_then(HornKey::parse)
+        .unwrap_or(HornKey::of(kind))
+}
+
+pub fn set_horn_key(cfg: &mut Config, kind: Kind, key: HornKey) {
+    let mut m = cfg
+        .get(HORN_KEYS)
+        .cloned()
+        .filter(Value::is_object)
+        .unwrap_or_else(|| json!({}));
+    m[kind.key()] = json!(key.key());
+    cfg.set(HORN_KEYS, m);
+}
+
+/// How far the notes are written above the sound for what is played (semitones): a horn's in the key picked, 0
+/// for the rest.
+pub fn written_shift(cfg: &Config, kind: Kind) -> i32 {
+    if kind.family() == Family::Mic {
+        horn_key(cfg, kind).above_concert(kind)
+    } else {
+        kind.written_above_concert()
+    }
 }
 
 // -- the MIDI keyboard -------------------------------------------------------------------------------------------
@@ -268,6 +303,25 @@ mod tests {
         let w = crate::setup_words::input_card(Kind::Guitar);
         assert_eq!(w.heading, "GUITAR INPUT");
         assert!(!w.heading.contains("Digital Piano") && !w.help.contains("Digital Piano"));
+    }
+
+    #[test]
+    fn a_horn_s_key_is_its_own_until_another_is_picked() {
+        let mut c = cfg();
+        assert_eq!(horn_key(&c, Kind::AltoSax), HornKey::EFlat);
+        assert_eq!(written_shift(&c, Kind::AltoSax), 9);
+        assert_eq!(written_shift(&c, Kind::TenorSax), 14);
+        assert_eq!(written_shift(&c, Kind::Trombone), 0);
+        assert_eq!(written_shift(&c, Kind::Piano), 0);
+        set_horn_key(&mut c, Kind::AltoSax, HornKey::Concert);
+        set_horn_key(&mut c, Kind::Trumpet, HornKey::EFlat);
+        assert_eq!(horn_key(&c, Kind::AltoSax), HornKey::Concert);
+        assert_eq!(written_shift(&c, Kind::AltoSax), 0);
+        assert_eq!(written_shift(&c, Kind::Trumpet), 9);
+        // (another horn keeps its own)
+        assert_eq!(horn_key(&c, Kind::TenorSax), HornKey::BFlat);
+        c.set(HORN_KEYS, json!({"alto_sax": "nonsense"}));
+        assert_eq!(horn_key(&c, Kind::AltoSax), HornKey::EFlat);
     }
 
     #[test]

@@ -378,6 +378,11 @@ impl AppState {
 
     pub fn mic_input(&self) -> bool {
         use crate::calibrate::{self, Kind};
+        // (a horn is always played into a mic, even through an interface: hearing it is off at first, OpenSpec
+        // `add-instrument-setups` 5.2)
+        if crate::played::kind(self).family() == qrs_instrument::Family::Mic {
+            return true;
+        }
         let device = || {
             self.audio
                 .as_ref()

@@ -36,6 +36,10 @@ pub enum Step {
     KeysSound,
     /// Keys: spare keys as shortcuts (play, loop, slower, faster).
     Shortcuts,
+    /// A horn: one long note, shown as written in its key, and whether it is steady.
+    HeldNote,
+    /// A horn: the key its music is shown in (concert, B♭ or E♭).
+    HornKey,
     /// The timing tool (P36.2): guitar timing and screen timing.
     Timing,
     Done,
@@ -55,7 +59,7 @@ pub const STRINGS: [Step; 9] = [
 ];
 
 /// How many steps there are.
-const N: usize = 13;
+const N: usize = 15;
 
 impl Step {
     pub const ALL: [Step; N] = [
@@ -70,12 +74,13 @@ impl Step {
         Step::Range,
         Step::KeysSound,
         Step::Shortcuts,
+        Step::HeldNote,
+        Step::HornKey,
         Step::Timing,
         Step::Done,
     ];
 
-    /// The app's step for a setup's step; None for the mic family's own pages (a held note, the horn's key), which
-    /// are OpenSpec group 5 and not built yet.
+    /// The app's step for a setup's step.
     pub fn of(s: qrs_instrument::Step) -> Option<Step> {
         use qrs_instrument::Step as I;
         Some(match s {
@@ -92,8 +97,8 @@ impl Step {
             I::Shortcuts => Step::Shortcuts,
             I::PlayAlong => Step::Timing,
             I::Done => Step::Done,
-            // TODO(add-instrument-setups group 5): the mic family's held note and transposition pages
-            I::HeldNote | I::Transposition => return None,
+            I::HeldNote => Step::HeldNote,
+            I::Transposition => Step::HornKey,
         })
     }
 
@@ -112,6 +117,8 @@ impl Step {
             Step::Range => I::Range,
             Step::KeysSound => I::KeysSound,
             Step::Shortcuts => I::Shortcuts,
+            Step::HeldNote => I::HeldNote,
+            Step::HornKey => I::Transposition,
             Step::Timing => I::PlayAlong,
             Step::Done => I::Done,
         }
@@ -142,6 +149,8 @@ impl Step {
             Step::Range => "range",
             Step::KeysSound => "keyssound",
             Step::Shortcuts => "shortcuts",
+            Step::HeldNote => "heldnote",
+            Step::HornKey => "hornkey",
             Step::Timing => "timing",
             Step::Done => "done",
         }
@@ -165,6 +174,8 @@ impl Step {
             Step::Range => "Your lowest and highest keys",
             Step::KeysSound => "Which sound do you hear?",
             Step::Shortcuts => "Spare keys as shortcuts",
+            Step::HeldNote => "Play one long note",
+            Step::HornKey => "Your key",
             // (the play-along, P38.4: its Advanced is the click tool, titled on its own in the guide)
             Step::Timing => "Can you play this?",
             Step::Done => "All set",
@@ -185,6 +196,8 @@ impl Step {
             Step::Range => "Range",
             Step::KeysSound => "Sound",
             Step::Shortcuts => "Shortcuts",
+            Step::HeldNote => "Held note",
+            Step::HornKey => "Key",
             Step::Timing => "Timing",
             Step::Done => "Done",
         }
@@ -592,11 +605,22 @@ mod tests {
         for no in [Step::Level, Step::Calibrate, Step::Notes, Step::Kind] {
             assert!(!piano.contains(&no), "{no:?}");
         }
-        // a horn: the shared pages (its held note and key are group 5's)
+        // a horn: its mic, its level, a held note and its key, then where you hear it
         assert_eq!(
             Step::path(Kind::Trumpet),
-            [Step::Input, Step::Output, Step::Level, Step::Timing, Step::Done]
+            [
+                Step::Input,
+                Step::Level,
+                Step::HeldNote,
+                Step::HornKey,
+                Step::Output,
+                Step::Timing,
+                Step::Done
+            ]
         );
+        // (a trombone reads concert pitch: no key to set)
+        assert!(!Step::path(Kind::Trombone).contains(&Step::HornKey));
+        assert!(Step::path(Kind::Trombone).contains(&Step::HeldNote));
         let mut f = Flow::default();
         f.next();
         f.for_kind(Kind::Piano);

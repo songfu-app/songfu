@@ -2,7 +2,7 @@
 //! horns, whose `notation()` is a staff, not tab. The same parts as the tab (`play_along::draw_tab`): the bar being
 //! played lighter, the cursor, the next note ringed, each note coloured and marked as it was judged; and, for a wrong
 //! key, the key played as a faint head beside it. A treble clef unless the instrument reads bass clef; a horn's notes
-//! written in its own key (`Kind::written_above_concert`). Sharps, no key signature (the tune is in C).
+//! written in the key picked for it (`played::written_shift`). Sharps, no key signature (the tune is in C).
 
 use eframe::egui;
 use egui::{Align2, Color32, FontId, Painter, Rect, pos2, vec2};
@@ -49,6 +49,7 @@ pub fn bottom_line(clef: Clef) -> i32 {
     }
 }
 
+#[cfg(test)]
 /// The pitch a note is written at for `kind` (a horn's above the pitch it sounds).
 pub fn written(kind: Kind, midi: i32) -> i32 {
     midi + kind.written_above_concert()
@@ -70,12 +71,14 @@ pub fn well_h() -> f32 {
     px(44.0) + 5.0 * px(22.0) + px(40.0)
 }
 
-/// The tune on a staff in `well`. `heard`: per note, the key played when it was the wrong one.
+/// The tune on a staff in `well`, written `shift` semitones above the sound (a horn's key: `played::written_shift`).
+/// `heard`: per note, the note played when it was the wrong one.
 #[allow(clippy::too_many_arguments)]
 pub fn draw_staff(
     p: &Painter,
     well: Rect,
     kind: Kind,
+    shift: i32,
     tune: &[TuneNote],
     beat: Option<f64>,
     listening: bool,
@@ -211,7 +214,7 @@ pub fn draw_staff(
     };
     for (k, nt) in tune.iter().enumerate() {
         let cx = snap(bx(nt.beat));
-        let midi = written(kind, nt.midi());
+        let midi = nt.midi() + shift;
         let now_note = beat.is_some_and(|b| (nt.beat - b).abs() * pc::period() <= 0.06);
         let mark = marks.get(k).copied().flatten();
         let col = if now_note {
@@ -228,7 +231,7 @@ pub fn draw_staff(
             && let Some(h) = heard.get(k).copied().flatten()
         {
             let ghost = judge_color(Mark::Wrong.judge()).gamma_multiply(0.45);
-            note(cx + head_w * 1.3, written(kind, h), false, ghost, false);
+            note(cx + head_w * 1.3, h + shift, false, ghost, false);
         }
         let y = note(cx, midi, nt.beats >= 2.0, col, true);
         if now_note {
@@ -286,5 +289,26 @@ mod tests {
         // a trombone reads bass clef
         assert_eq!(bottom_line(Kind::Trombone.clef()), 18);
         assert_eq!(bottom_line(Kind::Piano.clef()), 30);
+        // each horn's tune sits on its staff, in the key picked, with at most a ledger line or two
+        for (kind, shift) in [
+            (Kind::Trumpet, 2),
+            (Kind::Trumpet, 0),
+            (Kind::AltoSax, 9),
+            (Kind::TenorSax, 14),
+            (Kind::Trombone, 0),
+            (Kind::OtherMic, 0),
+        ] {
+            let b = bottom_line(kind.clef());
+            for n in pc::tune_in(kind, shift) {
+                let (d, sharp) = spell(n.midi() + shift);
+                assert!(!sharp, "{kind:?}");
+                assert!(
+                    d >= b - 3 && d <= b + 10,
+                    "{kind:?} in {shift}: {d} on a staff from {b}"
+                );
+            }
+        }
+        // a trombone's C3 is the second space up on a bass staff
+        assert_eq!(spell(48).0 - bottom_line(Clef::Bass), 3);
     }
 }

@@ -63,6 +63,9 @@ pub(super) struct Guide {
     /// A keyboard's range being learned (its page), and the last key heard on the press-any-key page.
     pub range: RangeLearn,
     pub key_heard: Option<u8>,
+    /// A horn's held note: the readings, and what the page shows.
+    pub held: crate::held::Steady,
+    pub held_now: crate::held::Held,
 }
 
 /// How a guide run inside the first-time setup was left.
@@ -102,6 +105,8 @@ impl Guide {
             now: Played::Guitar,
             range: RangeLearn::default(),
             key_heard: None,
+            held: Default::default(),
+            held_now: crate::held::Held::Waiting,
         };
         if staged {
             let steps = g.steps();
@@ -159,6 +164,19 @@ impl Guide {
                 low: Some(36),
                 high: None,
             };
+        }
+        if kind.family() == Family::Mic && matches!(self.flow.step, Step::HeldNote | Step::Done) {
+            // (a horn's note held steady: a trumpet's written C5, an alto's written C5, a trombone's B-flat 2)
+            let m = match kind {
+                Played::Trumpet => 70.04,
+                Played::AltoSax => 63.03,
+                Played::TenorSax => 58.03,
+                Played::Trombone => 46.02,
+                _ => 67.03,
+            };
+            self.listen.stage(-20.0, m, false);
+            self.held_now = crate::held::Held::Steady(m);
+            self.held.held = Some(m.round() as i32);
         }
         if self.flow.step == Step::Done {
             self.range = RangeLearn {
@@ -487,6 +505,9 @@ impl SettingsView {
                 Step::Input => Some(format!("input:{i}")),
                 Step::Output => Some(format!("output:{i}")),
                 Step::Kind => KINDS.get(i).map(|k| format!("calkind:{}", k.key())),
+                Step::HornKey => qrs_instrument::HornKey::ALL
+                    .get(i)
+                    .map(|k| format!("setup:hornkey:{}", k.key())),
                 _ => None,
             }),
         };
@@ -529,6 +550,19 @@ impl SettingsView {
                 st.config.set(played::DEVICE_KEY, name.as_str());
                 st.save_config();
             }
+            return;
+        }
+        if let Some(k) = arg
+            .strip_prefix("hornkey:")
+            .and_then(qrs_instrument::HornKey::parse)
+        {
+            let kind = self
+                .setup
+                .as_ref()
+                .map(|g| g.now)
+                .unwrap_or_else(|| played::kind(st));
+            played::set_horn_key(&mut st.config, kind, k);
+            st.save_config();
             return;
         }
         if let Some(s) = arg.strip_prefix("keysound:") {
@@ -653,6 +687,10 @@ impl SettingsView {
             if now == Step::PressKey && !g.staged {
                 g.key_heard = None;
             }
+            if now == Step::HeldNote && !g.staged {
+                g.held = Default::default();
+                g.held_now = crate::held::Held::Waiting;
+            }
             if was == Step::Shortcuts {
                 // (a key being learned isn't learned on another page)
                 st.midi_learning = Default::default();
@@ -723,8 +761,14 @@ impl SettingsView {
             _ => (0.0, 0.0, 0),
         };
         g.watch.feed(now, peak, clips);
+        if kind.family() == Family::Mic {
+            g.listen.set_kind(kind);
+        }
         g.listen.update(engine.as_deref());
         let step = g.flow.step;
+        if step == Step::HeldNote && !g.staged {
+            g.held_now = g.held.feed(now, g.listen.midi);
+        }
         if step == Step::Notes
             && let Some(m) = g.listen.midi
         {
@@ -904,6 +948,8 @@ impl SettingsView {
                 // (the note check's "notes on a click" is the next step's play-along now, P38.4)
                 self.guide_notes(ui, area, st.instrument());
             }
+            Step::HeldNote => self.guide_held(ui, st, area, kind),
+            Step::HornKey => self.guide_horn_key(ui, st, area, kind),
             Step::Timing => self.guide_timing(ui, st, area),
             Step::Done => self.guide_done(ui, st, area, (peak, level), kind),
         }
@@ -2267,6 +2313,7 @@ impl SettingsView {
         let key_heard = if staged { Some(60) } else { g.key_heard };
         let level = g.level;
         let outcome = g.timing.play.outcome.clone();
+        let held = g.held.held;
         let embedded = g.embedded;
         let skipped = |s: Step| flow.mark(s) == Mark::Skipped;
         let status = st.audio.as_ref().map(|a| a.engine.status());
@@ -2328,6 +2375,21 @@ impl SettingsView {
                         (Some(true), set.join(", "))
                     }
                 }
+                Step::HeldNote => match held {
+                    Some(m) => (
+                        Some(true),
+                        format!(
+                            "steady on {}",
+                            crate::held::name(m + played::written_shift(&st.config, kind))
+                        ),
+                    ),
+                    None if skipped(s) => (Some(false), "skipped".into()),
+                    None => (None, "not checked".into()),
+                },
+                Step::HornKey => (
+                    Some(true),
+                    words::horn_key_summary(kind, played::horn_key(&st.config, kind)),
+                ),
                 Step::Level => (
                     level.map(|l| l.ok()),
                     match level {
@@ -2337,7 +2399,10 @@ impl SettingsView {
                     },
                 ),
                 Step::Timing => match &outcome {
-                    Some(o) => (Some(o.ok()), crate::playcheck::notes_words_for(o, kind)),
+                    Some(o) => (
+                        Some(o.ok()),
+                        crate::playcheck::notes_words_in(o, kind, played::written_shift(&st.config, kind)),
+                    ),
                     None if skipped(s) => (Some(false), "skipped".into()),
                     None => (None, "not played".into()),
                 },

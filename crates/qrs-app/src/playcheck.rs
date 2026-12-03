@@ -103,32 +103,64 @@ pub fn tune(inst: Instrument) -> Vec<TuneNote> {
         .collect()
 }
 
-/// The tune for a kind of instrument (OpenSpec `add-instrument-setups` 4.5, 4.6): a guitar's and a bass's on their
-/// strings as above; a keyboard's in C from middle C (E E F G G F E D C C D E E D D, the right hand's five keys);
-/// a horn's at a guitar's pitches (G A B C D from the G under middle C), in every horn's range. A keyboard's notes
-/// are kept as their pitch (`open`, fret 0): they have no string.
+/// The tune for a kind of instrument (OpenSpec `add-instrument-setups` 4.5, 4.6, 5.3): a guitar's and a bass's on
+/// their strings as above; a keyboard's in C from middle C (E E F G G F E D C C D E E D D, the right hand's five
+/// keys); a horn's in its own key (`horn_root`). A keyboard's and a horn's notes are kept as the pitch they sound
+/// (`open`, fret 0): they have no string.
 pub fn tune_for(kind: Kind) -> Vec<TuneNote> {
+    tune_in(kind, kind.written_above_concert())
+}
+
+/// `tune_for`, a horn's written `shift` semitones above the sound (the key picked on its key page).
+pub fn tune_in(kind: Kind, shift: i32) -> Vec<TuneNote> {
     match kind.family() {
         Family::Strings => tune(Instrument::from_kind(kind).unwrap_or_default()),
-        Family::Mic => tune(Instrument::Guitar),
-        Family::Keys => {
-            const C_MAJOR: [i32; 5] = [60, 62, 64, 65, 67];
-            let mut beat = 0.0;
-            MELODY
-                .iter()
-                .map(|&(d, len)| {
-                    let n = TuneNote {
-                        beat,
-                        beats: len,
-                        open: C_MAJOR[d - 1],
-                        fret: 0,
-                    };
-                    beat += len;
-                    n
-                })
-                .collect()
-        }
+        Family::Mic => notes_from(horn_root(kind, shift)),
+        Family::Keys => notes_from(60),
     }
+}
+
+/// The five notes of a major scale's start, above `root` (MIDI as it sounds), as the melody plays them.
+fn notes_from(root: i32) -> Vec<TuneNote> {
+    const STEPS: [i32; 5] = [0, 2, 4, 5, 7];
+    let mut beat = 0.0;
+    MELODY
+        .iter()
+        .map(|&(d, len)| {
+            let n = TuneNote {
+                beat,
+                beats: len,
+                open: root + STEPS[d - 1],
+                fret: 0,
+            };
+            beat += len;
+            n
+        })
+        .collect()
+}
+
+/// Where a horn's tune sits, as it sounds: an easy place in its range (the sound a beginner plays well: an alto
+/// sax's and a trumpet's B-flat 3 up, a tenor sax's F3, a trombone's C3, anything else's middle C).
+fn horn_home(kind: Kind) -> i32 {
+    match kind {
+        Kind::AltoSax | Kind::Trumpet => 58,
+        Kind::TenorSax => 53,
+        Kind::Trombone => 48,
+        _ => 60,
+    }
+}
+
+/// A horn's tune's first scale note, as it sounds, for music written `shift` above the sound: written on C or G (the
+/// tune then has no sharps or flats in any key), in the octave that sounds nearest the horn's easy place. A trumpet in
+/// B-flat plays written C4 to G4; an alto sax in E-flat written G4 to D5; a tenor sax in B-flat written G4 to D5; a
+/// trombone concert C3 to G3.
+pub fn horn_root(kind: Kind, shift: i32) -> i32 {
+    let home = horn_home(kind);
+    (2..=6)
+        .flat_map(|oct| [12 * (oct + 1), 12 * (oct + 1) + 7])
+        .map(|written| written - shift)
+        .min_by_key(|sounds| ((sounds - home).abs(), *sounds))
+        .unwrap_or(home)
 }
 
 /// The beats the tune takes (after the count-in).
@@ -729,6 +761,85 @@ pub fn keys_example() -> Outcome {
     score_keys(&t, &presses, tc::SANE_OFFSET)
 }
 
+// -- a horn's notes, from the mic (OpenSpec `add-instrument-setups` 5.3) ----------------------------------------
+
+/// Score a horn's notes against the tune: the note starts the horn tracker heard (`qrs_analysis::horn`: when, on
+/// the play-along's clock as heard, and the note read after each), each matched to the nearest note within its
+/// window as plucks are. A note is right when one of its starts was heard as it (a quarter tone either way; an
+/// octave off counts, as a guitar's does), and that start's timing is judged as a pluck's. A start near a note that
+/// was another note is a wrong note; no start is a miss. The timing is measured on the starts as heard, as a
+/// guitar's is, so a trusted run sets the input's delay.
+pub fn score_horn(tune_notes: &[TuneNote], heard: &[qrs_analysis::horn::Heard], limit: f64) -> Outcome {
+    let times: Vec<f64> = tune_notes.iter().map(|n| n.time()).collect();
+    let expected: Vec<i32> = tune_notes.iter().map(|n| n.midi()).collect();
+    let m = qrs_analysis::horn::match_notes(&times, &expected, heard, |k| window_at(&times, k));
+    let doubles = m.iter().map(|x| x.starts.saturating_sub(1)).sum();
+    let played = tune_notes
+        .iter()
+        .zip(&m)
+        .map(|(n, x)| {
+            let mark = match (x.right, x.dt) {
+                (true, Some(d)) if d > qrs_analysis::detect::PERFECT => Mark::Late,
+                (true, Some(d)) if d < -qrs_analysis::detect::PERFECT => Mark::Early,
+                (true, _) => Mark::Hit,
+                (false, Some(_)) => Mark::Wrong,
+                (false, None) => Mark::Missed,
+            };
+            Played {
+                note: *n,
+                result: tc::NoteResult {
+                    expected: n.midi(),
+                    dt: x.dt,
+                    plucks: x.starts,
+                    heard: x.heard,
+                    soft: false,
+                },
+                mark,
+            }
+        })
+        .collect();
+    assess_for(played, doubles, limit)
+}
+
+/// The marks so far while a horn plays: a note is marked once its window has passed (by `now`, s on the same
+/// clock), or as soon as it was heard right.
+pub fn horn_marks_so_far(
+    tune_notes: &[TuneNote],
+    heard: &[qrs_analysis::horn::Heard],
+    now: f64,
+) -> Vec<Option<Mark>> {
+    let o = score_horn(tune_notes, heard, tc::SANE_OFFSET);
+    let times: Vec<f64> = tune_notes.iter().map(|n| n.time()).collect();
+    o.played
+        .iter()
+        .enumerate()
+        .map(|(k, p)| {
+            let passed = now > times[k] + window_at(&times, k);
+            (passed || p.mark.heard()).then_some(p.mark)
+        })
+        .collect()
+}
+
+/// Screenshots and the words' tests: a horn's run in the key `shift`, its notes about 30 ms behind with a little
+/// jitter, the 6th a whole step high and the 11th not heard.
+pub fn horn_example(kind: Kind, shift: i32) -> Outcome {
+    const JITTER: [f64; 15] = [
+        0.004, -0.003, 0.006, 0.0, -0.005, 0.002, 0.007, -0.002, 0.001, -0.004, 0.003, 0.005, -0.006, 0.002,
+        0.0,
+    ];
+    let t = tune_in(kind, shift);
+    let heard: Vec<qrs_analysis::horn::Heard> = t
+        .iter()
+        .enumerate()
+        .filter(|(k, _)| *k != 10)
+        .map(|(k, n)| qrs_analysis::horn::Heard {
+            t: n.time() + 0.03 + JITTER[k],
+            midi: Some(n.midi() as f64 + if k == 5 { 2.0 } else { -0.08 }),
+        })
+        .collect();
+    score_horn(&t, &heard, tc::SANE_OFFSET)
+}
+
 /// "1st", "2nd", "3rd", "4th"...
 fn ordinal(k: usize) -> String {
     let suffix = match (k % 10, k % 100) {
@@ -741,9 +852,14 @@ fn ordinal(k: usize) -> String {
     format!("{k}{suffix}")
 }
 
-/// A note's name with its octave as written for a kind ("F4"; a horn's in its own key).
-fn written_name(kind: Kind, midi: i32) -> String {
-    qrs_midi::note_name((midi + kind.written_above_concert()).clamp(0, 127) as u8)
+/// A note's name with its octave as written for a kind, `shift` above the sound ("F4"; a horn's in its key, with
+/// flats as a horn player says them).
+fn written_name(kind: Kind, shift: i32, midi: i32) -> String {
+    if kind.family() == Family::Mic {
+        crate::held::name(midi + shift)
+    } else {
+        qrs_midi::note_name((midi + shift).clamp(0, 127) as u8)
+    }
 }
 
 /// The timing line for a keyboard or a horn: how far behind or ahead the notes were. A keyboard's sets nothing (its
@@ -787,7 +903,13 @@ pub fn timing_words_for(o: &Outcome, kind: Kind, delay: &str) -> String {
 
 /// The notes line for a keyboard or a horn: how many were right, and the first to look at, by its place in the tune
 /// and its name as written ("the 3rd note should be F4: you played G4").
+#[cfg(test)]
 pub fn notes_words_for(o: &Outcome, kind: Kind) -> String {
+    notes_words_in(o, kind, kind.written_above_concert())
+}
+
+/// `notes_words_for`, a horn's notes named `shift` above the sound (the key picked on its key page).
+pub fn notes_words_in(o: &Outcome, kind: Kind, shift: i32) -> String {
     if kind.family() == Family::Strings {
         return notes_words(o, Instrument::from_kind(kind).unwrap_or_default());
     }
@@ -817,10 +939,10 @@ pub fn notes_words_for(o: &Outcome, kind: Kind) -> String {
             format!(
                 "the {} note should be {}: {verb_wrong} {}",
                 ordinal(at(p)),
-                written_name(kind, p.note.midi()),
+                written_name(kind, shift, p.note.midi()),
                 p.result
                     .heard
-                    .map(|h| written_name(kind, h.round() as i32))
+                    .map(|h| written_name(kind, shift, h.round() as i32))
                     .unwrap_or_else(|| "another note".into())
             )
         })
@@ -829,7 +951,7 @@ pub fn notes_words_for(o: &Outcome, kind: Kind) -> String {
                 format!(
                     "the {} note, {}, {verb_missed}",
                     ordinal(at(p)),
-                    written_name(kind, p.note.midi())
+                    written_name(kind, shift, p.note.midi())
                 )
             })
         });
@@ -868,7 +990,11 @@ pub fn play_lines(kind: Kind) -> Vec<String> {
     .to_vec();
     let examples = match kind.family() {
         Family::Keys => vec![keys_example()],
-        _ => vec![example(Instrument::Guitar)],
+        Family::Mic => qrs_instrument::HornKey::ALL
+            .into_iter()
+            .map(|k| horn_example(kind, k.above_concert(kind)))
+            .collect(),
+        Family::Strings => vec![example(Instrument::Guitar)],
     };
     for o in examples {
         v.push(timing_words_for(&o, kind, "18 ms"));
@@ -1265,5 +1391,69 @@ mod tests {
         assert!(rms(0.0, 0.03) > 0.02);
         assert!(rms(0.2, p - 0.05) < 1e-4, "{}", rms(0.2, p - 0.05));
         assert!(rms(t[0].time() + 0.1, t[0].time() + 0.5) > 0.01);
+    }
+
+    /// The written notes of a horn's tune in the key `shift`.
+    fn written(kind: Kind, shift: i32) -> Vec<i32> {
+        tune_in(kind, shift).iter().map(|n| n.midi() + shift).collect()
+    }
+
+    #[test]
+    fn a_horn_reads_the_tune_in_its_own_key_on_naturals() {
+        // the melody's five notes, written from C or G: no sharps or flats in any key
+        let five =
+            |root: i32| [2, 2, 3, 4, 4, 3, 2, 1, 0, 0, 1, 2, 2, 1, 1].map(|d| root + [0, 2, 4, 5, 7][d]);
+        // a B-flat trumpet: written C4 to G4, sounding a whole step lower (B-flat 3 to F4)
+        assert_eq!(written(Kind::Trumpet, 2), five(60));
+        assert_eq!(tune_for(Kind::Trumpet)[8].midi(), 58);
+        // an E-flat alto sax: written G4 to D5, sounding a major sixth lower (B-flat 3 to F4)
+        assert_eq!(written(Kind::AltoSax, 9), five(67));
+        assert_eq!(tune_for(Kind::AltoSax)[8].midi(), 58);
+        // a B-flat tenor sax: written G4 to D5, sounding a major ninth lower (F3 to C4)
+        assert_eq!(written(Kind::TenorSax, 14), five(67));
+        assert_eq!(tune_for(Kind::TenorSax)[8].midi(), 53);
+        // a trombone: concert C3 to G3, on a bass staff
+        assert_eq!(written(Kind::Trombone, 0), five(48));
+        assert_eq!(Kind::Trombone.clef(), qrs_instrument::Clef::Bass);
+        // anything else: concert, from middle C
+        assert_eq!(written(Kind::OtherMic, 0), five(60));
+        // a player who picked another key: the same easy sound, written for that key
+        assert_eq!(written(Kind::AltoSax, 0), five(60));
+        assert_eq!(tune_in(Kind::Trumpet, 9)[8].midi(), 58);
+        for k in qrs_instrument::HornKey::ALL {
+            for kind in [Kind::AltoSax, Kind::TenorSax, Kind::Trumpet] {
+                let w = written(kind, k.above_concert(kind));
+                assert!(
+                    w.iter().all(|m| ![1, 3, 6, 8, 10].contains(&m.rem_euclid(12))),
+                    "{kind:?} {k:?}: {w:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_horn_is_scored_by_the_note_it_plays_and_named_in_its_key() {
+        let o = horn_example(Kind::Trumpet, 2);
+        assert_eq!(o.heard(), 13);
+        assert_eq!(o.played[5].mark, Mark::Wrong);
+        assert_eq!(o.played[10].mark, Mark::Missed);
+        assert!(o.ok() && (o.fit.offset - 0.03).abs() < 0.01, "{:?}", o.fit);
+        // the 6th note is written F4 for a B-flat trumpet (concert E-flat 4); a whole step high sounds F4, written G4
+        let w = notes_words_in(&o, Kind::Trumpet, 2);
+        assert!(w.contains("the 6th note should be F4: it sounded as G4"), "{w}");
+        // in concert pitch the same run reads as it sounds
+        let w = notes_words_in(&o, Kind::Trumpet, 0);
+        assert!(w.contains("should be E\u{266d}4: it sounded as F4"), "{w}");
+        // an octave off still counts; nothing heard is a miss
+        let t = tune_for(Kind::Trombone);
+        let heard: Vec<qrs_analysis::horn::Heard> = t
+            .iter()
+            .map(|n| qrs_analysis::horn::Heard {
+                t: n.time() + 0.02,
+                midi: Some(n.midi() as f64 + 12.0),
+            })
+            .collect();
+        assert_eq!(score_horn(&t, &heard, tc::SANE_OFFSET).heard(), 15);
+        assert_eq!(score_horn(&t, &[], tc::SANE_OFFSET).heard(), 0);
     }
 }

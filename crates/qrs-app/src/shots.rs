@@ -617,6 +617,15 @@ impl Shots {
                 ("96m", "setup_level~alto_sax"),
                 ("96n", "setup_playresult~alto_sax"),
                 ("96o", "setup_playresult~trombone"),
+                // (a horn's own pages, OpenSpec 5.2 and 5.3: its held note, its key (none for a trombone), its review
+                // on a staff in that key, the summary)
+                ("96p", "setup_heldnote~alto_sax"),
+                ("96q", "setup_heldnote~trumpet"),
+                ("96r", "setup_heldnote~trombone"),
+                ("96s", "setup_hornkey~alto_sax"),
+                ("96t", "setup_hornkey~trumpet"),
+                ("96u", "setup_playresult~trumpet"),
+                ("96v", "setup_done~trumpet"),
                 ("97", "calibrate_calibrate"),
                 ("97b", "calibrate_measure"),
                 ("97c", "calibrate_settings"),
