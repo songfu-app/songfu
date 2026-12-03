@@ -64,6 +64,20 @@ jobs:
           done
           echo "no libclang.dll" >&2; exit 1
 
+      # asio-sys's build script downloads Steinberg's ASIO SDK and unzips it with PowerShell's Expand-Archive, which
+      # fails on the Windows runners ("Cannot find an overload for ExtractToDirectory"). Fetch and unzip it here and
+      # point CPAL_ASIO_DIR at it, which the build script uses as is.
+      - name: ASIO SDK (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/asiosdk.zip" https://www.steinberg.net/asiosdk
+          unzip -q "$RUNNER_TEMP/asiosdk.zip" -d "$RUNNER_TEMP/asiosdk"
+          dir="$(find "$RUNNER_TEMP/asiosdk" -mindepth 1 -maxdepth 1 -type d | head -1)"
+          test -f "$dir/common/asio.h"
+          echo "CPAL_ASIO_DIR=$(cygpath -w "$dir")" >> "$GITHUB_ENV"
+          echo "ASIO SDK: $dir"
+
       - uses: Swatinem/rust-cache@v2
 
       - name: Test
