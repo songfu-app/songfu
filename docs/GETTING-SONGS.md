@@ -431,8 +431,29 @@ At the top of the lead sheet:
   sounds). A click switches one; *Controls* > *PITCH & STEMS* turns any of
   them down or off, so you can play that part yourself.
 
+* *Remove chart* takes the chart off the song again: its *Chords* part and the
+  chords it wrote over the tab. The recording and its other parts stay.
+
 The recording, its stems and its beats are left as they are: the chart is a
 part added beside them (`chords.json`).
+
+**The chords over the tab and the staff.** When a chart is laid on a
+recording, its chords are also written as the song's chord track
+(`harmony.json`, the feedpak's harmony track). Then the song's other parts,
+the guitar or bass tab and the staff, show each chord above the bar where it
+starts, not only the lead sheet. *Also show the chords on the tab and staff*,
+under the list when you lay a chart, turns this off; it is on unless you
+turn it off, and the choice is kept for the next chart.
+
+* The chords are the ones you hear: bar 1 of the chart on the bar it starts
+  on, moved with *Key* − / + when the recording is in another key, and spelled
+  in that key. Repeats are played through. A bar of N.C. in the chart shows
+  *N.C.*, and the bars after the chart's last chorus show one *N.C.*.
+* *Starts on bar* and *Key* write the track again, so it moves with the chart.
+  *Remove chart* removes it.
+* A song that already has a chord track of its own (one the chart did not
+  write) keeps it: the chart never writes over it, and says so.
+* The chord track is shown only. It is never used to score what you play.
 
 ### Writing the notes
 

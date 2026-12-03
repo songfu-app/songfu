@@ -12,6 +12,7 @@ mod continuous;
 pub(crate) mod controls;
 mod footer_keys;
 pub(crate) mod gearinfo;
+pub mod harmony;
 mod highway;
 pub use highway::{Backdrop, GEM_SIZES, NoteColours, gem_from};
 /// The highway's note sizes, for Settings > Display (D143).
@@ -726,6 +727,13 @@ pub struct PlayerView {
     pub lead: Option<leadsheet::Lead>,
     /// The lead sheet put away while another part of the song is shown (back when Chords is picked again).
     lead_off: Option<leadsheet::Lead>,
+    /// The song's harmony track, its chords over the tab's and the staff's bars (new in this fork), whether they're
+    /// shown (config `tab_harmony`), and the half steps of the instrument they're written for (the lead sheet's).
+    harmony: Option<harmony::Marks>,
+    pub tab_harmony: bool,
+    harmony_for: i32,
+    /// Screenshot mode: `harmony` is made up for a shot.
+    harmony_staged: bool,
     /// The song is to be opened again (its chord chart was made again at a new tempo): the app does it.
     pub reopen: bool,
     /// The piano roll is shown in the tab's place (Shift+N; new in this fork, plan item 13).
@@ -837,6 +845,7 @@ impl PlayerView {
             audio_error,
             key: song_key,
             chords,
+            harmony: harmony_track,
         } = loaded;
         // a chord-chart part is drawn as a lead sheet in the tab's place (new in this fork)
         let (lead, lead_off) = match chords.map(|c| leadsheet::Lead::new(c, &st.config)) {
@@ -1001,6 +1010,10 @@ impl PlayerView {
             sec_menu: None,
             lead,
             lead_off,
+            harmony: harmony_track.map(harmony::Marks::new),
+            tab_harmony: st.config.bool(harmony::KEY_SHOW, true),
+            harmony_for: leadsheet::for_semis(&st.config),
+            harmony_staged: false,
             reopen: false,
             roll: false,
             sec_jump: None,
@@ -1612,6 +1625,8 @@ impl PlayerView {
     pub fn reload_settings(&mut self, st: &AppState) {
         self.lyrics_next = st.config.bool("lyrics_next", true);
         self.tab_lyrics = st.config.bool("tab_lyrics", true);
+        self.tab_harmony = st.config.bool(harmony::KEY_SHOW, true);
+        self.harmony_for = leadsheet::for_semis(&st.config);
         self.countdown_on = st.config.bool("countdown", true);
         self.auto_level = st.config.bool("auto_level", true);
         self.offset = st.config.f64("av_offset", 0.0);
@@ -2129,6 +2144,14 @@ impl PlayerView {
                     if self.tab_lyrics { "on" } else { "off" },
                 );
             }
+            "tab_harmony" => {
+                self.tab_harmony = !self.tab_harmony;
+                st.config.set(harmony::KEY_SHOW, self.tab_harmony);
+                self.say(
+                    "Chords over the bars: ",
+                    if self.tab_harmony { "on" } else { "off" },
+                );
+            }
             "ear" => {
                 self.set_ear(!self.ear);
                 if self.ear {
@@ -2283,7 +2306,9 @@ impl PlayerView {
                 if let Some(lead) = &self.lead {
                     let bpm = (lead.part.bpm + d).round().clamp(40.0, 320.0);
                     let made = qrs_formats::ireal::ChordPart::new(&lead.part.chart, bpm, lead.part.choruses)
-                        .and_then(|p| qrs_formats::ireal::update_feedpak(&p, std::path::Path::new(&self.entry.path)));
+                        .and_then(|p| {
+                            qrs_formats::ireal::update_feedpak(&p, std::path::Path::new(&self.entry.path))
+                        });
                     match made {
                         Ok(()) => {
                             self.reopen = true;
@@ -2313,21 +2338,51 @@ impl PlayerView {
                         start_bar: (on.start_bar as i64 + start).max(0) as usize,
                         transpose: (on.transpose + key).clamp(-11, 11),
                     };
-                    let beats: Vec<(f64, bool)> = self.chart.arr.beats.iter().map(|b| (b.time, b.measure >= 0)).collect();
+                    let beats: Vec<(f64, bool)> = self
+                        .chart
+                        .arr
+                        .beats
+                        .iter()
+                        .map(|b| (b.time, b.measure >= 0))
+                        .collect();
+                    // (and its chords as the song's harmony track, written again where they now fall)
+                    let with_harmony = st.config.bool(harmony::KEY_LAY, true);
                     let made = qrs_formats::ireal::ChordPart::on_beats(&lead.part.chart, &beats, on, 0)
-                        .and_then(|p| qrs_formats::ireal::attach_feedpak(&p, std::path::Path::new(&self.entry.path)));
+                        .and_then(|p| {
+                            qrs_formats::ireal::lay_feedpak(
+                                &p,
+                                &beats,
+                                std::path::Path::new(&self.entry.path),
+                                with_harmony,
+                            )
+                        });
                     match made {
-                        Ok(()) => {
+                        Ok(wrote) => {
                             self.reopen = true;
-                            let what = if start != 0 {
+                            let mut what = if start != 0 {
                                 format!("the chart starts on bar {}", on.start_bar + 1)
                             } else {
                                 format!("the chart moved {:+} half steps", on.transpose)
                             };
+                            if wrote == Some(qrs_formats::harmony::Wrote::KeptTheSongs) {
+                                what.push_str(" (the song's own chords over the tab are kept)");
+                            }
                             self.say("Laid again: ", what);
                         }
                         Err(e) => self.say("Not moved: ", e),
                     }
+                }
+            }
+            "lead_remove" => {
+                // a chart on a recording taken off: its part, and the chords it wrote over the tab; back to the
+                // library, where the song is read again
+                match qrs_formats::ireal::detach_feedpak(std::path::Path::new(&self.entry.path)) {
+                    Ok(()) => {
+                        st.rescan();
+                        st.say("The chart is taken off the song. Its recording and parts are as they were");
+                        self.reqs.push(PlayerReq::Library);
+                    }
+                    Err(e) => self.say("The chart couldn't be taken off: ", e),
                 }
             }
             n if n.starts_with("lead_for:") => {
@@ -2337,8 +2392,16 @@ impl PlayerView {
                 {
                     lead.for_i = i;
                     st.config.set(leadsheet::KEY_FOR, k);
+                    self.harmony_for = leadsheet::FOR[i].2;
                     let name = leadsheet::FOR[i].1;
-                    self.say("Chords written for ", if i == 0 { "concert pitch".to_string() } else { format!("a {name} instrument") });
+                    self.say(
+                        "Chords written for ",
+                        if i == 0 {
+                            "concert pitch".to_string()
+                        } else {
+                            format!("a {name} instrument")
+                        },
+                    );
                 }
             }
             "roll" => {
@@ -3146,6 +3209,10 @@ impl PlayerView {
             .unwrap_or(61.0);
         // what an earlier shot staged goes
         self.keys_shot = page == Some(Page::PlayerAt("keys_tile_midi"));
+        if std::mem::take(&mut self.harmony_staged) {
+            self.harmony = None;
+            self.tab_score = tab::Score::Tab;
+        }
         self.loop_a = None;
         self.loop_b = None;
         self.range_from = None;
@@ -3339,6 +3406,24 @@ impl PlayerView {
                 }
                 "tab_both" => self.tab_score = tab::Score::Both,
                 "tab_staff" => self.tab_score = tab::Score::Staff,
+                // a made-up chord chart's chords over the bars (the song's harmony track), on the tab and the staff
+                "tab_harmony" | "tab_harmony_staff" => {
+                    let beats: Vec<(f64, bool)> = self
+                        .chart
+                        .arr
+                        .beats
+                        .iter()
+                        .map(|b| (b.time, b.measure >= 0))
+                        .collect();
+                    self.harmony = harmony::staged(&beats).map(harmony::Marks::new);
+                    self.harmony_staged = true;
+                    self.tab_harmony = true;
+                    self.tab_score = if what == "tab_harmony" {
+                        tab::Score::Tab
+                    } else {
+                        tab::Score::Staff
+                    };
+                }
                 w if w.starts_with("tuner_face_") => {
                     self.tuner_face = tuner_face::Face::parse(&w["tuner_face_".len()..]);
                 }
@@ -3769,6 +3854,10 @@ impl PlayerView {
             .or_else(|| self.take_listen_pos());
         let numerals = self.chart.key.filter(|_| self.chord_numerals);
         self.hands_sync(st);
+        let harmony_semis = self.mixer.pitch + self.harmony_for;
+        if let Some(m) = &mut self.harmony {
+            m.update(harmony_semis);
+        }
         let tctx = TabCtx {
             chart: &self.chart,
             other: self.other_hand.as_ref().map(|(c, upper)| (c, *upper)),
@@ -3791,6 +3880,10 @@ impl PlayerView {
             numerals,
             score: self.tab_score,
             lyrics: if self.tab_lyrics { &self.lyrics } else { &[] },
+            harmony: match &self.harmony {
+                Some(m) if self.tab_harmony => m.marks(),
+                _ => &[],
+            },
         };
         let tab_acts = if self.roll || self.roll_live() {
             self.draw_roll(ui, well, draw_now);

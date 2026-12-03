@@ -505,6 +505,9 @@ pub struct TabCtx<'a> {
     pub score: Score,
     /// The song's lyrics, for the line of words under the notes (empty: none, or the line is switched off).
     pub lyrics: &'a [qrs_formats::lyrics::Line],
+    /// The song's harmony track (new in this fork): each chord, as written now, and when it starts; drawn above
+    /// the bar it starts in (empty: none, or the line is switched off).
+    pub harmony: &'a [(f64, String)],
 }
 
 /// One word (or part of one) of the lyric line: when it's sung, and what's written.
@@ -616,6 +619,8 @@ pub struct TabView {
     chip_pad: f64,
     /// The lyric line's height (0: none): under the staff when there is one, else under the tab.
     lyric_h: f64,
+    /// The harmony line's height (0: none): the row's top line, over the section names.
+    harm_h: f64,
     /// The staff (P44.1): its band's height above the tab (0: tab only), the room above its top line, its staff
     /// space, and the clef and key signature's width (pixels).
     stave_h: f64,
@@ -673,6 +678,7 @@ impl Default for TabView {
             chip_h: 22.0,
             chip_pad: 10.0,
             lyric_h: 0.0,
+            harm_h: 0.0,
             stave_h: 0.0,
             stave_above: 0.0,
             sp: 9.0,
@@ -828,7 +834,8 @@ impl TabView {
                 | (c.snap as u32) << 1
                 | (self.compact as u32) << 2
                 | (c.score as u32) << 3
-                | (!c.lyrics.is_empty() as u32) << 8,
+                | (!c.lyrics.is_empty() as u32) << 8
+                | (!c.harmony.is_empty() as u32) << 9,
             chart.rhythm_id,
             (self.width_k.to_bits(), self.height_k.to_bits()),
         );
@@ -861,7 +868,13 @@ impl TabView {
         self.row_w = content.right() - self.left - ipx(6.0);
         // above the staff, top down: section labels, chord names, then a line of its own for the bar numbers
         // (compact: the section labels share the chord names' line, and the margins are tighter)
-        self.top_m = ipx(if self.compact { 46.0 } else { 72.0 });
+        // (the song's harmony track: a line of its own over all of it)
+        self.harm_h = if c.harmony.is_empty() {
+            0.0
+        } else {
+            ipx(if self.compact { 24.0 } else { 30.0 })
+        };
+        self.top_m = ipx(if self.compact { 46.0 } else { 72.0 }) + self.harm_h;
         self.band_m = ipx(if self.compact { 26.0 } else { 30.0 });
         // (with the staff shown its rhythm is the one: the tab's own rhythm row would contradict a shuffle, P49)
         let lane_h = if c.notation && chart.rhythm.is_some() && c.score.tab() && !c.score.staff() {
@@ -1054,6 +1067,37 @@ impl TabView {
                 plain
             };
             put(p, &m.text, left, y, Align2::LEFT_CENTER, st, None);
+        }
+    }
+
+    /// The harmony line of one row (new in this fork): each chord of the song's harmony track above the bar where
+    /// it starts, at its beat, the one sounding now in the accent. A chord close after another goes right of it,
+    /// never over it. `y` is the line's middle (pixels).
+    fn draw_harmony_line(&self, p: &Painter, c: &TabCtx, y: f64, row: &[usize]) {
+        let (Some(&first), Some(&last)) = (row.first(), row.last()) else {
+            return;
+        };
+        let th = t();
+        let (t0, t1) = (self.measures[first].start, self.measures[last].end);
+        let size = if self.compact { 15.0 } else { 17.0 };
+        let ctx = p.ctx();
+        let i0 = c.harmony.partition_point(|(t, _)| *t < t0 - 1e-6);
+        let mut right = -1e9f64;
+        for (k, (time, name)) in c.harmony.iter().enumerate().skip(i0) {
+            if *time >= t1 - 1e-6 {
+                break;
+            }
+            let sounding = *time <= c.now && c.harmony.get(k + 1).is_none_or(|n| c.now < n.0);
+            let st = if name == "N.C." {
+                Style::new(size - 2.0, 700, th.caption)
+            } else if sounding {
+                Style::new(size, 800, th.accent_ink)
+            } else {
+                Style::new(size, 800, th.text)
+            };
+            let x = self.x_of(*time, None).max(right + ipx(10.0));
+            put(p, name, x, y, Align2::LEFT_CENTER, st, None);
+            right = x + tw(ctx, name, st);
         }
     }
 
@@ -1653,7 +1697,7 @@ impl TabView {
                     let st = Style::caps(10.0, th.text_2).tracked(0.1);
                     let pill = PRect {
                         x: int_(self.x_of(sec.start, None)) - ipx(4.0),
-                        y: int_(top + 2.0 * s),
+                        y: int_(top + self.harm_h + 2.0 * s),
                         w: tw(&ctx, &label, st) + ipx(16.0),
                         h: ipx(20.0),
                     };
@@ -1669,6 +1713,9 @@ impl TabView {
                         None,
                     );
                 }
+            }
+            if self.harm_h > 0.0 && c.ear.is_none() {
+                self.draw_harmony_line(&pc, c, top + self.harm_h / 2.0, row);
             }
             // chord names, above the current bar's panel
             let (c0, c1) = (
@@ -2546,6 +2593,7 @@ mod tests {
                     numerals: None,
                     score: Score::Tab,
                     lyrics: &[],
+                    harmony: &[],
                 };
                 let well = Rect::from_min_size(egui::pos2(28.0, 143.0), egui::vec2(960.0, 400.0));
                 let groove = Rect::from_min_size(egui::pos2(1002.0, 143.0), egui::vec2(10.0, 400.0));
@@ -2616,6 +2664,7 @@ mod tests {
                 numerals: None,
                 score: Score::Staff,
                 lyrics: &[],
+                harmony: &[],
             };
             let mut tv = TabView::default();
             tv.layout(&ctx, &c, PRect::new(40.0, 40.0, 900.0, 600.0));
@@ -2694,6 +2743,7 @@ mod tests {
                     numerals: None,
                     score: Score::Tab,
                     lyrics: &[],
+                    harmony: &[],
                 };
                 tv.layout(ctx, &c, content);
                 (tv.row_h, tv.line_gap, tv.rows.len(), tv.chip_h)

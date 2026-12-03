@@ -358,13 +358,20 @@ impl LibView {
                 return;
             }
         };
+        // (its chords as the song's harmony track too, over the tab and the staff, unless that's switched off)
+        let with_harmony = st.config.bool(crate::player::harmony::KEY_LAY, true);
         let laid = ireal::ChordPart::on_beats(&chart, &beats, ireal::Pairing::default(), 0)
-            .and_then(|p| ireal::attach_feedpak(&p, &pack).map(|()| p));
+            .and_then(|p| ireal::lay_feedpak(&p, &beats, &pack, with_harmony).map(|w| (p, w)));
         match laid {
-            Ok(p) => {
+            Ok((p, wrote)) => {
                 st.rescan();
+                let kept = if wrote == Some(qrs_formats::harmony::Wrote::KeptTheSongs) {
+                    " The song's own chords over the tab are kept."
+                } else {
+                    ""
+                };
                 st.say(format!(
-                    "{} laid on {title}: {} bars, {} chorus{}. Open its Chords part to see it, move it, and pick real or synth",
+                    "{} laid on {title}: {} bars, {} chorus{}. Open its Chords part to see it, move it, and pick real or synth.{kept}",
                     chart.title_display(),
                     p.bars.len(),
                     p.choruses,
@@ -867,7 +874,38 @@ impl LibView {
         {
             act = Some("yes");
         }
-        let foot = if c.refused > 0 {
+        // laying on a recording: the chords over its tab and staff too, or not (config `chart_harmony`)
+        let mut harmony_click = false;
+        if c.target.is_some() && c.refused == 0 {
+            let on = st.config.bool(crate::player::harmony::KEY_LAY, true);
+            let label = "Also show the chords on the tab and staff";
+            let st_ = Style::new(13.0, 600, if on { th.text_2 } else { th.caption });
+            let lw = text::width(&ctx, label, st_).min(cancel.min.x - x - px(44.0));
+            let r = Rect::from_min_size(pos2(x, by + px(10.0)), vec2(px(28.0) + lw, px(28.0)));
+            let resp = interact(ui, r, "charts-harmony", Sense::click());
+            let bx = Rect::from_center_size(pos2(x + px(10.0), centery(r)), vec2(px(18.0), px(18.0)));
+            paint::inset(&p, bx, Some(5.0), 2.0, Fill::Base);
+            if on {
+                p.circle_filled(bx.center(), px(5.0), th.accent);
+            }
+            if resp.hovered() {
+                ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+            }
+            txt(
+                &p,
+                label,
+                pos2(x + px(28.0), centery(r)),
+                13.0,
+                if on { th.text_2 } else { th.caption },
+                600,
+                Align2::LEFT_CENTER,
+                Some(lw + px(2.0)),
+            );
+            harmony_click = resp.clicked();
+        }
+        let foot = if c.target.is_some() && c.refused == 0 {
+            String::new()
+        } else if c.refused > 0 {
             format!(
                 "{} chart{} couldn't be read",
                 c.refused,
@@ -896,6 +934,12 @@ impl LibView {
                 c.browse(name, ctx.clone());
             }
             return;
+        }
+        if harmony_click {
+            let k = crate::player::harmony::KEY_LAY;
+            let on = !st.config.bool(k, true);
+            st.config.set(k, on);
+            st.save_config();
         }
         if let Some((k, double)) = clicked {
             if let Some(c) = &mut self.charts {

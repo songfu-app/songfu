@@ -29,6 +29,7 @@ pub fn keys(page: &str) -> &'static [&'static str] {
             "tiles",
             "lyrics_next",
             "tab_lyrics",
+            "tab_harmony",
             "note_widget",
             "tuner_face",
         ],
@@ -116,6 +117,7 @@ fn default_of(key: &str) -> Option<Value> {
         "monitor"
         | "lyrics_next"
         | "tab_lyrics"
+        | "tab_harmony"
         | "note_widget"
         | "select_preview"
         | "countdown"
