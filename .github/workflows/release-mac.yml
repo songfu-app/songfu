@@ -1,12 +1,11 @@
-# The Mac build (P20.4, D39): runs in the PUBLIC repo (arpan2711/quickRS-player), where export-public.sh puts the
-# source. Tests on Apple Silicon, builds a universal quickRS.app (tools/mac/bundle.sh), keeps the zip and dmg as a
-# workflow artifact and, for a tag (pushed, or named when started by hand), attaches them to that tag's release and
-# adds their lines to the release's SHA256SUMS.txt (the updater checks downloads against it). Windows builds are
-# made on the owner's PC and uploaded by hand. Unsigned (ad hoc): a beta until tried on real Macs.
+# The SongFu Mac release build: runs in songfu-app/songfu. Tests on Apple Silicon, builds a universal SongFu.app
+# (tools/mac/bundle.sh), keeps the zip and dmg as a workflow artifact and, for a tag named when started by hand,
+# attaches them to that tag's release and adds their lines to the release's SHA256SUMS.txt (the updater checks
+# downloads against it, through songfu.app/api/releases/latest). Windows builds are uploaded by hand for now.
+# Unsigned (ad hoc): a beta until it is signed and notarised with a Developer ID.
 name: release-mac
 
-# Started by hand only (D63): from 0.3.0 the release's Mac files are built and tested on the owner's Mac and uploaded
-# by hand, so a tag push must not build and attach different ones.
+# Started by hand only, so a tag push never builds and attaches files different from the ones tested for a release.
 on:
   workflow_dispatch:
     inputs:
@@ -24,8 +23,8 @@ concurrency:
 
 jobs:
   mac:
-    # the private repo has this file too: macOS minutes are only spent in the public one
-    if: github.repository == 'arpan2711/quickRS-player'
+    # forks have this file too: only the SongFu repo builds releases
+    if: github.repository == 'songfu-app/songfu'
     runs-on: macos-15  # macos-14 was retired (2026-11)
     timeout-minutes: 90
     env:
@@ -70,7 +69,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: quickRS-${{ steps.ver.outputs.version }}-macos-universal
+          name: SongFu-${{ steps.ver.outputs.version }}-macos-universal
           path: |
             dist/mac/*.zip
             dist/mac/*.dmg
@@ -84,9 +83,9 @@ jobs:
           TAG: ${{ steps.ver.outputs.tag }}
         run: |
           cd dist/mac
-          # a release made here (none yet for the tag) is a draft: the owner adds the Windows zip and publishes it
+          # a release made here (none yet for the tag) is a draft: add the Windows zip, then publish it
           gh release view "$TAG" >/dev/null 2>&1 ||
-            gh release create "$TAG" --draft --title "quickRS ${TAG#v}" --notes "Mac build (beta). Windows build to follow."
+            gh release create "$TAG" --draft --title "SongFu ${TAG#v}" --notes "Mac build (beta). Windows build to follow."
           # SHA256SUMS.txt: the release's lines (the Windows zip's) kept, the Mac lines replaced
           rm -f old-sums.txt
           gh release download "$TAG" --pattern SHA256SUMS.txt --output old-sums.txt 2>/dev/null || touch old-sums.txt
