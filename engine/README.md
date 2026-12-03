@@ -35,6 +35,10 @@ One job without the service:
 uv run songengine import "Artist - Title.mp3" ~/Songs
 uv run songengine beats ~/Songs/"Artist - Title.feedpak"
 uv run songengine beats-undo ~/Songs/"Artist - Title.feedpak"
+uv run songengine transcribe ~/Songs/"Artist - Title.feedpak"                 # Basic Pitch
+uv run songengine transcribe ~/Songs/"Artist - Title.feedpak" --model yourmt3
+uv run songengine transcribe ~/Songs/"Artist - Title.feedpak" --model muscriptor --agree \
+    --muscriptor-url http://127.0.0.1:8222
 ```
 
 ## The interface
@@ -58,6 +62,8 @@ Jobs:
 - `{"kind": "beats_undo", "pack": "..."}` puts the pack's own beats back.
 - `{"kind": "tags", "pack": "...", "source": "/full/path/song.mp3"}` reads an audio file's tags and cover into a
   song that exists (below).
+- `{"kind": "transcribe", "pack": "...", "options": {"notes_model": "yourmt3"}}` writes the notes of a song with
+  stems and beats as parts; each window's notes are on the job as they come (`notes`, `notes_done`).
 
 Jobs run one at a time, in order: the models want the whole GPU. Requests from another machine are refused.
 
@@ -85,7 +91,7 @@ they download, and for the site's terms; the app says so before the first downlo
 ## Which model does a step
 
 `GET /v1/models` lists every model with its step, licence, whether that licence allows commercial use, and
-whether it is installed. A job names a model in its options (`stem_model`, `beat_model`); with none named, the
+whether it is installed. A job names a model in its options (`stem_model`, `beat_model`, `notes_model`); with none named, the
 step's default is used, and a default always allows commercial use.
 
 A model whose licence forbids commercial use runs only in a job that also lists its id in `noncommercial_ok`,
@@ -101,7 +107,19 @@ stem_separation:
   commercial_use: true
 ```
 
-Every model shipped today is MIT. The rule is in `src/songengine/models.py`, with the list.
+The models for stems and beats are MIT. Writing the notes (a `transcribe` job, on a song with stems and beats):
+
+| Model | Licence | Install |
+|---|---|---|
+| Basic Pitch, the default | Apache-2.0 | `uv sync --extra notes` |
+| YourMT3+ | Apache-2.0 | `uv sync --extra yourmt3`; its code and checkpoint are fetched from its Hugging Face Space (`mimbres/YourMT3`, a pinned revision) into `~/.songengine/models` the first time, about 560 MB |
+| MuScriptor | non-commercial | a MuScriptor server, named by `muscriptor_url` in the job's options |
+
+Measured on the Spark (NVIDIA GB10) on 2026-12-03, one bass stem of 4 minutes 30 seconds, through
+`songengine transcribe`: Basic Pitch 858 notes in 7 seconds, YourMT3+ 338 notes in 21 seconds (31 the first time,
+with its download), MuScriptor 679 notes in 110 seconds.
+
+The rule is in `src/songengine/models.py`, with the list.
 
 ## What a song is called
 

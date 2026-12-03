@@ -57,6 +57,20 @@ MODELS: list[dict[str, Any]] = [
         "charts it found about a third of the notes right.",
     },
     {
+        # Code and checkpoint from its authors' Hugging Face Space (mimbres/YourMT3), whose licence is Apache-2.0,
+        # as is the header of each of its model files and its checkpoint repository (mimbres/YourMT3, model). The
+        # GitHub repository of that name holds only a README and a GPL-3.0 licence file from 2022, and no code.
+        "step": "notes",
+        "id": "yourmt3",
+        "name": "YourMT3+",
+        "licence": "Apache-2.0",
+        "commercial": True,
+        "default": False,
+        "needs": "yourmt3",
+        "about": "Notes from the bass, guitar and piano stems by a model trained on many instruments. Fetched the "
+        "first time (about 560 MB). On Nate's charts it found fewer notes right than Basic Pitch on bass and guitar.",
+    },
+    {
         "step": "notes",
         "id": "muscriptor",
         "name": "MuScriptor",

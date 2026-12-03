@@ -355,6 +355,14 @@ def transcribe(job: Job, pack_path: Path, options: dict[str, Any], steps: Any) -
             raise JobError("MuScriptor needs the address of a MuScriptor server: set it on the Models card")
         run = steps.notes or muscriptor_notes(url)
         whole = True
+    elif model["id"] == "yourmt3":
+        from . import yourmt3
+
+        if steps.notes is None and not yourmt3.installed():
+            raise JobError("This engine was installed without YourMT3+. Install it with: uv sync --extra yourmt3")
+        # (window by window like Basic Pitch: it cuts what it hears into 2-second pieces itself)
+        run = steps.notes or yourmt3.notes
+        whole = False
     else:
         if steps.notes is None:
             import importlib.util
@@ -427,4 +435,5 @@ def transcribe(job: Job, pack_path: Path, options: dict[str, Any], steps: Any) -
     counts = {pid: len(ch["notes"]) for pid, _, _, ch in made}
     names = ", ".join(n for _, n, _, _ in made) or "no part"
     job.at(message=f"{model['name']} wrote {names}")
-    return {"pack": str(p.path), "parts": counts, "absent": absent, "model": model["id"]}
+    found = {s: len(v) for s, v in notes.items()}
+    return {"pack": str(p.path), "parts": counts, "notes": found, "absent": absent, "model": model["id"]}

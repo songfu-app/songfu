@@ -843,6 +843,7 @@ impl Shots {
             ("72i_charts_picked", Page::Library),
             ("71e_engine_models", Page::Settings("library_rec")),
             ("71e_engine_models-ask", Page::Settings("library_rec")),
+            ("71e_engine_models-notes", Page::Settings("library_rec")),
         ] {
             plan.push(Shot {
                 name: name.to_string(),

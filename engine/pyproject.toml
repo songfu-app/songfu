@@ -32,6 +32,22 @@ notes = [
     # (resampy, which Basic Pitch resamples with, imports pkg_resources: setuptools before 81 still has it)
     "setuptools>=70,<81",
 ]
+# Writing the notes with YourMT3+ (Apache-2.0): what its code imports. Its code and checkpoint are fetched from its
+# Hugging Face Space at a pinned revision the first time it is used (src/songengine/yourmt3.py). Its transformers is
+# held at the version its Space was made with: later ones moved what its model imports.
+yourmt3 = [
+    "einops>=0.8",
+    "huggingface-hub>=0.24",
+    "mido>=1.3",
+    "mir-eval>=0.7",
+    "pytorch-lightning>=2.2.1",
+    "scikit-learn>=1.3",
+    "transformers==4.45.1",
+    "torch>=2.4,<2.9; sys_platform == 'darwin'",
+    "torchaudio>=2.4,<2.9; sys_platform == 'darwin'",
+    "torch>=2.4; sys_platform != 'darwin'",
+    "torchaudio>=2.4; sys_platform != 'darwin'",
+]
 online = [
     "yt-dlp[deno]>=2026.11.23",
     # (yt-dlp's `deno` extra: Deno itself, MIT, installed beside this Python.) And the scripts that answer YouTube's

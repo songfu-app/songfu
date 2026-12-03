@@ -50,6 +50,11 @@ def main(argv: list[str] | None = None) -> int:
     t = sub.add_parser("tags", help="read an audio file's tags and cover into a song that exists")
     t.add_argument("pack", type=Path)
     t.add_argument("source", type=Path, help="the audio file whose tags to read")
+    n = sub.add_parser("transcribe", help="write the notes of a song that has stems and beats")
+    n.add_argument("pack", type=Path)
+    n.add_argument("--model", help="the notes model: basic_pitch (the default), yourmt3 or muscriptor")
+    n.add_argument("--agree", action="store_true", help="agree to the chosen model's non-commercial terms (MuScriptor)")
+    n.add_argument("--muscriptor-url", help="the address of a MuScriptor server, for --model muscriptor")
     a = ap.parse_args(argv)
 
     steps = pipeline.Steps()
@@ -94,6 +99,11 @@ def main(argv: list[str] | None = None) -> int:
         return _run("import", lambda j: pipeline.import_song(j, a.source.resolve(), a.out_dir.resolve(), opts, steps))
     if a.cmd == "beats":
         return _run("beats", lambda j: pipeline.find_beats(j, a.pack.resolve(), {"device": a.device}, steps))
+    if a.cmd == "transcribe":
+        from . import transcribe
+
+        opts = {"notes_model": a.model, "muscriptor_url": a.muscriptor_url, "noncommercial_ok": [a.model] if a.agree else []}
+        return _run("transcribe", lambda j: transcribe.transcribe(j, a.pack.resolve(), opts, steps))
     if a.cmd == "tags":
         return _run("tags", lambda j: pipeline.read_tags_into(j, a.pack.resolve(), a.source.resolve()))
     return _run("beats_undo", lambda j: pipeline.restore_beats(j, a.pack.resolve()))
