@@ -1,4 +1,5 @@
-//! The app's pick (the gold one in the dark themes, the graphite one in Daylight), loaded once as a texture.
+//! The app's mark at the top of the sidebar, loaded once as a texture. SongFu shows its own icon (the tape reel)
+//! in every theme; quickRS's gold and graphite picks stay in assets for upstream.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -6,8 +7,7 @@ use std::collections::HashMap;
 use eframe::egui;
 use egui::{ColorImage, TextureHandle, TextureId, TextureOptions};
 
-const GOLD: &[u8] = include_bytes!("../../../assets/icons/pick-gold.png");
-const GRAPHITE: &[u8] = include_bytes!("../../../assets/icons/pick-graphite.png");
+const SONGFU: &[u8] = include_bytes!("../../../assets/icons/songfu-pick.png");
 
 thread_local! {
     static PICKS: RefCell<HashMap<&'static str, Option<TextureHandle>>> = RefCell::new(HashMap::new());
@@ -18,7 +18,7 @@ pub fn pick(ctx: &egui::Context, name: &'static str) -> Option<TextureId> {
         let mut m = m.borrow_mut();
         m.entry(name)
             .or_insert_with(|| {
-                let bytes = if name == "pick-gold" { GOLD } else { GRAPHITE };
+                let bytes = SONGFU;
                 let img = image::load_from_memory(bytes).ok()?.to_rgba8();
                 let size = [img.width() as usize, img.height() as usize];
                 Some(ctx.load_texture(

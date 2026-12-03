@@ -74,7 +74,7 @@ mod watchfolder;
 mod whatsnew;
 
 fn icon() -> egui::IconData {
-    let bytes = include_bytes!("../../../assets/icons/rsplay.png");
+    let bytes = include_bytes!("../../../assets/icons/songfu-icon.png");
     match image::load_from_memory(bytes) {
         Ok(img) => {
             let img = img
@@ -176,7 +176,7 @@ fn main() -> anyhow::Result<()> {
         None => first_size(),
     };
     let mut viewport = egui::ViewportBuilder::default()
-        .with_title("quickRS Bristol 2026")
+        .with_title("SongFu")
         // (Linux: the desktop matches the window to quickrs.desktop, its name and icon, by this)
         .with_app_id("quickrs")
         .with_inner_size(size)

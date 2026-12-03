@@ -710,7 +710,7 @@ impl FirstSetup {
         }
         text::draw(
             &p,
-            "pick at the top left, beside \"quickRS\" in the sidebar, to switch themes any time: Midnight, Graphite, \
+            "pick at the top left, beside \"SongFu\" in the sidebar, to switch themes any time: Midnight, Graphite, \
              Daylight in turn.",
             pos2(pr.max.x + px(6.0), ly + pick_h / 2.0),
             Align2::LEFT_CENTER,

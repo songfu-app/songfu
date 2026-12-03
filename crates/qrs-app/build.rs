@@ -2,18 +2,18 @@
 
 #[cfg_attr(not(windows), allow(clippy::needless_return))] // the early return is only needless off Windows
 fn main() {
-    println!("cargo:rerun-if-changed=../../assets/icons/rsplay.ico");
+    println!("cargo:rerun-if-changed=../../assets/icons/songfu.ico");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
     }
     #[cfg(windows)]
     {
         let mut res = winresource::WindowsResource::new();
-        res.set_icon("../../assets/icons/rsplay.ico")
-            .set("ProductName", "quickRS Bristol 2026")
+        res.set_icon("../../assets/icons/songfu.ico")
+            .set("ProductName", "SongFu")
             .set(
                 "FileDescription",
-                "quickRS Bristol 2026: RS song library and player",
+                "SongFu: turn any song into a play-along lesson (built on quickRS)",
             )
             .set("OriginalFilename", "quickrs.exe")
             .set("InternalName", "quickrs");

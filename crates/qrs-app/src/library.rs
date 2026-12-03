@@ -2945,7 +2945,7 @@ impl LibView {
         }
         txt(
             &sp,
-            "quickRS",
+            "SongFu",
             pos2(mark.max.x + px(12.0), centery(mark) - px(9.0)),
             17.0,
             th.text,
@@ -2960,7 +2960,7 @@ impl LibView {
                 "switch to dark"
             }
         } else {
-            "Bristol 2026"
+            "built on quickRS"
         };
         txt(
             &sp,
