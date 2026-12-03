@@ -21,11 +21,11 @@ use qrs_ui::widgets::{self, ButtonStyle, RoundKind, button, button_width, intera
 
 use crate::state::AppState;
 
+pub mod charts;
 mod feedforge;
 mod lessons;
 pub mod levels;
 mod licks;
-pub mod charts;
 pub mod online;
 
 // -- the Python app's whole pixels ----------------------------------------------------------------------------------
@@ -547,6 +547,9 @@ pub fn best_text(best: Option<(i64, f64, f64)>) -> String {
 
 pub struct LibView {
     pub query: String,
+    /// The search box was clicked: its cursor shows while it is empty, so a click there visibly does something (typing
+    /// anywhere searches anyway)
+    pub search_focus: bool,
     pub skip_text: Option<char>,
     pub sort: usize,
     pub view: View,
@@ -637,6 +640,7 @@ impl Default for LibView {
     fn default() -> Self {
         LibView {
             query: String::new(),
+            search_focus: false,
             skip_text: None,
             sort: 0,
             view: View::Home,
@@ -1286,6 +1290,7 @@ impl LibView {
 
     /// Open a sidebar page (Home included).
     pub fn go(&mut self, st: &mut AppState, v: View) {
+        self.search_focus = false;
         // (no Lessons page without the `lessons` feature, D50)
         let v = if v == View::Lessons && !cfg!(feature = "lessons") {
             View::Home
@@ -1376,7 +1381,9 @@ impl LibView {
                         self.top = 0;
                     }
                     Key::Escape => {
-                        if !self.query.is_empty() {
+                        if self.search_focus && self.query.is_empty() {
+                            self.search_focus = false;
+                        } else if !self.query.is_empty() {
                             self.query.clear();
                         } else if self.view != View::All {
                             self.view = View::All;
@@ -1706,6 +1713,10 @@ impl LibView {
         let boxr = Rect::from_min_size(pos2(box_right - bw, hy - px(26.0)), vec2(bw, px(52.0)));
         if !lessons {
             // a click on Clear empties the search (as Esc does)
+            // a click in the box shows its cursor (the Clear button, drawn over it, is checked after)
+            if interact(ui, boxr, "lib-search", Sense::click()).clicked() {
+                self.search_focus = true;
+            }
             let mut hot = (false, false);
             if !self.query.is_empty() {
                 let cr = search_clear_rect(ui.ctx(), boxr);
@@ -1727,6 +1738,7 @@ impl LibView {
                 &format!("Type to search {} {noun}", fmt_int(total as i64)),
                 &[],
                 hot,
+                self.search_focus,
             );
         }
         txt(
@@ -2289,7 +2301,10 @@ impl LibView {
             let bw = format_mark_width(&st.ctx, "NO BASS", 10.0);
             // (not on a chord chart's song: a bassist plays from its lead sheet, and the backing's bass can be
             // turned down)
-            let chart = e.arrangements.iter().any(|a| a.name.eq_ignore_ascii_case("chords"));
+            let chart = e
+                .arrangements
+                .iter()
+                .any(|a| a.name.eq_ignore_ascii_case("chords"));
             if bass_input && !chart && bass_part(&e).is_none() && mx + bw <= c_song + tw + px(8.0) {
                 format_mark(&lp, "NO BASS", pos2(mx, cy + px(10.0)), 10.0);
             }
@@ -2946,32 +2961,34 @@ impl LibView {
         txt(
             &sp,
             "SongFu",
-            pos2(mark.max.x + px(12.0), centery(mark) - px(9.0)),
+            // (alone and centred by the mark; it moves up for "switch to light" while hovered)
+            pos2(
+                mark.max.x + px(12.0),
+                centery(mark) - if hot { px(9.0) } else { 0.0 },
+            ),
             17.0,
             th.text,
             800,
             Align2::LEFT_CENTER,
             None,
         );
-        let sub = if hot {
-            if theme::is_dark() {
+        if hot {
+            let sub = if theme::is_dark() {
                 "switch to light"
             } else {
                 "switch to dark"
-            }
-        } else {
-            "built on quickRS"
-        };
-        txt(
-            &sp,
-            sub,
-            pos2(mark.max.x + px(12.0), centery(mark) + px(11.0)),
-            12.0,
-            if hot { th.accent_ink } else { th.caption },
-            if hot { 700 } else { 500 },
-            Align2::LEFT_CENTER,
-            None,
-        );
+            };
+            txt(
+                &sp,
+                sub,
+                pos2(mark.max.x + px(12.0), centery(mark) + px(11.0)),
+                12.0,
+                th.accent_ink,
+                700,
+                Align2::LEFT_CENTER,
+                None,
+            );
+        }
         y = mark.max.y + px(15.0);
         let mut go: Option<View> = None;
         let mut new_pl = false;
@@ -3870,7 +3887,16 @@ pub fn search_clear_rect(ctx: &egui::Context, boxr: Rect) -> Rect {
 }
 
 /// The search field; `clear` is the Clear key's (hovered, pressed) while something is typed.
-pub fn draw_search(p: &Painter, boxr: Rect, query: &str, hint: &str, keys: &[&str], clear: (bool, bool)) {
+/// `focus`: the box was clicked, so its cursor blinks before the hint while nothing is typed yet.
+pub fn draw_search(
+    p: &Painter,
+    boxr: Rect,
+    query: &str,
+    hint: &str,
+    keys: &[&str],
+    clear: (bool, bool),
+    focus: bool,
+) {
     let th = t();
     paint::inset(p, boxr, None, 6.0, Fill::Base);
     if !query.is_empty() {
@@ -3934,15 +3960,22 @@ pub fn draw_search(p: &Painter, boxr: Rect, query: &str, hint: &str, keys: &[&st
         );
         text::caret(p, typed, x, bcy, 15.0, th.accent);
     } else {
+        // clicked: the cursor blinks where the typing will go, the hint just after it
+        let hx = if focus {
+            text::caret(p, Rect::NOTHING, x, bcy, 15.0, th.accent);
+            x + px(8.0)
+        } else {
+            x
+        };
         txt(
             p,
             hint,
-            pos2(x, bcy),
+            pos2(hx, bcy),
             15.0,
             th.caption,
             600,
             Align2::LEFT_CENTER,
-            Some(room),
+            Some(room - (hx - x)),
         );
     }
 }

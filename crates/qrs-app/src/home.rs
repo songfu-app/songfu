@@ -316,9 +316,11 @@ impl HomeView {
             &format!("Search {}", songs(total)),
             &["Ctrl", "F"],
             (false, false),
+            false,
         );
         if interact(ui, boxr, "home-search", Sense::click()).clicked() {
             lv.go(st, View::All);
+            lv.search_focus = true; // (so the search page opens with its cursor showing)
         }
         let Shelves {
             recent,
