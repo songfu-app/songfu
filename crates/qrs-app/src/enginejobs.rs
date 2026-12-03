@@ -948,7 +948,7 @@ fn this_computer() -> String {
         .and_then(|o| String::from_utf8(o.stdout).ok())
         .map(|s| s.trim().trim_end_matches(".local").to_string())
         .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "quickRS".into())
+        .unwrap_or_else(|| "SongFu".into())
 }
 
 /// Pair with the worker at `typed` ("spark", "192.168.1.20") using the code it shows. The token it gives goes

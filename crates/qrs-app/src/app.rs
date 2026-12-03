@@ -64,7 +64,7 @@ impl Args {
                 "--resume" => a.resume = it.next().map(PathBuf::from),
                 "-h" | "--help" => {
                     println!(
-                        "quickrs [--silent] [--play TITLE] [--gallery] [--screenshots DIR [--size WxH]] [--theme midnight|graphite|daylight] [--knobs amp|pedal|chrome|vintage]"
+                        "songfu [--silent] [--play TITLE] [--gallery] [--screenshots DIR [--size WxH]] [--theme midnight|graphite|daylight] [--knobs amp|pedal|chrome|vintage]"
                     );
                     std::process::exit(0);
                 }

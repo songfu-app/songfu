@@ -177,8 +177,8 @@ fn main() -> anyhow::Result<()> {
     };
     let mut viewport = egui::ViewportBuilder::default()
         .with_title("SongFu")
-        // (Linux: the desktop matches the window to quickrs.desktop, its name and icon, by this)
-        .with_app_id("quickrs")
+        // (Linux: the desktop matches the window to songfu.desktop, its name and icon, by this)
+        .with_app_id("songfu")
         .with_inner_size(size)
         .with_min_inner_size([980.0, 574.0])
         .with_icon(icon());
@@ -208,7 +208,7 @@ fn main() -> anyhow::Result<()> {
         opts.wgpu_options.surface.present_mode = eframe::egui_wgpu::wgpu::PresentMode::AutoNoVsync;
     }
     eframe::run_native(
-        "quickRS",
+        "SongFu",
         opts,
         Box::new(move |cc| Ok(Box::new(app::QuickRs::new(cc, args)))),
     )

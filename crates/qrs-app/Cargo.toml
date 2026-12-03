@@ -60,7 +60,8 @@ windows = { workspace = true, features = ["Win32_Foundation", "Win32_Graphics_Dw
 winresource = "0.1.34"
 
 [[bin]]
-name = "quickrs"
+# SongFu's program file (quickRS's is `quickrs`): the name macOS shows in the Dock for a build run as it is
+name = "songfu"
 path = "src/main.rs"
 
 [dev-dependencies]

@@ -1214,7 +1214,7 @@ impl NoteWidget {
         if !self.big {
             pil_text(
                 &p,
-                "quickRS",
+                "SongFu",
                 at(PAD + 2.0, PAD + 2.0),
                 Align2::LEFT_TOP,
                 st(14.0, 800, FG),

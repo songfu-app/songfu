@@ -14,12 +14,12 @@ use super::{SettingsView, caption_lines, snap};
 use crate::state::AppState;
 use crate::update::{self, Phase, Version};
 
-const BUG: &str = "Something wrong, or an idea? Report a bug opens a new issue on quickRS's GitHub page in your browser, with this version and your system filled in: say what happened and what you did just before. If quickRS crashed or showed an error, attach the log file (Show the log file). Nothing is sent without you.";
+const BUG: &str = "Something wrong, or an idea? Report a bug opens a new email to SongFu, with this version and your system filled in: say what happened and what you did just before. If SongFu crashed or showed an error, attach the log file (Show the log file). Nothing is sent without you.";
 
-const ABOUT: &str = "Update now downloads the new version from quickRS's GitHub releases, checks it against the \
+const ABOUT: &str = "Update now downloads the new version from songfu.app, checks it against the \
     release's SHA256SUMS.txt (a download that doesn't match is refused), puts the new program files in place of the \
-    old ones and starts quickRS again. Your keys, settings, scores, licks and song folders are never touched. If \
-    quickRS's folder can't be written to, the release page opens in your browser instead.";
+    old ones and starts SongFu again. Your keys, settings, scores, licks and song folders are never touched. If \
+    SongFu's folder can't be written to, the release page opens in your browser instead.";
 
 impl SettingsView {
     pub(super) fn draw_about(&mut self, ui: &mut Ui, st: &mut AppState, body: Rect) -> f32 {
@@ -35,7 +35,7 @@ impl SettingsView {
             ctx.request_repaint_after(std::time::Duration::from_millis(250));
         }
         let status = match &phase {
-            Phase::Idle => "Not checked since quickRS started".to_string(),
+            Phase::Idle => "Not checked since SongFu started".to_string(),
             other => update::describe(other),
         };
         let cap = Style::new(13.0, 500, th.caption);
@@ -57,7 +57,7 @@ impl SettingsView {
         );
         paint::card(&p, card, 24.0, false);
         let x = card.min.x + pad;
-        let mut y = self.heading(&p, "QUICKRS", x, card.min.y + pad, None, "", "");
+        let mut y = self.heading(&p, "SONGFU", x, card.min.y + pad, None, "", "");
         text::draw(
             &p,
             &format!("Version {}", Version::current()),
@@ -73,7 +73,7 @@ impl SettingsView {
             y,
             wd,
             "Check for updates on start",
-            "at most once a day, from quickRS's GitHub releases",
+            "at most once a day, from songfu.app",
             st.config.bool(update::KEY_CHECK, true),
             &format!("toggle:{}", update::KEY_CHECK),
             "md",

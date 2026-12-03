@@ -27,10 +27,13 @@ use std::time::Duration;
 
 use qrs_library::Config;
 
-/// The public repo's latest release (GitHub's API).
-pub const LATEST_API: &str = "https://api.github.com/repos/arpan2711/quickRS-player/releases/latest";
+/// SongFu's latest release, from songfu.app (the site's Worker answers in the shape of GitHub's release API; a 404
+/// is "no release yet"). Never quickRS's own repo: its releases would replace SongFu with quickRS.
+pub const LATEST_API: &str = "https://songfu.app/api/releases/latest";
 /// Its page, for when the app can't update itself.
-pub const RELEASES_PAGE: &str = "https://github.com/arpan2711/quickRS-player/releases/latest";
+pub const RELEASES_PAGE: &str = "https://songfu.app/download";
+/// The name on the window, the messages and the release files.
+pub const PRODUCT: &str = "SongFu";
 pub const SUMS_NAME: &str = "SHA256SUMS.txt";
 /// Automatic checks at most this often.
 const CHECK_EVERY_S: u64 = 24 * 3600;
@@ -212,11 +215,11 @@ impl Os {
     }
 }
 
-/// The zip a release has for this OS: `quickRS-<ver>-windows-x64.zip`, `quickRS-<ver>-macos-universal.zip`.
+/// The zip a release has for this OS: `SongFu-<ver>-windows-x64.zip`, `SongFu-<ver>-macos-universal.zip`.
 pub fn asset_name(version: &Version, os: Os) -> Option<String> {
     match os {
-        Os::Windows => Some(format!("quickRS-{version}-windows-x64.zip")),
-        Os::Mac => Some(format!("quickRS-{version}-macos-universal.zip")),
+        Os::Windows => Some(format!("{PRODUCT}-{version}-windows-x64.zip")),
+        Os::Mac => Some(format!("{PRODUCT}-{version}-macos-universal.zip")),
         Os::Other => None,
     }
 }
@@ -563,7 +566,7 @@ fn fetch(url: &str, progress: &dyn Fn(u64, Option<u64>)) -> Result<Vec<u8>, Stri
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_connect(Some(Duration::from_secs(10)))
         .timeout_global(Some(Duration::from_secs(15 * 60)))
-        .user_agent(format!("quickRS/{}", env!("CARGO_PKG_VERSION")))
+        .user_agent(format!("{PRODUCT}/{}", env!("CARGO_PKG_VERSION")))
         .build()
         .into();
     let resp = agent
@@ -576,9 +579,9 @@ fn fetch(url: &str, progress: &dyn Fn(u64, Option<u64>)) -> Result<Vec<u8>, Stri
         .map_err(|e| match e {
             ureq::Error::StatusCode(404) => "no release found".to_string(),
             ureq::Error::StatusCode(403) => {
-                "GitHub said not now (too many checks); try again later".to_string()
+                "the update server said not now (too many checks); try again later".to_string()
             }
-            e => format!("couldn't reach GitHub: {e}"),
+            e => format!("couldn't reach the update server: {e}"),
         })?;
     let total = resp.body().content_length();
     let mut reader = resp.into_body().into_with_config().limit(MAX_DOWNLOAD).reader();
@@ -704,35 +707,36 @@ pub fn wait_for_exit(pid: u32) {
     }
 }
 
-/// A new issue on the public repo (Settings > Updates > Report a bug; owner request, 2026-10-29).
-pub const ISSUES_NEW: &str = "https://github.com/arpan2711/quickRS-player/issues/new";
+/// A new email to SongFu (Settings > About > Report a bug): never an issue on quickRS's repo, which is not SongFu's
+/// to answer.
+pub const ISSUES_NEW: &str = "mailto:hello@songfu.app";
 
 /// The bug report's page: a new issue with the version and OS filled in and a short form to fill (nothing else from
 /// this computer: no paths, no device names).
 pub fn bug_report_url() -> String {
     let body = format!(
-        "**quickRS {}** on {} ({})
+        "SongFu {} on {} ({})
 
-**What happened**
-
-
-**What you did just before (song, part, keys pressed)**
+What happened:
 
 
-         **What you expected**
+What you did just before (song, part, keys pressed):
 
 
-**Your audio setup** (interface or cable, Settings > Sound: input / output)
+         What you expected:
 
 
-         If quickRS crashed or showed an error, please attach quickrs.log (Settings > About > Show the log file).",
+Your audio setup (interface or cable, Settings > Sound: input / output):
+
+
+         If SongFu crashed or showed an error, please attach quickrs.log (Settings > About > Show the log file).",
         Version::current(),
         std::env::consts::OS,
         std::env::consts::ARCH
     );
     format!(
-        "{ISSUES_NEW}?title={}&body={}",
-        url_encode("Bug: "),
+        "{ISSUES_NEW}?subject={}&body={}",
+        url_encode("SongFu bug: "),
         url_encode(&body)
     )
 }
@@ -992,13 +996,13 @@ pub fn describe(phase: &Phase) -> String {
     match phase {
         Phase::Idle => String::new(),
         Phase::Checking => "Checking for a newer version\u{2026}".into(),
-        Phase::UpToDate(latest) => format!("quickRS is up to date (the latest release is {latest})"),
-        Phase::Available(rel) => format!("quickRS {} is out", rel.version),
+        Phase::UpToDate(latest) => format!("{PRODUCT} is up to date (the latest release is {latest})"),
+        Phase::Available(rel) => format!("{PRODUCT} {} is out", rel.version),
         Phase::Downloading(n, total) => match total {
             Some(t) if *t > 0 => format!("Downloading\u{2026} {:.1} of {:.1} MB", mb(*n), mb(*t)),
             _ => format!("Downloading\u{2026} {:.1} MB", mb(*n)),
         },
-        Phase::Restart => "Installed: quickRS is starting again\u{2026}".into(),
+        Phase::Restart => format!("Installed: {PRODUCT} is starting again\u{2026}"),
         Phase::Browser => {
             "This folder can't be written to, so the release page is open in your browser: download it from there"
                 .into()
@@ -1028,8 +1032,8 @@ pub fn notice(ui: &eframe::egui::Ui, st: &mut crate::state::AppState, area: efra
         .filter(|_| !st.updater.manual && !st.updater.later);
     let offer = st.updater.offer(&st.config);
     let title = match (&offer, &installing) {
-        (Some(rel), _) => format!("quickRS {} is out", rel.version),
-        (None, Some(rel)) => format!("Updating to quickRS {}", rel.version),
+        (Some(rel), _) => format!("{PRODUCT} {} is out", rel.version),
+        (None, Some(rel)) => format!("Updating to {PRODUCT} {}", rel.version),
         _ => return,
     };
     let th = t();
@@ -1190,8 +1194,8 @@ mod tests {
             "draft": false,
             "prerelease": false,
             "assets": [
-                {"name": "quickRS-0.3.0-windows-x64.zip", "browser_download_url": "https://x/w.zip"},
-                {"name": "quickRS-0.3.0-macos-universal.zip", "browser_download_url": "https://x/m.zip"},
+                {"name": "SongFu-0.3.0-windows-x64.zip", "browser_download_url": "https://x/w.zip"},
+                {"name": "SongFu-0.3.0-macos-universal.zip", "browser_download_url": "https://x/m.zip"},
                 {"name": "SHA256SUMS.txt", "browser_download_url": "https://x/sums"},
             ]
         })
@@ -1219,16 +1223,16 @@ mod tests {
     fn sums_parse_and_mismatches_are_refused() {
         let zip = b"pretend zip".to_vec();
         let text = format!(
-            "# quickRS 0.3.0\n{}\n{} *quickRS-0.3.0-macos-universal.zip\n\nnot a line\n",
-            sums_line("quickRS-0.3.0-windows-x64.zip", &zip),
+            "# quickRS 0.3.0\n{}\n{} *SongFu-0.3.0-macos-universal.zip\n\nnot a line\n",
+            sums_line("SongFu-0.3.0-windows-x64.zip", &zip),
             "AB".repeat(32)
         );
         let sums = parse_sums(&text);
         assert_eq!(sums.len(), 2);
-        assert_eq!(sums["quickRS-0.3.0-macos-universal.zip"], "ab".repeat(32));
-        assert!(verify("quickRS-0.3.0-windows-x64.zip", &zip, &sums).is_ok());
-        assert!(verify("quickRS-0.3.0-windows-x64.zip", b"tampered", &sums).is_err());
-        assert!(verify("quickRS-0.3.0-macos-universal.zip", &zip, &sums).is_err());
+        assert_eq!(sums["SongFu-0.3.0-macos-universal.zip"], "ab".repeat(32));
+        assert!(verify("SongFu-0.3.0-windows-x64.zip", &zip, &sums).is_ok());
+        assert!(verify("SongFu-0.3.0-windows-x64.zip", b"tampered", &sums).is_err());
+        assert!(verify("SongFu-0.3.0-macos-universal.zip", &zip, &sums).is_err());
         assert!(verify("missing.zip", &zip, &sums).is_err());
         // (sha256 of "abc", the standard test vector)
         assert_eq!(
@@ -1441,7 +1445,7 @@ mod tests {
             page: RELEASES_PAGE.into(),
             assets: vec![
                 Asset {
-                    name: "quickRS-0.3.0-windows-x64.zip".into(),
+                    name: "SongFu-0.3.0-windows-x64.zip".into(),
                     url: zip_url.display().to_string(),
                 },
                 Asset {
@@ -1458,7 +1462,7 @@ mod tests {
         // a wrong sum: refused, nothing changed
         std::fs::write(
             &sums_path,
-            format!("{}  quickRS-0.3.0-windows-x64.zip\n", "0".repeat(64)),
+            format!("{}  SongFu-0.3.0-windows-x64.zip\n", "0".repeat(64)),
         )
         .unwrap();
         assert!(install_into(&rel(&zip_path), Os::Windows, &inst, &|_, _| {}).is_err());
@@ -1467,7 +1471,7 @@ mod tests {
             "old"
         );
         // the right one
-        std::fs::write(&sums_path, sums_line("quickRS-0.3.0-windows-x64.zip", &zip)).unwrap();
+        std::fs::write(&sums_path, sums_line("SongFu-0.3.0-windows-x64.zip", &zip)).unwrap();
         assert_eq!(
             install_into(&rel(&zip_path), Os::Windows, &inst, &|_, _| {}),
             Ok(Installed::Done)

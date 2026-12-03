@@ -32,7 +32,7 @@ version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 glibc=$(ldd --version 2>&1 | sed -n '1s/.* //p')
 echo "quickRS $version for Linux x86_64 (no default features, glibc $glibc)"
 
-bins=(quickrs quickrs-cli quickrs-convert)
+bins=(songfu quickrs-cli quickrs-convert)
 cargo build --release --no-default-features -p qrs-app -p qrs-cli -p qrs-convert
 
 out=dist/linux
@@ -49,15 +49,15 @@ done
 cat > "$app/quickrs.desktop" <<EOF
 [Desktop Entry]
 Type=Application
-Name=quickRS
+Name=SongFu
 GenericName=Guitar practice player
 Comment=Play your own RS2014 songs with your real guitar
-Exec=quickrs %f
+Exec=songfu %f
 Icon=quickrs
 Terminal=false
 Categories=AudioVideo;Audio;Music;Education;
 Keywords=guitar;bass;rocksmith;tab;practice;
-StartupWMClass=quickrs
+StartupWMClass=songfu
 X-AppImage-Version=$version
 EOF
 cp "$app/quickrs.desktop" "$app/usr/share/applications/quickrs.desktop"
@@ -77,7 +77,7 @@ here="$(dirname "$(readlink -f "$0")")"
 case "${1:-}" in
     cli) shift; exec "$here/usr/bin/quickrs-cli" "$@" ;;
     convert) shift; exec "$here/usr/bin/quickrs-convert" "$@" ;;
-    *) exec "$here/usr/bin/quickrs" "$@" ;;
+    *) exec "$here/usr/bin/songfu" "$@" ;;
 esac
 EOF
 chmod 755 "$app/AppRun"

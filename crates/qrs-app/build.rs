@@ -15,8 +15,8 @@ fn main() {
                 "FileDescription",
                 "SongFu: turn any song into a play-along lesson (built on quickRS)",
             )
-            .set("OriginalFilename", "quickrs.exe")
-            .set("InternalName", "quickrs");
+            .set("OriginalFilename", "songfu.exe")
+            .set("InternalName", "songfu");
         if let Err(e) = res.compile() {
             // no Windows SDK resource compiler: the exe works, just without its icon in Explorer
             println!("cargo:warning=the exe has no icon resource: {e}");

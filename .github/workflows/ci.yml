@@ -1,0 +1,91 @@
+# SongFu CI: the whole test suite on every push and pull request.
+# Rust: `cargo test --workspace` on Linux, macOS and Windows. Song engine: pytest through uv on Linux.
+# The repo is public, so GitHub Actions minutes (macOS and Windows included) cost nothing.
+name: ci
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  rust:
+    name: rust (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-2025]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rust (the toolchain in rust-toolchain.toml)
+        shell: bash
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustc --version
+
+      - name: Linux libraries (audio, MIDI, windowing, keychain)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config libasound2-dev libudev-dev libdbus-1-dev \
+            libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev \
+            libgl1-mesa-dev libclang-dev
+
+      - name: libclang for bindgen (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          dev="$(xcode-select -p)"
+          for d in "$dev/Toolchains/XcodeDefault.xctoolchain/usr/lib" "$dev/usr/lib" /Library/Developer/CommandLineTools/usr/lib; do
+            if [ -f "$d/libclang.dylib" ]; then echo "LIBCLANG_PATH=$d" >> "$GITHUB_ENV"; echo "libclang: $d"; exit 0; fi
+          done
+          echo "no libclang.dylib" >&2; exit 1
+
+      - name: libclang for bindgen (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          for d in "/c/Program Files/LLVM/bin" "/c/Program Files/LLVM/lib"; do
+            if [ -f "$d/libclang.dll" ]; then echo "LIBCLANG_PATH=$(cygpath -w "$d")" >> "$GITHUB_ENV"; echo "libclang: $d"; exit 0; fi
+          done
+          echo "no libclang.dll" >&2; exit 1
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Test
+        run: cargo test --workspace --no-fail-fast
+
+  engine:
+    name: song engine (pytest)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: engine
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: engine/uv.lock
+
+      - name: Install ffmpeg (tag and audio tests)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+
+      - name: Test
+        run: uv run --frozen pytest -q
