@@ -55,6 +55,20 @@ after a few seconds of playing. Click anywhere to jump there.
 
   ![A piano's two hands as one grand staff](../screenshots/grand-staff.png)
 
+* A song with a chord track (`harmony.json`: a [chord chart laid on the
+  recording](GETTING-SONGS.md#a-chart-on-a-recording) writes one) shows each
+  chord above the bar where it starts, on a line of its own at the top of the
+  row, over the tab and over the staff. The chord sounding now is lit. The
+  chords follow the song's pitch (`Shift+↑` / `Shift+↓`) and the instrument
+  the lead sheet writes for (*Concert*, *B♭*, *E♭*, *F*), as the lead sheet's
+  do. They are shown only, never scored. Settings (`F2`) > *Display* >
+  *Chords: over the bars* hides them; rows only get taller in songs that
+  have a chord track.
+
+  ![The song's chords over the tab](../screenshots/chord-track.png)
+
+  ![The song's chords over the staff](../screenshots/chord-track-staff.png)
+
 * `A` / `Shift+A` next or previous part; `1`-`6` pick one.
 * `Ctrl+↑` / `Ctrl+↓` harder or easier, like Rocksmith's difficulty.
 

@@ -24,6 +24,12 @@ pub const FOR: [(&str, &str, i32); 4] = [
 /// Bars a row.
 const PER_ROW: usize = 4;
 
+/// The half steps above concert pitch the chords are written at, for the instrument config.json names.
+pub fn for_semis(cfg: &qrs_library::config::Config) -> i32 {
+    let f = cfg.str(KEY_FOR, "C");
+    FOR.iter().find(|(k, _, _)| *k == f).map_or(0, |x| x.2)
+}
+
 pub struct Lead {
     pub part: ChordPart,
     /// Which of `FOR` the chords are written for.
@@ -277,6 +283,27 @@ impl super::PlayerView {
                 };
                 if let Some(d) = stepper(&format!("Key {tr}"), "key", 1) {
                     acts.push(format!("lead_key:{d}"));
+                }
+                // the chart taken off the recording (and the chords it wrote over the tab)
+                let label = "Remove chart";
+                let st_ = Style::new(13.0, 700, th.text_2);
+                let w = text::width(&ctx, label, st_) + px(18.0);
+                let r = Rect::from_min_size(pos2(tx, top - px(4.0)), vec2(w, px(26.0)));
+                let resp = interact(ui, r, "lead-remove", Sense::click());
+                paint::raised(
+                    &p,
+                    r,
+                    Some(9.0),
+                    if resp.hovered() { 3.0 } else { 1.5 },
+                    Fill::Base,
+                    0.0,
+                );
+                if resp.hovered() {
+                    ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                }
+                text::draw(&p, label, r.center(), Align2::CENTER_CENTER, st_, None);
+                if resp.clicked() {
+                    acts.push("lead_remove".into());
                 }
             }
         }

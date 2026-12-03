@@ -34,6 +34,8 @@ pub struct Loaded {
     pub key: Option<qrs_analysis::keyguess::Key>,
     /// The song's chord chart, when it has one (new in this fork).
     pub chords: Option<qrs_formats::ireal::ChordPart>,
+    /// The song's harmony track (feedpak `harmony.json`), drawn over the tab and the staff (new in this fork).
+    pub harmony: Option<qrs_formats::harmony::Harmony>,
 }
 
 pub struct Loading {
@@ -77,6 +79,7 @@ impl Loading {
                     // lyrics are a nice-to-have: never block the song on them
                     let lyrics = pkg.load_lyrics().unwrap_or_default();
                     let chords = pkg.chord_part();
+                    let harmony = pkg.harmony();
                     let mut audio_error = String::new();
                     // a stemmed feedpak: every stem (one that won't decode falls back to the single-stem path)
                     let mut stems = match (rate, qrs_formats::song_audio::song_stems(&mut pkg)) {
@@ -141,6 +144,7 @@ impl Loading {
                         audio_error,
                         key,
                         chords,
+                        harmony,
                     })
                 })();
                 let _ = tx.send(res);

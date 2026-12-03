@@ -176,13 +176,16 @@ impl Shots {
             ("31_results_practice", Page::PlayerAt("results_practice")),
             ("32_no_audio", Page::PlayerAt("no_audio")),
         ];
-        let own: [(&str, Page, ThemeName); 142] = [
+        let own: [(&str, Page, ThemeName); 144] = [
             // (new in this fork: the Keyboard tile on a piano's hand, and with keys held on a MIDI keyboard)
             ("13k_keys_tile", Page::PlayerAt("keys_tile"), mid),
             ("13k_keys_tile-midi", Page::PlayerAt("keys_tile_midi"), mid),
             // sight reading on the tab page (P44.1): notation over the tab, and notation only
             ("13p_tab_both", Page::PlayerAt("tab_both"), mid),
             ("13p_tab_staff", Page::PlayerAt("tab_staff"), mid),
+            // a chord chart's chords over the bars (the song's harmony track, new in this fork): tab, and staff
+            ("13q_tab_harmony", Page::PlayerAt("tab_harmony"), mid),
+            ("13q_tab_harmony_staff", Page::PlayerAt("tab_harmony_staff"), mid),
             // the tuner's faces (P48.3), one launch for all five
             ("12f_tuner_arc", Page::PlayerAt("tuner_face_arc"), mid),
             ("12f_tuner_needle", Page::PlayerAt("tuner_face_needle"), mid),

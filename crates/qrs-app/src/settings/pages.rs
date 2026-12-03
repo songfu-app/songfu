@@ -319,6 +319,20 @@ impl SettingsView {
             "",
             600,
         ) + px(12.0);
+        // (new in this fork: a song's harmony track, such as a chord chart laid on a recording writes, over the bars)
+        y2 += self.switch_row(
+            ui,
+            x2,
+            y2,
+            wd2,
+            "Chords: over the bars",
+            "the song's chord track, on the tab and the staff",
+            st.config.bool("tab_harmony", true),
+            "toggle:tab_harmony",
+            "sm",
+            "",
+            600,
+        ) + px(12.0);
         // the note widget window (on the Audio page before P35.3)
         y2 += self.switch_row(
             ui,
