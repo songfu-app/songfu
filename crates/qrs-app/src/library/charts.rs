@@ -29,6 +29,17 @@ const MAX_PAGE: u64 = 8 << 20;
 pub const INTO: &str = "Chord charts";
 /// How many times the form is played when a chart doesn't say.
 pub const CHORUSES: u32 = 3;
+/// iReal Pro's own page of playlists, offered to browse when the panel opens.
+pub const ESSENTIAL: &str = "https://www.irealpro.com/main-playlists/";
+/// The playlists on that page (name as the page and its links give it, songs, what is in it), checked 2026-12-02.
+pub const LISTS: [(&str, usize, &str); 6] = [
+    ("Jazz 1460", 1460, "Jazz standards"),
+    ("Brazilian 220", 220, "Bossa nova, samba and choro"),
+    ("Latin 50", 50, "Latin jazz and salsa"),
+    ("Blues 50", 54, "Blues in many keys and feels"),
+    ("Pop 400", 403, "Pop and rock songs"),
+    ("Country 50", 50, "Country songs"),
+];
 
 /// Where reading what was given is.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -55,6 +66,12 @@ pub struct Charts {
     pub refused: usize,
     /// Where the charts go (the songs folder's `Chord charts`), to say which are there already.
     pub into: Option<std::path::PathBuf>,
+    /// The playlist being browsed (one of `LISTS`), when one was picked from the list.
+    pub browsing: Option<String>,
+    /// The playlist lit in the list to browse.
+    pub list_sel: usize,
+    /// Where iReal Pro's page is kept once fetched, so it is fetched only once.
+    pub saved: Option<std::path::PathBuf>,
 }
 
 impl Charts {
@@ -67,7 +84,53 @@ impl Charts {
             top: 0,
             refused: 0,
             into,
+            browsing: None,
+            list_sel: 0,
+            saved: None,
         }
+    }
+
+    /// Show one of iReal Pro's playlists: from the page kept on disk, else fetched once (off the UI thread) and kept.
+    pub fn browse(&mut self, name: &str, ctx: egui::Context) {
+        self.browsing = Some(name.to_string());
+        self.query.clear();
+        self.picked.clear();
+        self.sel = 0;
+        self.top = 0;
+        self.refused = 0;
+        let name = name.to_string();
+        if let Some(text_) = self.saved.as_ref().and_then(|f| std::fs::read_to_string(f).ok()) {
+            *self.load.lock().unwrap_or_else(|e| e.into_inner()) = one_list(ireal::read_links(&text_), &name);
+            return;
+        }
+        *self.load.lock().unwrap_or_else(|e| e.into_inner()) = Load::Fetching(ESSENTIAL.to_string());
+        let (slot, saved) = (self.load.clone(), self.saved.clone());
+        std::thread::spawn(move || {
+            let got = match fetch_text(ESSENTIAL) {
+                Ok(body) => {
+                    let lists = ireal::read_links(&body);
+                    if !lists.is_empty()
+                        && let Some(f) = &saved
+                    {
+                        let _ = f.parent().map(std::fs::create_dir_all);
+                        let _ = std::fs::write(f, &body);
+                    }
+                    one_list(lists, &name)
+                }
+                Err(e) => Load::Failed(e),
+            };
+            *slot.lock().unwrap_or_else(|e| e.into_inner()) = got;
+            ctx.request_repaint();
+        });
+    }
+
+    /// Back to the list of playlists.
+    pub fn back(&mut self) {
+        self.browsing = None;
+        self.query.clear();
+        self.picked.clear();
+        self.refused = 0;
+        *self.load.lock().unwrap_or_else(|e| e.into_inner()) = Load::Idle;
     }
 
     fn state(&self) -> Load {
@@ -119,6 +182,18 @@ impl Charts {
     }
 }
 
+/// One playlist's songs from those read off a page, by its name.
+fn one_list(lists: Vec<Playlist>, name: &str) -> Load {
+    let lists: Vec<Playlist> = lists
+        .into_iter()
+        .filter(|l| l.name.as_deref() == Some(name))
+        .collect();
+    if lists.is_empty() {
+        return Load::Failed(format!("iReal Pro's page has no playlist called {name} any more"));
+    }
+    Load::Found(flatten(lists))
+}
+
 fn flatten(lists: Vec<Playlist>) -> Vec<(Chart, Option<String>)> {
     lists
         .into_iter()
@@ -137,6 +212,15 @@ pub fn is_address(s: &str) -> bool {
 
 /// Fetch one page and read its links (none followed). Blocks: call it off the UI thread.
 pub fn fetch_page(url: &str) -> Result<Vec<Playlist>, String> {
+    let lists = ireal::read_links(&fetch_text(url)?);
+    if lists.is_empty() {
+        return Err("that page has no iReal Pro links on it".into());
+    }
+    Ok(lists)
+}
+
+/// Fetch one page's text, with an honest client name. Blocks: call it off the UI thread.
+fn fetch_text(url: &str) -> Result<String, String> {
     use std::io::Read;
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_connect(Some(Duration::from_secs(15)))
@@ -158,11 +242,7 @@ pub fn fetch_page(url: &str) -> Result<Vec<Playlist>, String> {
         .reader()
         .read_to_string(&mut body)
         .map_err(|e| format!("the page couldn't be read ({e})"))?;
-    let lists = ireal::read_links(&body);
-    if lists.is_empty() {
-        return Err("that page has no iReal Pro links on it".into());
-    }
-    Ok(lists)
+    Ok(body)
 }
 
 /// A one-line description of a chart: "John Coltrane  ·  Medium Up Swing  ·  F".
@@ -203,6 +283,7 @@ impl LibView {
     pub fn open_charts(&mut self, st: &mut AppState, text_: Option<&str>) {
         let into = crate::addsong::songs_dir(st).ok().map(|d| d.join(INTO));
         let mut c = Charts::new(into);
+        c.saved = Some(st.data.root.join("ireal").join("main-playlists.html"));
         if let Some(t_) = text_ {
             c.take_text(t_);
         }
@@ -218,6 +299,10 @@ impl LibView {
             _ => {
                 let q = c.query.trim().to_string();
                 if q.is_empty() {
+                    if c.browsing.is_none() {
+                        let name = LISTS[c.list_sel.min(LISTS.len() - 1)].0;
+                        c.browse(name, st.ctx.clone());
+                    }
                     return;
                 }
                 if is_address(&q) {
@@ -316,11 +401,16 @@ impl LibView {
                 ..
             } => {
                 let n = c.shown().len();
+                let lists_up = matches!(c.state(), Load::Idle) && c.query.is_empty() && c.browsing.is_none();
                 match key {
+                    Key::Backspace if c.query.is_empty() && c.browsing.is_some() => c.back(),
                     Key::Backspace => {
                         c.query.pop();
                     }
+                    Key::Escape if c.browsing.is_some() => c.back(),
                     Key::Escape => self.charts = None,
+                    Key::ArrowDown if lists_up => c.list_sel = (c.list_sel + 1).min(LISTS.len() - 1),
+                    Key::ArrowUp if lists_up => c.list_sel = c.list_sel.saturating_sub(1),
                     Key::ArrowDown if n > 0 => c.sel = (c.sel + 1).min(n - 1),
                     Key::ArrowUp if n > 0 => c.sel = c.sel.saturating_sub(1),
                     Key::Space if found && c.query.is_empty() => {
@@ -371,9 +461,13 @@ impl LibView {
         let (x, wd) = (panel.min.x + pad, pw - 2.0 * pad);
         let state = c.state();
         let found = matches!(state, Load::Found(_));
+        let title = match &c.browsing {
+            Some(name) => format!("Add chord charts  \u{203a}  {name}"),
+            None => "Add chord charts".to_string(),
+        };
         txt(
             &p,
-            "Add chord charts",
+            &title,
             pos2(x, panel.min.y + pad),
             22.0,
             th.text,
@@ -412,7 +506,7 @@ impl LibView {
         let hint = if found {
             "words to narrow the list: a title, a composer, a style"
         } else {
-            "paste iReal Pro links, or a page's address, and press Enter"
+            "paste iReal Pro links or a page's address, or pick a playlist below"
         };
         let typed = if c.query.is_empty() {
             txt(
@@ -467,8 +561,9 @@ impl LibView {
             ly
         };
         let mut clicked: Option<(usize, bool)> = None;
+        let mut open_list: Option<&str> = None;
         match &state {
-            Load::Idle => {
+            Load::Idle if !c.query.is_empty() => {
                 lines(
                     "Paste one or more iReal Pro links (irealb:// or irealbook://), a playlist's link, or the address of \
                      a page that has them: only that page is read, and none of its links is followed. Or drop a saved \
@@ -476,6 +571,63 @@ impl LibView {
                     th.caption,
                     500,
                 );
+            }
+            Load::Idle => {
+                // iReal Pro's own playlists, to browse
+                txt(
+                    &p,
+                    "iReal Pro's Essential Playlists",
+                    pos2(list.min.x + px(24.0), list.min.y + px(14.0)),
+                    13.0,
+                    th.caption,
+                    700,
+                    Align2::LEFT_TOP,
+                    None,
+                );
+                let top = list.min.y + px(40.0);
+                for (k, (name, songs, what)) in LISTS.iter().enumerate() {
+                    let r = Rect::from_min_size(
+                        pos2(list.min.x + px(8.0), top + k as f32 * row_h),
+                        vec2(wd - px(16.0), row_h - px(4.0)),
+                    );
+                    let resp = interact(ui, r, ("chart-list", k), Sense::click());
+                    let on = k == c.list_sel;
+                    if on {
+                        paint::raised(&p, r, Some(14.0), 4.0, Fill::Base, 0.0);
+                    } else if resp.hovered() {
+                        paint::raised(&p, r, Some(14.0), 2.0, Fill::Base, 0.0);
+                    }
+                    if resp.hovered() {
+                        ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                    }
+                    if resp.clicked() {
+                        c.list_sel = k;
+                        open_list = Some(name);
+                    }
+                    let mid = centery(r) + px(1.0);
+                    let tx = r.min.x + px(20.0);
+                    txt(
+                        &p,
+                        name,
+                        pos2(tx, mid),
+                        15.0,
+                        if on { th.accent_ink } else { th.text },
+                        800,
+                        Align2::LEFT_BOTTOM,
+                        Some(r.width() * 0.6),
+                    );
+                    txt(&p, what, pos2(tx, mid), 13.0, th.caption, 500, Align2::LEFT_TOP, Some(r.width() * 0.6));
+                    txt(
+                        &p,
+                        &format!("{songs} songs  \u{203a}"),
+                        pos2(r.max.x - px(16.0), centery(r)),
+                        13.0,
+                        th.caption,
+                        600,
+                        Align2::RIGHT_CENTER,
+                        None,
+                    );
+                }
             }
             Load::Fetching(url) => {
                 lines(&format!("Reading {url}\u{2026}"), th.caption, 500);
@@ -543,7 +695,7 @@ impl LibView {
                     );
                     txt(
                         &p,
-                        &about(chart, list_name.as_deref()),
+                        &about(chart, if c.browsing.is_some() { None } else { list_name.as_deref() }),
                         pos2(tx, mid),
                         13.0,
                         th.caption,
@@ -600,7 +752,10 @@ impl LibView {
             r: Some(14.0),
             ..Default::default()
         };
-        let yes = if !found {
+        let lists_up = matches!(state, Load::Idle) && c.query.is_empty() && c.browsing.is_none();
+        let yes = if lists_up {
+            "Open".to_string()
+        } else if !found {
             "Read".to_string()
         } else if c.picked.is_empty() {
             "Add this one".to_string()
@@ -608,15 +763,18 @@ impl LibView {
             format!("Add {}", c.picked.len())
         };
         let ow = button_width(&ctx, &yes, "Enter", 14.0, false);
-        let cw = button_width(&ctx, "Close", "Esc", 14.0, false);
+        let no = if c.browsing.is_some() { "Back" } else { "Close" };
+        let cw = button_width(&ctx, no, "Esc", 14.0, false);
         let ok = Rect::from_min_size(pos2(panel.max.x - pad - ow, by), vec2(ow, px(48.0)));
         let cancel = Rect::from_min_size(pos2(ok.min.x - px(12.0) - cw, by), vec2(cw, px(48.0)));
         let mut act: Option<&str> = None;
-        if button(ui, cancel, "charts-no", "Close", "Esc", style).clicked() {
+        if button(ui, cancel, "charts-no", no, "Esc", style).clicked() {
             act = Some("no");
         }
         let can = if found {
             !shown.is_empty()
+        } else if lists_up {
+            true
         } else {
             !c.query.trim().is_empty()
         };
@@ -644,6 +802,8 @@ impl LibView {
             )
         } else if found {
             "Each becomes a song in Chord charts, in your songs folder".to_string()
+        } else if lists_up {
+            "From irealpro.com/main-playlists, read once and kept".to_string()
         } else {
             String::new()
         };
@@ -658,6 +818,12 @@ impl LibView {
             Some(cancel.min.x - x - px(12.0)),
         );
         // -- what was clicked
+        if let Some(name) = open_list {
+            if let Some(c) = &mut self.charts {
+                c.browse(name, ctx.clone());
+            }
+            return;
+        }
         if let Some((k, double)) = clicked {
             if let Some(c) = &mut self.charts {
                 c.sel = k;
@@ -675,7 +841,10 @@ impl LibView {
         }
         match act {
             Some("yes") => self.charts_enter(st),
-            Some("no") => self.charts = None,
+            Some("no") => match &mut self.charts {
+                Some(c) if c.browsing.is_some() => c.back(),
+                _ => self.charts = None,
+            },
             _ if outside => self.charts = None,
             _ => {}
         }
@@ -727,6 +896,9 @@ pub fn staged(what: &str) -> Charts {
         c.picked.extend([0, 2]);
         c.sel = 2;
     }
+    if what == "browse" {
+        c.browsing = Some("Made-up Set".into());
+    }
     c
 }
 
@@ -758,6 +930,37 @@ mod tests {
         // text with no links isn't taken
         assert!(!Charts::new(None).take_text("just some words"));
         assert!(is_address(" https://www.irealpro.com/main-playlists/ ") && !is_address("irealb://x"));
+    }
+
+    #[test]
+    fn a_playlist_is_browsed_from_the_kept_page_without_a_fetch() {
+        let dir = std::env::temp_dir().join(format!("qrs-browse-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let page = dir.join("main-playlists.html");
+        // two playlists on the kept page, made up for the test
+        std::fs::write(
+            &page,
+            "<a href=\"irealbook://Made Up One=Tester Ann=Ballad=C=n=[T44C^7 |A-7 |D-7 |G7 Z=Made Up Two=Tester Bo=Bossa Nova=F=n=[T44F^7 |G-7 C7 Z=Two Set\">a</a>\
+             <a href=\"irealbook://Made Up Three=Tester Cy=Waltz=Bb=n=[T34Bb^7 |Eb7 Z=Other Set\">b</a>",
+        )
+        .unwrap();
+        let mut c = Charts::new(None);
+        c.saved = Some(page);
+        c.browse("Two Set", egui::Context::default());
+        // read from disk at once: no fetch was started
+        assert_eq!(
+            c.shown().iter().map(|x| x.1.title.as_str()).collect::<Vec<_>>(),
+            ["Made Up One", "Made Up Two"]
+        );
+        assert_eq!(c.browsing.as_deref(), Some("Two Set"));
+        c.query = "bossa".into();
+        assert_eq!(c.shown().len(), 1);
+        c.back();
+        assert!(c.browsing.is_none() && c.query.is_empty() && c.state() == Load::Idle);
+        c.browse("No Such Set", egui::Context::default());
+        assert!(matches!(c.state(), Load::Failed(_)));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

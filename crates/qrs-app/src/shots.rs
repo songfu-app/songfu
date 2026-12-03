@@ -789,6 +789,7 @@ impl Shots {
             ("72i_charts_empty", Page::Library),
             ("72i_charts_list", Page::Library),
             ("72i_charts_picked", Page::Library),
+            ("72i_charts_browse", Page::Library),
             ("71e_engine_models", Page::Settings("library_rec")),
             ("71e_engine_models-ask", Page::Settings("library_rec")),
         ] {
