@@ -1,0 +1,17 @@
+[package]
+name = "qrs-instrument"
+description = "What the player plays: instrument kinds and families, each family's setup steps, wording, note source and review"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+# Each family can be left out of a build. The app also hides a family at run time (`Families`).
+[features]
+default = ["strings", "keys", "mic"]
+strings = []
+keys = []
+mic = []
