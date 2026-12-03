@@ -495,7 +495,7 @@ The model is chosen on the Models card (*WRITING THE NOTES*):
   type its address in the box under its row, like
   `http://192.168.1.20:8222`, and *Save* (or Enter). It is kept in
   config.json as `muscriptor_url`. A whole song takes it about two minutes
-  on a GB10.
+  on a GB10. More about it, its scores and its limits: [MUSCRIPTOR.md](MUSCRIPTOR.md).
 
 Each part records the model that wrote it and its licence.
 
