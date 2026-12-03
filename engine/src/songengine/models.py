@@ -53,7 +53,7 @@ MODELS: list[dict[str, Any]] = [
         "commercial": True,
         "default": True,
         "needs": "basic_pitch",
-        "about": "Notes from the bass, guitar and piano stems. About 13 seconds a song on a processor. On Nate's "
+        "about": "Notes from the bass, guitar and piano stems. About 13 seconds a song on a processor. Against hand-made "
         "charts it found about a third of the notes right.",
     },
     {
@@ -68,7 +68,7 @@ MODELS: list[dict[str, Any]] = [
         "default": False,
         "needs": "yourmt3",
         "about": "Notes from the bass, guitar and piano stems by a model trained on many instruments. Fetched the "
-        "first time (about 560 MB). On Nate's charts it found fewer notes right than Basic Pitch on bass and guitar.",
+        "first time (about 560 MB). Against hand-made charts it found fewer notes right than Basic Pitch on bass and guitar.",
     },
     {
         "step": "notes",
@@ -79,8 +79,8 @@ MODELS: list[dict[str, Any]] = [
         "default": False,
         "needs": "muscriptor_server",
         "terms": "MuScriptor's licence allows personal, non-commercial use only. Its notes are for your own practice.",
-        "about": "Notes from a MuScriptor server you run (its address is asked for). On Nate's charts it found about "
-        "twice as many notes right as Basic Pitch.",
+        "about": "Notes from a MuScriptor server you run (its address is asked for). Against hand-made charts it found "
+        "about twice as many notes right as Basic Pitch.",
     },
 ]
 

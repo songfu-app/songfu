@@ -11,7 +11,7 @@ Nothing is sent: it is a download, like Demucs's weights. The Python packages th
 extra (`uv sync --extra yourmt3`).
 
 YourMT3+ names an instrument for every note (a General MIDI program). On a stem it often names the wrong one: on
-the bass stems of three of Nate's songs it called most bass notes strings or guitar, so keeping only its bass notes
+the bass stems of three test songs it called most bass notes strings or guitar, so keeping only its bass notes
 scored 0.01 to 0.23 against the charts (F-measure), and keeping all of them 0.10 to 0.35 (2026-12-03). So every
 note it hears in a stem is kept, except drums and singing (a voice's bleed); the part's own range does the rest.
 """
