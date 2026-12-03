@@ -11,5 +11,6 @@ workspace = true
 
 [dependencies]
 qrs-formats.workspace = true
+qrs-instrument.workspace = true
 realfft.workspace = true
 serde_json.workspace = true

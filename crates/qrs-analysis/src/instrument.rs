@@ -152,6 +152,22 @@ impl Instrument {
         }
     }
 
+    /// The strings instrument for a kind picked on the instrument page (`qrs_instrument`); none for keys and mic.
+    pub fn from_kind(k: qrs_instrument::Kind) -> Option<Instrument> {
+        use qrs_instrument::Kind;
+        match k {
+            Kind::Guitar => Some(Instrument::Guitar),
+            Kind::Bass => Some(Instrument::Bass),
+            Kind::Bass5 => Some(Instrument::Bass5),
+            _ => None,
+        }
+    }
+
+    /// Its kind on the instrument page.
+    pub fn kind(self) -> qrs_instrument::Kind {
+        qrs_instrument::Kind::parse(self.key())
+    }
+
     /// Open strings with one more on a 5-string: a part's open strings (low to high) with a low B (a fourth under
     /// its lowest) added when the instrument has five strings and the part four.
     pub fn strings_for(self, part_opens: &[i32]) -> Vec<i32> {
@@ -219,6 +235,10 @@ mod tests {
         );
         assert_eq!(Instrument::Guitar.pitch_window(48000), 4096);
         assert_eq!(Instrument::Bass.pitch_window(48000), 8192);
+        for i in Instrument::ALL {
+            assert_eq!(Instrument::from_kind(i.kind()), Some(i));
+        }
+        assert_eq!(Instrument::from_kind(qrs_instrument::Kind::Piano), None);
     }
 
     /// A guitar reads exactly as before (the same function, the same numbers, bit for bit).

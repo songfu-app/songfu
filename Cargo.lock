@@ -3363,6 +3363,7 @@ name = "qrs-analysis"
 version = "0.5.6"
 dependencies = [
  "qrs-formats",
+ "qrs-instrument",
  "realfft",
  "serde_json",
 ]
@@ -3461,6 +3462,10 @@ dependencies = [
  "tempfile",
  "zip",
 ]
+
+[[package]]
+name = "qrs-instrument"
+version = "0.5.6"
 
 [[package]]
 name = "qrs-library"
