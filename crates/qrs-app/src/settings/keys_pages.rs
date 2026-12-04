@@ -40,6 +40,9 @@ pub(super) fn devices(st: &AppState, staged: bool) -> Vec<String> {
     }
 }
 
+/// The on-screen keyboard's height in every piano setup step, so it stays the same size from step to step.
+const KEYS_H: f32 = 120.0;
+
 /// A piano keyboard from `lo` to `hi` in `bed`, each key in `lit` lit in its colour, a small word under the keys in
 /// `marks` ("lowest", "highest").
 pub(super) fn draw_keys(
@@ -244,7 +247,7 @@ impl SettingsView {
         let held: Vec<u8> = if staged { vec![60, 64, 67] } else { st.midi.held() };
         let heard = if staged { Some(60) } else { heard };
         let range = played::range(&st.config);
-        let kb_h = px(120.0);
+        let kb_h = px(KEYS_H);
         let card_h = (pad + Self::h_heading(&ctx) + px(64.0) + kb_h + px(40.0) + pad).min(area.height());
         let card = Rect::from_min_size(area.min, vec2(area.width(), card_h));
         paint::card(&p, card, 24.0, false);
@@ -298,7 +301,7 @@ impl SettingsView {
         let p = ui.painter().clone();
         let ctx = ui.ctx().clone();
         let pad = px(20.0);
-        let kb_h = px(110.0);
+        let kb_h = px(KEYS_H);
         let card_h = (pad + Self::h_heading(&ctx) + px(70.0) + kb_h + px(44.0) + pad).min(area.height());
         let card = Rect::from_min_size(area.min, vec2(area.width(), card_h));
         paint::card(&p, card, 24.0, false);
