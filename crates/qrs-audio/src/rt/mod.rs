@@ -3,8 +3,8 @@
 //! - `InputSide` (input callback): channel pick, meters, the capture ring, onset detection, the tone, and the
 //!   guitar handed to the output for monitoring.
 //! - `OutputSide` (output callback): the song transport (normal or slowed-down buffer), preview clips, the guitar
-//!   monitor (same callback in duplex mode, or through a drift-corrected cushion from another device), a soft
-//!   limiter, and the song clock.
+//!   monitor (same callback in duplex mode, or through a drift-corrected cushion from another device), the keys
+//!   played on a MIDI keyboard (`keys`), a soft limiter, and the song clock.
 //!
 //! Rules: no allocation, no locks, no I/O, no logging. Commands come in through lock-free queues; buffers that are
 //! replaced leave through a "trash" queue so they're freed elsewhere. State for other threads is published in
@@ -12,6 +12,7 @@
 
 pub mod input;
 pub mod jam;
+pub mod keys;
 pub mod onset;
 pub mod output;
 pub mod record;
@@ -296,6 +297,11 @@ pub enum OutCmd {
     Jam(jam::JamCmd),
     /// Copy what's played into this record tap (None: stop).
     Record(Option<Arc<record::RecordTap>>),
+    /// The synthesizer the played keys sound through (None: they are silent).
+    KeysSynth(Option<Box<rustysynth::Synthesizer>>),
+    /// A message from the MIDI keyboard for it: (command, first data byte, second).
+    Key(u8, u8, u8),
+    KeysGain(f32),
 }
 
 /// Commands for the input side.
@@ -331,6 +337,7 @@ pub enum Trash {
     LoopStore(Box<jam::LoopStore>),
     Rewind(Arc<rewind::RewindRing>),
     Record(Arc<record::RecordTap>),
+    KeysSynth(Box<rustysynth::Synthesizer>),
 }
 
 /// Hand something to the trash queue without ever freeing it here (if the queue is full, leak it).

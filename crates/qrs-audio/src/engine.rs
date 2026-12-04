@@ -127,6 +127,9 @@ struct Persist {
     onset_bass: bool,
     tone: ToneSpec,
     jam: JamPersist,
+    /// The sound set the played keys sound through (a synthesizer is made of it for each output opened).
+    keys_font: Option<Arc<rustysynth::SoundFont>>,
+    keys_gain: f32,
 }
 
 impl Default for Persist {
@@ -144,6 +147,8 @@ impl Default for Persist {
             onset_bass: false,
             tone: ToneSpec::AsIs,
             jam: JamPersist::default(),
+            keys_font: None,
+            keys_gain: 0.8,
         }
     }
 }
@@ -220,6 +225,19 @@ impl Ctl {
         self.out_tx = tx;
         if self.out_tx.is_some() {
             self.resend_jam();
+            self.resend_keys();
+        }
+    }
+
+    /// A new output side has no synthesizer for the played keys: make it one at its rate.
+    fn resend_keys(&mut self) {
+        let synth = self
+            .persist
+            .keys_font
+            .as_ref()
+            .and_then(|f| crate::rt::keys::make_synth(f, self.rate));
+        if let (Some(s), Some(tx)) = (synth, self.out_tx.as_mut()) {
+            let _ = tx.push(OutCmd::KeysSynth(Some(s)));
         }
     }
 
@@ -395,6 +413,25 @@ pub enum PreviewState {
     Playing,
     /// Finished, stopped or replaced.
     Over,
+}
+
+/// The way in for a MIDI keyboard's messages, for the thread that reads them (`Engine::keys_port`).
+#[derive(Clone)]
+pub struct KeysPort(Arc<Inner>);
+
+impl KeysPort {
+    /// A key down or up, or a controller, on its way to the played keys' synthesizer: heard in the next block of
+    /// output. Never waits: while a device is being opened (the only time the queue is held for long) there is no
+    /// output to play it, and the message is dropped. Returns whether it was handed on.
+    pub fn send(&self, cmd: u8, d1: u8, d2: u8) -> bool {
+        match self.0.ctl.try_lock() {
+            Some(mut c) => c
+                .out_tx
+                .as_mut()
+                .is_some_and(|tx| tx.push(OutCmd::Key(cmd, d1, d2)).is_ok()),
+            None => false,
+        }
+    }
 }
 
 pub struct Engine {
@@ -684,6 +721,42 @@ impl Engine {
 
     pub fn song_gain(&self) -> f32 {
         self.inner.ctl.lock().persist.song_gain
+    }
+
+    /// The keys played on a MIDI keyboard sound through `set`'s piano from now on (None: they make no sound here).
+    /// The synthesizer is made here, off the audio thread; the one before it goes with its ringing notes.
+    pub fn set_keys_sound(&self, set: Option<&crate::gm::SoundSet>) {
+        let font = set.map(|s| s.font().clone());
+        let rate = self.rate();
+        let synth = font.as_ref().and_then(|f| crate::rt::keys::make_synth(f, rate));
+        let mut c = self.inner.ctl.lock();
+        c.persist.keys_font = font;
+        if c.rate != rate {
+            // (the output was reopened meanwhile, at another rate)
+            c.resend_keys();
+        } else if let Some(tx) = c.out_tx.as_mut() {
+            let _ = tx.push(OutCmd::KeysSynth(synth));
+        }
+    }
+
+    /// The played keys have a sound set to sound through.
+    pub fn keys_sound_set(&self) -> bool {
+        self.inner.ctl.lock().persist.keys_font.is_some()
+    }
+
+    /// How loud the played keys are (1.0: as the sound set plays them).
+    pub fn set_keys_gain(&self, g: f32) {
+        self.inner.ctl.lock().persist.keys_gain = g;
+        self.out(OutCmd::KeysGain(g));
+    }
+
+    pub fn keys_gain(&self) -> f32 {
+        self.inner.ctl.lock().persist.keys_gain
+    }
+
+    /// Where the MIDI reader hands the keyboard's messages in (it outlives a change of devices).
+    pub fn keys_port(&self) -> KeysPort {
+        KeysPort(self.inner.clone())
     }
 
     pub fn set_guitar_gain(&self, g: f32) {
@@ -1333,6 +1406,7 @@ fn output_state(inner: &Arc<Inner>, c: &Ctl) -> OutputState {
         song_gain: c.persist.song_gain,
         guitar_gain: c.persist.guitar_gain,
         monitor: c.persist.monitor,
+        keys_gain: c.persist.keys_gain,
     }
 }
 

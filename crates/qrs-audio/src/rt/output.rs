@@ -166,6 +166,8 @@ pub struct OutputState {
     pub song_gain: f32,
     pub guitar_gain: f32,
     pub monitor: bool,
+    /// How loud the played keys are.
+    pub keys_gain: f32,
 }
 
 impl Default for OutputState {
@@ -179,6 +181,7 @@ impl Default for OutputState {
             song_gain: 0.8,
             guitar_gain: 0.8,
             monitor: true,
+            keys_gain: 0.8,
         }
     }
 }
@@ -218,6 +221,8 @@ pub struct OutputSide {
     pub guitar_delay: u64,
     /// The metronome, drums, backing, looper and Rewind.
     jam: Jam,
+    /// The keys played on a MIDI keyboard.
+    keys: super::keys::LiveKeys,
     /// The record tap (P23.9): what's heard, written after the limiter.
     record: Option<Arc<super::record::RecordTap>>,
     rec: Vec<f32>,
@@ -260,6 +265,7 @@ impl OutputSide {
             extra_latency: 0.0,
             guitar_delay: 0,
             jam: Jam::new(rate, max_block.max(64)),
+            keys: super::keys::LiveKeys::new(max_block.max(64), state.keys_gain),
             record: None,
             rec: vec![0.0; max_block.max(64) * 2],
             mix: vec![0.0; max_block.max(64) * 2],
@@ -390,6 +396,13 @@ impl OutputSide {
                         discard(&mut self.trash, Trash::Record(old));
                     }
                 }
+                OutCmd::KeysSynth(s) => {
+                    if let Some(old) = self.keys.set_synth(s) {
+                        discard(&mut self.trash, Trash::KeysSynth(old));
+                    }
+                }
+                OutCmd::Key(cmd, d1, d2) => self.keys.message(cmd, d1, d2),
+                OutCmd::KeysGain(g) => self.keys.set_gain(g),
                 OutCmd::StopPreview { now } => {
                     if now {
                         for old in [self.preview.take(), self.preview_old.take()]
@@ -624,6 +637,8 @@ impl OutputSide {
             &sh.jam,
             &mut self.trash,
         );
+        // the keys played on a MIDI keyboard (heard and recorded like the song: they are made here)
+        self.keys.mix(&mut self.mix[..2 * frames], frames);
         let (gg0, gstep) = self.guitar_gain.block(frames);
         if have_guitar && self.monitor_on {
             for i in 0..frames {
