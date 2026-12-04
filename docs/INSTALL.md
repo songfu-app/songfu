@@ -28,21 +28,32 @@ The first time, Windows SmartScreen may say "Windows protected your PC". This
 is because the program isn't signed (signing costs money every year). Click
 *More info*, then *Run anyway*. Windows remembers the choice for that file.
 
-For a Desktop shortcut, right-click `make_shortcut.ps1` in the SongFu folder
-and choose *Run with PowerShell*.
+For a Desktop shortcut, right-click `songfu.exe` and choose *Send to* >
+*Desktop (create shortcut)*.
 
 What's in the folder:
 
 | File | What it is |
 | --- | --- |
 | `songfu.exe` | the player |
-| `quickRS Converter.exe` | converts .psarc songs to feedpaks (optional) |
-| `Convert songs.bat` | the same conversion in a console window |
+| `quickrs-convert.exe` | converts .psarc songs to feedpaks (optional) |
 | `quickrs-cli.exe` | command-line tools: song info, tabs, conversion, devices, take checks |
-| `keys.example.json` | the shape of `keys.json`, with no keys in it |
-| `make_shortcut.ps1` | puts a SongFu shortcut on the Desktop |
 | `README.txt` | short instructions, offline |
-| `licences` | licences |
+| `LICENSE.txt` | the licence of SongFu's own code (MIT) |
+| `licences\GPL-3.0.txt` | the licence the Windows build is distributed under |
+
+#### The Windows build's licence
+
+SongFu's own code is MIT. The Windows build includes the Steinberg ASIO® SDK
+(for ASIO drivers, see [AUDIO-SETUP](AUDIO-SETUP.md#asio-and-wasapi)) under
+GPLv3, so the Windows build as a whole is distributed under GPLv3. Its source
+is this repository at the release's tag; `README.txt` in the zip has the
+link. The Mac and Linux builds have no ASIO code and stay MIT.
+
+ASIO is a registered trademark of Steinberg Media Technologies GmbH.
+Settings > *About* says so in the Windows build:
+
+![Settings > About in the Windows build](../screenshots/settings-about-windows.png)
 
 Next: [the first start](#the-first-start).
 

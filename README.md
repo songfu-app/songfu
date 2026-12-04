@@ -328,7 +328,9 @@ On macOS you need Rust (rustup) and Xcode or its Command Line Tools.
 On Windows you need Rust (stable, MSVC toolchain) with the Visual Studio Build
 Tools ("Desktop development with C++"), and LLVM for ASIO support and the
 time-stretcher: set `LIBCLANG_PATH` to LLVM's `bin` folder. The build
-downloads the ASIO SDK. On Linux, `bash tools/linux/bundle.sh` builds an
+downloads the ASIO SDK. `powershell -File tools\windows\package.ps1` builds
+the release zip into `dist\windows\`; how releases are made is in
+[docs/RELEASING.md](docs/RELEASING.md). On Linux, `bash tools/linux/bundle.sh` builds an
 AppImage.
 
 ```

@@ -17,6 +17,7 @@ mod ampbutton;
 mod analytics;
 mod app;
 mod applog;
+mod asio_credit;
 #[cfg(feature = "nux")]
 mod assets;
 mod awake;

@@ -181,8 +181,8 @@ On a Mac the first use of an input brings up macOS's microphone question. See
 
 ### ASIO and WASAPI
 
-These are two Windows ways of talking to a sound device. You usually don't
-need to choose.
+ASIO® and WASAPI are two Windows ways of talking to a sound device. You
+usually don't need to choose.
 
 * **WASAPI** works with every device. In shared mode (the default) other
   programs can play sound at the same time. *Low-latency output* (the
@@ -190,7 +190,10 @@ need to choose.
   quiet while SongFu plays.
 * **ASIO** is the interface maker's own driver, and usually the lowest
   latency. SongFu picks it when your interface has one. It is listed in
-  Settings > *Sound* as *ASIO driver*.
+  Settings > *Sound* and in the guided setup as *ASIO® driver*, with the
+  ASIO Compatible logo beside it.
+
+![An ASIO driver in Settings > Sound > All devices](../screenshots/sound-asio.png)
 
 *Buffer* sets the block size. Smaller is less delay; if you hear crackles,
 make it bigger.
@@ -202,6 +205,10 @@ devices* names it; the interface usually still works through WASAPI.
 
 On macOS SongFu uses Core Audio, which needs none of this; ASIO and
 *Low-latency output* don't apply there.
+
+ASIO is a registered trademark of Steinberg Media Technologies GmbH. The
+Windows build includes Steinberg's ASIO SDK under GPLv3; see
+[INSTALL](INSTALL.md#the-windows-builds-licence).
 
 
 ### Calibrating your input

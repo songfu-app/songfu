@@ -223,6 +223,12 @@ pub fn asio_helper() {
     asio::helper();
 }
 
+/// Whether this build can use ASIO drivers: a Windows build with the `asio` feature, which compiles in Steinberg's
+/// ASIO SDK. Such a build owes Steinberg its trademark credit (and is distributed under GPLv3).
+pub const fn has_asio() -> bool {
+    cfg!(all(windows, feature = "asio"))
+}
+
 /// The ASIO drivers left out because they crashed or hung the helper (none elsewhere).
 pub fn asio_left_out() -> Vec<String> {
     #[cfg(all(windows, feature = "asio"))]

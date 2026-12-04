@@ -145,6 +145,10 @@ impl AppState {
             } else if audio == AudioMode::Shots {
                 use qrs_audio::backend::{Backend, null};
                 null::enable_stand_in();
+                // (the docs' Windows pictures, taken on a Mac: the stand-in as an ASIO driver, with Steinberg's credit)
+                if std::env::var_os("QUICKRS_SHOT_ASIO").is_some() {
+                    crate::asio_credit::stage();
+                }
                 let stand_in = qrs_audio::DevicePref {
                     backend: Backend::Null,
                     id: null::STAND_IN.into(),

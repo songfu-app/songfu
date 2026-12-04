@@ -21,6 +21,7 @@ use qrs_ui::units::{pixels, px};
 use qrs_ui::widgets::{self, Segmented};
 
 use super::{SettingsView, caption_lines, centre_x, centre_y, fastout, line_h, snap};
+use crate::asio_credit;
 use crate::devstatus::same_device;
 use crate::state::{AppState, AudioMode};
 
@@ -31,10 +32,52 @@ pub(super) struct Row {
     choice: Choice,
 }
 
+/// Whether a device is an ASIO driver (in a screenshot run staged as a Windows build, the stand-in interface is).
+fn is_asio(d: &qrs_audio::backend::DeviceInfo) -> bool {
+    d.id.backend == Backend::Asio || (asio_credit::staged() && d.id.id == qrs_audio::backend::null::STAND_IN)
+}
+
+/// The stand-in interface in a screenshot run staged as a Windows build: listed, first, as an ASIO driver (test
+/// devices are otherwise left out of the lists).
+fn staged_asio(d: &qrs_audio::backend::DeviceInfo) -> bool {
+    asio_credit::staged() && d.id.id == qrs_audio::backend::null::STAND_IN
+}
+
+/// The room a list keeps at the right end of each ASIO driver's row for the ASIO Compatible logo (none in a build
+/// without ASIO), for `radio_rows_room`.
+fn logo_room(rows: &[Row], row_h: f32) -> Vec<f32> {
+    let w = asio_credit::logo_size(row_h - LOGO_INSET).x + 10.0;
+    rows.iter()
+        .map(|r| {
+            if asio_credit::shown() && r.note == asio_credit::DRIVER {
+                w
+            } else {
+                0.0
+            }
+        })
+        .collect()
+}
+
+/// The ASIO Compatible logo at the right end of each ASIO driver's row (`rects` are the rows `radio_rows_room`
+/// drew with `logo_room`).
+fn draw_logos(p: &egui::Painter, rows: &[Row], rects: &[Rect], row_h: f32) {
+    let h = px(row_h - LOGO_INSET);
+    let w = asio_credit::logo_size(h).x;
+    for (row, rect) in rows.iter().zip(rects) {
+        if row.note == asio_credit::DRIVER {
+            asio_credit::draw_logo(p, pos2(rect.max.x - px(14.0) - w, centre_y(*rect)), h);
+        }
+    }
+}
+
+/// How much shorter than its row the logo is.
+const LOGO_INSET: f32 = 14.0;
+
 fn kind_note(r: &RankedInput) -> &'static str {
     match r.kind {
         InputKind::RealToneCable => "Real Tone Cable",
-        InputKind::Interface if r.device.id.backend == Backend::Asio => "ASIO driver",
+        InputKind::Interface if is_asio(&r.device) => asio_credit::DRIVER,
+        InputKind::Test if staged_asio(&r.device) => asio_credit::DRIVER,
         InputKind::Interface => "interface",
         InputKind::Microphone => "microphone",
         InputKind::SystemDefault => "follows the system",
@@ -68,9 +111,11 @@ pub(super) fn input_rows(audio: &Audio, prefs: &AudioPrefs) -> (Vec<Row>, Option
             .unwrap_or_else(|| "nothing plugged in".into()),
         choice: Choice::Auto,
     }];
-    for r in rank::rank_inputs(&devices, rs.as_ref())
+    let mut ranked = rank::rank_inputs(&devices, rs.as_ref());
+    ranked.sort_by_key(|r| !staged_asio(&r.device));
+    for r in ranked
         .into_iter()
-        .filter(|r| r.kind != InputKind::Test)
+        .filter(|r| r.kind != InputKind::Test || staged_asio(&r.device))
         .filter(|r| {
             r.kind != InputKind::Virtual || chosen.as_ref().is_some_and(|p| same_device(p, &r.device))
         })
@@ -127,16 +172,18 @@ pub(super) fn output_rows(audio: &Audio, prefs: &AudioPrefs) -> (Vec<Row>, Optio
         note: default.map(|d| d.label()).unwrap_or_default(),
         choice: Choice::Auto,
     }];
-    for d in outs
-        .iter()
-        .filter(|d| !matches!(d.id.backend, Backend::Null | Backend::System))
+    let mut listed: Vec<_> = outs.iter().collect();
+    listed.sort_by_key(|d| !staged_asio(d));
+    for d in listed
+        .into_iter()
+        .filter(|d| !matches!(d.id.backend, Backend::Null | Backend::System) || staged_asio(d))
         .filter(|d| !rank::is_virtual(d) || chosen.as_ref().is_some_and(|p| same_device(p, d)))
         .take(6)
     {
         rows.push(Row {
             label: d.label(),
-            note: if d.id.backend == Backend::Asio {
-                "ASIO driver".into()
+            note: if is_asio(d) {
+                asio_credit::DRIVER.into()
             } else if d.is_default_output {
                 "default".into()
             } else {
@@ -176,9 +223,11 @@ pub(super) fn rows_all(audio: &Audio, prefs: &AudioPrefs, input: bool) -> (Vec<R
     let mut rows = Vec::new();
     if input {
         let rs = audio.rs_setup();
-        for r in rank::rank_inputs(&audio.devices(), rs.as_ref())
+        let mut ranked = rank::rank_inputs(&audio.devices(), rs.as_ref());
+        ranked.sort_by_key(|r| !staged_asio(&r.device));
+        for r in ranked
             .into_iter()
-            .filter(|r| r.kind != InputKind::Test)
+            .filter(|r| r.kind != InputKind::Test || staged_asio(&r.device))
         {
             rows.push(Row {
                 label: r.device.label(),
@@ -187,15 +236,17 @@ pub(super) fn rows_all(audio: &Audio, prefs: &AudioPrefs, input: bool) -> (Vec<R
             });
         }
     } else {
-        for d in audio
-            .outputs()
-            .iter()
-            .filter(|d| !matches!(d.id.backend, Backend::Null | Backend::System))
+        let outs = audio.outputs();
+        let mut listed: Vec<_> = outs.iter().collect();
+        listed.sort_by_key(|d| !staged_asio(d));
+        for d in listed
+            .into_iter()
+            .filter(|d| !matches!(d.id.backend, Backend::Null | Backend::System) || staged_asio(d))
         {
             rows.push(Row {
                 label: d.label(),
-                note: if d.id.backend == Backend::Asio {
-                    "ASIO driver".into()
+                note: if is_asio(d) {
+                    asio_credit::DRIVER.into()
                 } else if rank::is_virtual(d) {
                     "virtual".into()
                 } else {
@@ -357,16 +408,18 @@ impl SettingsView {
         let off = if max_scroll > 0.0 { self.dev_scroll } else { 0.0 };
         let mut list_ui = ui.new_child(egui::UiBuilder::new().max_rect(clip));
         list_ui.set_clip_rect(clip.intersect(ui.clip_rect()));
-        let (_, clicked) = widgets::radio_rows(
+        let (rects, clicked) = widgets::radio_rows_room(
             &list_ui,
             Rect::from_min_size(pos2(x, y - off), vec2(w, 0.0)),
             ("set-dev", kind),
             &labels,
             &notes,
+            &logo_room(&rows, row_h),
             cur,
             row_h,
             14.0,
         );
+        draw_logos(list_ui.painter(), &rows, &rects, row_h);
         if let Some(i) = clicked {
             self.acts.push(format!("{kind}:{i}"));
         }
@@ -903,16 +956,18 @@ impl SettingsView {
             if open {
                 let labels: Vec<String> = rows_.iter().map(|r| r.label.clone()).collect();
                 let notes: Vec<String> = rows_.iter().map(|r| r.note.clone()).collect();
-                let (_, clicked) = widgets::radio_rows(
+                let (rects, clicked) = widgets::radio_rows_room(
                     ui,
                     Rect::from_min_size(pos2(x, yy + px(12.0)), vec2(wd, 0.0)),
                     ("set-dev", kind),
                     &labels,
                     &notes,
+                    &logo_room(rows_, 46.0),
                     cur,
                     46.0,
                     14.0,
                 );
+                draw_logos(&p, rows_, &rects, 46.0);
                 if let Some(i) = clicked {
                     self.acts.push(format!("{kind}:{i}"));
                 }
@@ -1165,16 +1220,18 @@ impl SettingsView {
         {
             let labels: Vec<String> = rows_.iter().map(|r| r.label.clone()).collect();
             let notes: Vec<String> = rows_.iter().map(|r| r.note.clone()).collect();
-            let (rects, clicked) = widgets::radio_rows(
+            let (rects, clicked) = widgets::radio_rows_room(
                 ui,
                 Rect::from_min_size(pos2(x + c as f32 * (colw + gap), y), vec2(colw, 0.0)),
                 ("set-devall", kind),
                 &labels,
                 &notes,
+                &logo_room(rows_, 46.0),
                 cur,
                 46.0,
                 14.0,
             );
+            draw_logos(ui.painter(), rows_, &rects, 46.0);
             if let Some(i) = clicked {
                 self.acts.push(format!("{kind}:a{i}"));
             }

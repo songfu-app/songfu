@@ -179,14 +179,13 @@ this:
 end of the line before it. *Save keys* in Settings keeps a Mac key that is
 already in the data folder's `keys.json`.)
 
-On Windows the easiest way is to start from `keys.example.json`:
+On Windows, make the file in Notepad:
 
-1. Right-click `keys.example.json` in the SongFu folder, *Open with* >
-   *Notepad*.
-2. Replace each `<...>` with its key. Select from `<` to `>`, both included,
-   and paste. Leave the quotes.
+1. Open *Notepad* and copy the four lines above into it.
+2. Replace the text between each pair of quotes on the right with its key.
+   Leave the quotes.
 3. *File* > *Save as*. In *File name*, type `"keys.json"` with the quotes.
-4. Save it in the SongFu folder.
+4. Save it in the SongFu folder, next to `songfu.exe`.
 
 If you type `keys.json` without quotes, Notepad saves `keys.json.txt`, and
 Windows hides the `.txt`, so the file looks right but isn't. SongFu reads
@@ -209,7 +208,7 @@ keys, because it has to read the psarcs.
 
 ![quickRS Converter](../screenshots/converter.png)
 
-1. Double-click `quickRS Converter.exe` in the SongFu folder (on a Mac,
+1. Double-click `quickrs-convert.exe` in the SongFu folder (on a Mac,
    `quickrs-convert` inside `SongFu.app/Contents/MacOS`).
 2. The top line should say *Keys found: ready to convert*. If not, it says
    what is wrong with your keys.
@@ -221,8 +220,7 @@ keys, because it has to read the psarcs.
 5. Press *Convert*. Run it again after you buy songs; only new ones are
    converted.
 
-Without the window, `Convert songs.bat` asks the same two questions in a
-console. From a command prompt:
+Without the window, from a command prompt in the SongFu folder:
 
 ```
 quickrs-cli.exe convert-folder "C:\...\Rocksmith2014\dlc" "C:\...\Rocksmith2014\feedpak"

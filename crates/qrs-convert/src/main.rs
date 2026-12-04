@@ -21,7 +21,7 @@ const STEAM_DLC: &str = r"C:\Program Files (x86)\Steam\steamapps\common\Rocksmit
 /// Where keys.json goes when it's missing (the Windows zip keeps it next to the exe; a Mac app keeps it in SongFu's
 /// data folder, "Open the folder" shows it).
 #[cfg(windows)]
-const KEYS_WHERE: &str = "in this program's folder (see Keys in README.txt)";
+const KEYS_WHERE: &str = "in this program's folder, next to songfu.exe";
 #[cfg(not(windows))]
 const KEYS_WHERE: &str = "in SongFu's data folder (Open the folder shows it)";
 const W: f32 = 760.0;
@@ -281,7 +281,7 @@ impl eframe::App for App {
             None => (
                 "keys.json is missing",
                 format!(
-                    "Put RS's two keys in keys.example.json and save it as keys.json, {KEYS_WHERE}. Then press \
+                    "Put RS's two keys in a file named keys.json, {KEYS_WHERE}. Then press \
                      Check again."
                 ),
             ),
