@@ -81,7 +81,11 @@ struct State {
     held: BTreeSet<(String, u8)>,
     last: Option<Event>,
     dropped: u64,
+    tap: Option<Tap>,
 }
+
+/// Something that is told of every event the moment it arrives, on the thread that read it (`Hub::set_tap`).
+pub type Tap = Arc<dyn Fn(&Event) + Send + Sync>;
 
 /// What every device is doing, shared between the reader's threads and the app.
 #[derive(Clone, Default)]
@@ -132,7 +136,19 @@ impl Hub {
             s.queue.pop_front();
             s.dropped += 1;
         }
-        s.queue.push_back(ev);
+        let tap = s.tap.clone();
+        s.queue.push_back(ev.clone());
+        drop(s);
+        // (outside the lock: the tap may ask the hub something)
+        if let Some(tap) = tap {
+            tap(&ev);
+        }
+    }
+
+    /// Tell `tap` of every event as it arrives, on the reader's own thread, before the app next looks (the played
+    /// keys' sound can't wait for a frame to be drawn). None: nobody. It must not block.
+    pub fn set_tap(&self, tap: Option<Tap>) {
+        self.lock().tap = tap;
     }
 
     /// Everything that happened since the last call, oldest first.
@@ -173,6 +189,39 @@ impl Hub {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_tap_hears_every_event_as_it_arrives() {
+        let hub = Hub::new();
+        let heard: Arc<Mutex<Vec<Kind>>> = Arc::default();
+        let (h, hub2) = (heard.clone(), hub.clone());
+        hub.set_tap(Some(Arc::new(move |e: &Event| {
+            // (it may ask the hub: the hub isn't locked while it runs)
+            let _ = hub2.held();
+            h.lock().unwrap().push(e.kind);
+        })));
+        assert!(hub.feed("Keys", &[0x90, 60, 100], Instant::now()));
+        assert!(hub.feed("Keys", &[0xB0, 64, 127], Instant::now()));
+        assert!(!hub.feed("Keys", &[0xF8], Instant::now()));
+        assert_eq!(
+            *heard.lock().unwrap(),
+            [
+                Kind::NoteOn {
+                    note: 60,
+                    velocity: 100
+                },
+                Kind::Control {
+                    number: 64,
+                    value: 127
+                }
+            ]
+        );
+        // the app still gets them its own way
+        assert_eq!(hub.drain().len(), 2);
+        hub.set_tap(None);
+        hub.feed("Keys", &[0x80, 60, 0], Instant::now());
+        assert_eq!(heard.lock().unwrap().len(), 2);
+    }
 
     #[test]
     fn messages_are_read_as_keys_and_controls() {
