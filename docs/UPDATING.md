@@ -26,7 +26,8 @@ After that, SongFu updates itself: Settings > *About*.
    * keep the new folder beside the old one and copy your `keys.json` from the
      old folder into the new one, next to `songfu.exe`. (Or skip this and
      paste the keys in Settings > *Library* later.) If you made a Desktop
-     shortcut, run `make_shortcut.ps1` in the new folder.
+     shortcut, make a new one: right-click the new `songfu.exe`, *Show more
+     options* > *Send to* > *Desktop (create shortcut)*.
 4. Start the new `songfu.exe`. If you kept both folders, delete the old one
    once you're happy.
 

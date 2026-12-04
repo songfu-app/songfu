@@ -11,6 +11,7 @@ use qrs_ui::units::px;
 use qrs_ui::widgets::{self, ButtonStyle};
 
 use super::{SettingsView, caption_lines, snap};
+use crate::asio_credit;
 use crate::state::AppState;
 use crate::update::{self, Phase, Version};
 
@@ -20,6 +21,9 @@ const ABOUT: &str = "Update now downloads the new version from songfu.app, check
     release's SHA256SUMS.txt (a download that doesn't match is refused), puts the new program files in place of the \
     old ones and starts SongFu again. Your keys, settings, scores, licks and song folders are never touched. If \
     SongFu's folder can't be written to, the release page opens in your browser instead.";
+
+/// The ASIO Compatible logo's height on the About card.
+const CREDIT_LOGO_H: f32 = 48.0;
 
 impl SettingsView {
     pub(super) fn draw_about(&mut self, ui: &mut Ui, st: &mut AppState, body: Rect) -> f32 {
@@ -41,6 +45,18 @@ impl SettingsView {
         let cap = Style::new(13.0, 500, th.caption);
         let lines = text::wrap(&ctx, &status, cap, wd);
         let bh = px(46.0);
+        // a build with ASIO in it (Windows): Steinberg's logo, its trademark line and why the build is GPLv3
+        let logo = asio_credit::logo_size(px(CREDIT_LOGO_H));
+        let credit_w = wd - logo.x - px(14.0);
+        let credit: Vec<String> = asio_credit::about_lines()
+            .iter()
+            .flat_map(|l| text::wrap(&ctx, l, cap, credit_w))
+            .collect();
+        let credit_h = if credit.is_empty() {
+            0.0
+        } else {
+            px(18.0) + logo.y.max(credit.len() as f32 * px(19.0))
+        };
         let card = Rect::from_min_size(
             body.min,
             vec2(
@@ -54,7 +70,8 @@ impl SettingsView {
                     + px(20.0)
                     + bh
                     + px(14.0)
-                    + lines.len().max(1) as f32 * px(19.0),
+                    + lines.len().max(1) as f32 * px(19.0)
+                    + credit_h,
             ),
         );
         paint::card(&p, card, 24.0, false);
@@ -142,6 +159,24 @@ impl SettingsView {
                 None,
             );
             y += px(19.0);
+        }
+        if !credit.is_empty() {
+            // (the logo and the lines beside it, each centred on the taller of the two)
+            let block = logo.y.max(credit.len() as f32 * px(19.0));
+            let top = card.max.y - pad - block;
+            asio_credit::draw_logo(&p, pos2(x, top + block / 2.0), logo.y);
+            let mut ty = top + (block - credit.len() as f32 * px(19.0)) / 2.0;
+            for line in &credit {
+                text::draw(
+                    &p,
+                    line,
+                    pos2(x + logo.x + px(14.0), ty),
+                    Align2::LEFT_TOP,
+                    cap,
+                    None,
+                );
+                ty += px(19.0);
+            }
         }
         // the right card: what an update does, and a skipped version
         let skipped = st.config.str(update::KEY_SKIP, "");
@@ -264,5 +299,75 @@ impl SettingsView {
             );
         }
         top + h
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui::{RawInput, Shape, pos2};
+
+    fn texts(shape: &Shape, out: &mut Vec<String>) {
+        match shape {
+            Shape::Vec(v) => v.iter().for_each(|s| texts(s, out)),
+            Shape::Text(t) => out.push(t.galley.job.text.clone()),
+            _ => {}
+        }
+    }
+
+    /// The About page drawn headless with the ASIO credit on or off: its words, how many logos, and its height.
+    fn about(on: bool) -> (String, usize, f32) {
+        let ctx = egui::Context::default();
+        text::install(&ctx);
+        let dir = std::env::temp_dir().join(format!("qrs-about-{on}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut st = AppState::for_test(&ctx, dir.clone(), Default::default());
+        let mut view = SettingsView::new("about");
+        asio_credit::force(Some(on));
+        asio_credit::take_drawn();
+        let mut h = 0.0;
+        let input = RawInput {
+            screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(1600.0, 1000.0))),
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ui| {
+            let body = Rect::from_min_size(pos2(300.0, 100.0), vec2(1200.0, 800.0));
+            h = view.draw_about(ui, &mut st, body);
+        });
+        out.textures_delta.clear();
+        asio_credit::force(None);
+        let mut ts = Vec::new();
+        for cs in &out.shapes {
+            texts(&cs.shape, &mut ts);
+        }
+        let _ = std::fs::remove_dir_all(dir);
+        (ts.join(" "), asio_credit::take_drawn(), h)
+    }
+
+    /// A build with ASIO (Windows) says whose trademark ASIO is and why the build is GPLv3, with the ASIO Compatible
+    /// logo; a build without it (the Mac's) shows none of that, and its page is shorter by that much.
+    #[test]
+    fn about_credits_steinberg_only_in_a_build_with_asio() {
+        let (words, logos, h) = about(true);
+        assert!(words.contains("Version"), "{words}");
+        assert!(
+            words.contains("ASIO is a registered trademark of Steinberg Media Technologies GmbH."),
+            "{words}"
+        );
+        // (wrapped over two lines at this width, so checked by its start and end)
+        assert!(
+            words.contains("This Windows build is distributed under GPLv3"),
+            "{words}"
+        );
+        assert!(words.contains("the ASIO SDK."), "{words}");
+        assert_eq!(logos, 1);
+        let (plain, no_logos, plain_h) = about(false);
+        assert!(plain.contains("Version"), "{plain}");
+        assert!(
+            !plain.contains("ASIO") && !plain.contains("Steinberg") && !plain.contains("GPL"),
+            "{plain}"
+        );
+        assert_eq!(no_logos, 0);
+        assert!(plain_h <= h);
     }
 }

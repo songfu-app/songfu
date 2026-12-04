@@ -1,7 +1,8 @@
 # The SongFu Mac release build: runs in songfu-app/songfu. Tests on Apple Silicon, builds a universal SongFu.app
 # (tools/mac/bundle.sh), keeps the zip and dmg as a workflow artifact and, for a tag named when started by hand,
 # attaches them to that tag's release and adds their lines to the release's SHA256SUMS.txt (the updater checks
-# downloads against it, through songfu.app/api/releases/latest). Windows builds come later.
+# downloads against it, through songfu.app/api/releases/latest). The Windows build is release-windows.yml; either
+# can run first.
 # Signed with the Developer ID and notarised when the repo has its signing secrets (see the signing step); ad hoc
 # without them.
 name: release-mac
@@ -16,10 +17,10 @@ on:
         default: ""
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
-  group: release-mac-${{ github.ref }}
+  group: release-mac-${{ github.ref }}-${{ inputs.tag }}
   cancel-in-progress: false
 
 jobs:
@@ -31,6 +32,9 @@ jobs:
     env:
       CARGO_TERM_COLOR: always
       MACOSX_DEPLOYMENT_TARGET: "11.0"
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+      tag: ${{ steps.ver.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
 
@@ -111,13 +115,31 @@ jobs:
             dist/mac/SHA256SUMS.txt
           if-no-files-found: error
 
+  # Edits the release. Every job that does (this one and release-windows.yml's) is in the group release-assets-<tag>,
+  # which GitHub runs one at a time across workflows: the Mac and Windows builds for a tag never download, merge and
+  # upload SHA256SUMS.txt at once, so neither loses the other's lines. (A group holds one running and one waiting
+  # job, which is all two builds need.)
+  attach:
+    needs: mac
+    if: needs.mac.outputs.tag != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    concurrency:
+      group: release-assets-${{ needs.mac.outputs.tag }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: SongFu-${{ needs.mac.outputs.version }}-macos-universal
+
       - name: Attach to the release
-        if: steps.ver.outputs.tag != ''
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.ver.outputs.tag }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.mac.outputs.tag }}
         run: |
-          cd dist/mac
           # a release made here (none yet for the tag) is a draft: look it over, then publish it
           gh release view "$TAG" >/dev/null 2>&1 ||
             gh release create "$TAG" --draft --title "SongFu ${TAG#v}" --notes "SongFu for Mac (beta)."

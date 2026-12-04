@@ -1429,6 +1429,135 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
+    /// What tools/windows/package.ps1 puts in `SongFu-<ver>-windows-x64.zip`, under its one folder `SongFu-<ver>/`.
+    const WINDOWS_ZIP_FILES: [&str; 6] = [
+        "songfu.exe",
+        "quickrs-cli.exe",
+        "quickrs-convert.exe",
+        "LICENSE.txt",
+        "licences/GPL-3.0.txt",
+        "README.txt",
+    ];
+
+    /// The Windows release zip goes through the updater's own steps: one folder at its root named for the version,
+    /// exactly the packaging script's files in it (none of them a user's file), and installed over an older SongFu
+    /// folder it replaces the programs and leaves the user's files alone. The release workflow runs this on the zip
+    /// it just built (SONGFU_WINDOWS_ZIP); elsewhere the zip is made here in the script's layout.
+    #[test]
+    fn the_windows_release_zip_installs() {
+        // (the app's own version, whatever QUICKRS_UPDATE_AS says: the script reads the same one from Cargo.toml)
+        let cur = || v(env!("CARGO_PKG_VERSION"));
+        let ver = cur().to_string();
+        let folder = format!("{PRODUCT}-{ver}");
+        let asset = asset_name(&cur(), Os::Windows).unwrap();
+        assert_eq!(asset, format!("SongFu-{ver}-windows-x64.zip"));
+        // the script and this test name the same files
+        let script = include_str!("../../../tools/windows/package.ps1");
+        for f in WINDOWS_ZIP_FILES {
+            let leaf = f.rsplit('/').next().unwrap();
+            assert!(script.contains(leaf), "package.ps1 doesn't name {f}");
+        }
+        assert!(script.contains("-windows-x64.zip") && script.contains("\"SongFu-$version\""));
+        let built = std::env::var_os("SONGFU_WINDOWS_ZIP").map(PathBuf::from);
+        let zip = match &built {
+            Some(p) => {
+                assert_eq!(p.file_name().and_then(|n| n.to_str()), Some(asset.as_str()));
+                std::fs::read(p).unwrap()
+            }
+            None => {
+                let files: Vec<(String, Vec<u8>)> = WINDOWS_ZIP_FILES
+                    .iter()
+                    .map(|f| (format!("{folder}/{f}"), format!("new {f}").into_bytes()))
+                    .collect();
+                let refs: Vec<(&str, &[u8])> =
+                    files.iter().map(|(n, d)| (n.as_str(), d.as_slice())).collect();
+                zip_of(&refs)
+            }
+        };
+        // every entry is under the one folder, with forward slashes, and the set is exactly the script's
+        let mut names: Vec<String> = Vec::new();
+        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(&zip)).unwrap();
+        for i in 0..archive.len() {
+            let f = archive.by_index(i).unwrap();
+            if !f.is_dir() {
+                names.push(String::from_utf8_lossy(f.name_raw()).into_owned());
+            }
+        }
+        let mut want: Vec<String> = WINDOWS_ZIP_FILES
+            .iter()
+            .map(|f| format!("{folder}/{f}"))
+            .collect();
+        names.sort();
+        want.sort();
+        assert_eq!(names, want);
+        for n in &names {
+            assert!(n.split('/').all(|part| !protected(part)), "{n} is a user's file");
+        }
+        // an older SongFu folder with the user's own files in it
+        let d = tmp("winzip");
+        let install = d.join("SongFu");
+        std::fs::create_dir_all(install.join(".quickrs-cache")).unwrap();
+        let mine = [
+            ("keys.json", "my keys"),
+            ("config.json", "my config"),
+            ("userdata.json", "my scores"),
+            (".quickrs-cache/library.json", "index"),
+            ("notes.txt", "not in the zip"),
+        ];
+        for (f, t) in mine {
+            std::fs::write(install.join(f), t).unwrap();
+        }
+        for f in ["songfu.exe", "quickrs-cli.exe", "README.txt"] {
+            std::fs::write(install.join(f), "old").unwrap();
+        }
+        let zip_path = d.join(&asset);
+        std::fs::write(&zip_path, &zip).unwrap();
+        let sums_path = d.join(SUMS_NAME);
+        std::fs::write(&sums_path, sums_line(&asset, &zip)).unwrap();
+        let rel = Release {
+            version: cur(),
+            page: RELEASES_PAGE.into(),
+            assets: vec![
+                Asset {
+                    name: asset.clone(),
+                    url: zip_path.display().to_string(),
+                },
+                Asset {
+                    name: SUMS_NAME.into(),
+                    url: sums_path.display().to_string(),
+                },
+            ],
+        };
+        let inst = Install {
+            dir: install.clone(),
+            whole_dirs: false,
+            bundle: None,
+        };
+        assert_eq!(
+            install_into(&rel, Os::Windows, &inst, &|_, _| {}),
+            Ok(Installed::Done)
+        );
+        // the programs and papers are the zip's, at the folder's top (not one folder down)
+        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(&zip)).unwrap();
+        for f in WINDOWS_ZIP_FILES {
+            let mut inside = Vec::new();
+            archive
+                .by_name(&format!("{folder}/{f}"))
+                .unwrap()
+                .read_to_end(&mut inside)
+                .unwrap();
+            assert!(!inside.is_empty(), "{f} is empty");
+            assert_eq!(std::fs::read(install.join(f)).unwrap(), inside, "{f}");
+        }
+        assert!(!install.join(&folder).exists());
+        // the user's files as they were
+        for (f, t) in mine {
+            assert_eq!(std::fs::read_to_string(install.join(f)).unwrap(), t, "{f}");
+        }
+        assert!(!install.join(".update").join(&ver).exists());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
     /// The whole install from local files (QUICKRS_UPDATE_URL can point at such a release JSON too).
     #[test]
     fn install_from_a_local_release_checks_the_sum() {

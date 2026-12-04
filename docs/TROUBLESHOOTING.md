@@ -56,7 +56,7 @@ wrong.
    `keys.json.txt`. SongFu reads that name too, but check the keys inside:
    no example text left in, each key 64 characters, quotes and commas in
    place.
-4. The converter (`quickRS Converter.exe`) checks the keys too. Its top line
+4. The converter (`quickrs-convert.exe`) checks the keys too. Its top line
    says whether they work and, if not, what's wrong.
 
 In 0.1.0 you had to restart SongFu and press `F5` after adding keys. Since

@@ -1,0 +1,156 @@
+# The SongFu Windows release build: runs in songfu-app/songfu. Tests on Windows, builds and zips the programs
+# (tools/windows/package.ps1), keeps the zip as a workflow artifact and, for a tag named when started by hand,
+# attaches it to that tag's release and adds its line to the release's SHA256SUMS.txt (the updater checks downloads
+# against it, through songfu.app/api/releases/latest). The Mac build is release-mac.yml; either can run first.
+# Not code-signed yet: Windows SmartScreen warns on first open, and README.txt and the release notes say what to
+# click. The build includes the Steinberg ASIO SDK under GPLv3 (the zip carries the licence and links the source).
+name: release-windows
+
+# Started by hand only, so a tag push never builds and attaches files different from the ones tested for a release.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to attach the Windows build to (e.g. v0.2.0); empty = build only"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-windows-${{ github.ref }}-${{ inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  windows:
+    # forks have this file too: only the SongFu repo builds releases
+    if: github.repository == 'songfu-app/songfu'
+    runs-on: windows-2025
+    timeout-minutes: 90
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: "0"
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+      tag: ${{ steps.ver.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rust (the toolchain in rust-toolchain.toml)
+        shell: bash
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustc --version
+
+      # (the next two steps are ci.yml's)
+      - name: libclang for bindgen
+        shell: bash
+        run: |
+          for d in "/c/Program Files/LLVM/bin" "/c/Program Files/LLVM/lib"; do
+            if [ -f "$d/libclang.dll" ]; then echo "LIBCLANG_PATH=$(cygpath -w "$d")" >> "$GITHUB_ENV"; echo "libclang: $d"; exit 0; fi
+          done
+          echo "no libclang.dll" >&2; exit 1
+
+      # asio-sys's build script downloads Steinberg's ASIO SDK and unzips it with PowerShell's Expand-Archive, which
+      # fails on the Windows runners ("Cannot find an overload for ExtractToDirectory"). Fetch and unzip it here and
+      # point CPAL_ASIO_DIR at it, which the build script uses as is (and package.ps1 reads its version from).
+      - name: ASIO SDK
+        shell: bash
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/asiosdk.zip" https://www.steinberg.net/asiosdk
+          unzip -q "$RUNNER_TEMP/asiosdk.zip" -d "$RUNNER_TEMP/asiosdk"
+          dir="$(find "$RUNNER_TEMP/asiosdk" -mindepth 1 -maxdepth 1 -type d | head -1)"
+          test -f "$dir/common/asio.h"
+          echo "CPAL_ASIO_DIR=$(cygpath -w "$dir")" >> "$GITHUB_ENV"
+          echo "ASIO SDK: $dir"
+
+      - uses: Swatinem/rust-cache@v2
+
+      # a failing test stops the run here: nothing is packed or attached
+      - name: Test
+        run: cargo test --workspace --no-fail-fast
+
+      - name: Version
+        id: ver
+        shell: bash
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          v=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          if [ -n "$TAG" ] && [ "$TAG" != "v$v" ]; then
+            echo "::warning::tag $TAG but Cargo.toml says $v: the zip is named for $v"
+          fi
+
+      - name: Build and zip
+        shell: pwsh
+        env:
+          TAG: ${{ steps.ver.outputs.tag }}
+        run: |
+          if ($env:TAG) { ./tools/windows/package.ps1 -Tag $env:TAG } else { ./tools/windows/package.ps1 }
+
+      # the zip just made, put through the updater's own unpack and swap (update.rs's test reads SONGFU_WINDOWS_ZIP)
+      - name: The updater accepts the zip
+        shell: bash
+        run: |
+          export SONGFU_WINDOWS_ZIP="$(cygpath -w "$PWD/dist/windows/SongFu-${{ steps.ver.outputs.version }}-windows-x64.zip")"
+          cargo test -p qrs-app the_windows_release_zip_installs -- --nocapture
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SongFu-${{ steps.ver.outputs.version }}-windows-x64
+          path: |
+            dist/windows/*.zip
+            dist/windows/SHA256SUMS.txt
+          if-no-files-found: error
+
+  # Edits the release. Every job that does (this one and release-mac.yml's) is in the group release-assets-<tag>,
+  # which GitHub runs one at a time across workflows: the Mac and Windows builds for a tag never download, merge and
+  # upload SHA256SUMS.txt at once, so neither loses the other's lines. (A group holds one running and one waiting
+  # job, which is all two builds need.)
+  attach:
+    needs: windows
+    if: needs.windows.outputs.tag != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    concurrency:
+      group: release-assets-${{ needs.windows.outputs.tag }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: SongFu-${{ needs.windows.outputs.version }}-windows-x64
+
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.windows.outputs.tag }}
+          VERSION: ${{ needs.windows.outputs.version }}
+        run: |
+          zip="SongFu-$VERSION-windows-x64.zip"
+          test -f "$zip"
+          # a release made here (none yet for the tag) is a draft: look it over, then publish it
+          gh release view "$TAG" >/dev/null 2>&1 ||
+            gh release create "$TAG" --draft --title "SongFu ${TAG#v}" --notes "SongFu for Windows (beta)."
+          # SHA256SUMS.txt: the release's lines (the Mac files') kept, this zip's line replaced
+          rm -f old-sums.txt
+          gh release download "$TAG" --pattern SHA256SUMS.txt --output old-sums.txt 2>/dev/null || touch old-sums.txt
+          mine=$(awk '{print $2}' SHA256SUMS.txt | sed 's/^\*//')
+          { grep -v -F -f <(printf '%s\n' $mine) old-sums.txt || true; cat SHA256SUMS.txt; } > merged-sums.txt
+          mv merged-sums.txt SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          gh release upload "$TAG" "$zip" SHA256SUMS.txt --clobber
+          # the notes: how to open an unsigned build, added once (a rebuild finds it there)
+          gh release view "$TAG" --json body --jq .body > notes.md
+          if ! grep -qF "Windows SmartScreen" notes.md; then
+            {
+              echo
+              echo "**Windows:** download \`$zip\`, unpack it (right-click, *Extract All...*) and open \`songfu.exe\`. This build isn't code-signed yet, so the first time Windows SmartScreen says \"Windows protected your PC\": click *More info*, then *Run anyway*. That is needed once. The Windows build is distributed under GPLv3; \`README.txt\` in the zip says why and links the source."
+            } >> notes.md
+            gh release edit "$TAG" --notes-file notes.md
+          fi

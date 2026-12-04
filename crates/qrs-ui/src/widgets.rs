@@ -1066,6 +1066,23 @@ pub fn radio_rows(
     row_h: f32,
     size: f32,
 ) -> (Vec<Rect>, Option<usize>) {
+    radio_rows_room(ui, rect, id, labels, notes, &[], current, row_h, size)
+}
+
+/// `radio_rows` with room kept free at the right end of some rows (`room[i]` wide, 0 or missing for none), for a
+/// mark the caller draws there from the returned rects: the note sits to its left and the name stops short of both.
+#[allow(clippy::too_many_arguments)]
+pub fn radio_rows_room(
+    ui: &Ui,
+    rect: Rect,
+    id: impl egui::AsId + Copy,
+    labels: &[String],
+    notes: &[String],
+    room: &[f32],
+    current: Option<usize>,
+    row_h: f32,
+    size: f32,
+) -> (Vec<Rect>, Option<usize>) {
     let p = ui.painter();
     let th = t();
     let ppp = p.pixels_per_point();
@@ -1107,13 +1124,14 @@ pub fn radio_rows(
         let hot = resp.hovered() && !on;
         let col = if on || hot { th.text } else { th.text_2 };
         let note = notes.get(i).map(|n| n.as_str()).unwrap_or("");
+        let kept = room.get(i).map_or(0, |w| pxr(*w, s));
         let note_w = if note.is_empty() {
             0
         } else {
             let nr = text::draw(
                 p,
                 note,
-                ptp(row.x + row.w - pxr(14.0, s), cy, ppp),
+                ptp(row.x + row.w - pxr(14.0, s) - kept, cy, ppp),
                 Align2::RIGHT_CENTER,
                 Style::new(12.0, 600, th.caption),
                 Some(row.w as f32 * 0.4 / ppp),
@@ -1126,7 +1144,7 @@ pub fn radio_rows(
             ptp(cx + pxr(16.0, s), cy, ppp),
             Align2::LEFT_CENTER,
             Style::new(size, if on { 800 } else { 600 }, col),
-            Some((row.x + row.w - cx - pxr(28.0, s) - note_w) as f32 / ppp),
+            Some((row.x + row.w - cx - pxr(28.0, s) - note_w - kept) as f32 / ppp),
         );
         rows.push(row_pt);
         y += rh + gap;
