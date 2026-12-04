@@ -178,6 +178,98 @@ pub fn strip_comments(text: &str) -> String {
     out
 }
 
+/// Change a song pack in place (new in this fork): a folder is handed to `f` as it is; a zipped `.feedpak` is
+/// unpacked into a hidden folder beside it, handed to `f`, and zipped back over the file only when `f` succeeds
+/// (written to a `.part` file first, so the song is never left half written). The hidden folder is always removed.
+pub fn edit_in_place<T>(
+    pack: &Path,
+    f: impl FnOnce(&Path) -> std::result::Result<T, String>,
+) -> std::result::Result<T, String> {
+    if pack.is_dir() {
+        return f(pack);
+    }
+    let name = pack
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .ok_or_else(|| format!("{} is not a song file", pack.display()))?;
+    let parent = pack.parent().unwrap_or(Path::new("."));
+    let dir = parent.join(format!(".{name}.edit"));
+    let _ = std::fs::remove_dir_all(&dir);
+    let out = (|| {
+        unzip_into(pack, &dir)?;
+        let r = f(&dir)?;
+        rezip(&dir, pack, &parent.join(format!(".{name}.part")))?;
+        Ok(r)
+    })();
+    let _ = std::fs::remove_dir_all(&dir);
+    out
+}
+
+fn unzip_into(pack: &Path, dir: &Path) -> std::result::Result<(), String> {
+    let bad = |e: &dyn std::fmt::Display| format!("couldn't read {}: {e}", pack.display());
+    let mut zip = zip::ZipArchive::new(File::open(pack).map_err(|e| bad(&e))?).map_err(|e| bad(&e))?;
+    for i in 0..zip.len() {
+        let mut entry = zip.by_index(i).map_err(|e| bad(&e))?;
+        let Some(rel) = entry.enclosed_name() else {
+            return Err(bad(&"a file in it has an unsafe name"));
+        };
+        let to = dir.join(rel);
+        if entry.is_dir() {
+            std::fs::create_dir_all(&to).map_err(|e| bad(&e))?;
+            continue;
+        }
+        if let Some(up) = to.parent() {
+            std::fs::create_dir_all(up).map_err(|e| bad(&e))?;
+        }
+        let mut w = File::create(&to).map_err(|e| bad(&e))?;
+        std::io::copy(&mut entry, &mut w).map_err(|e| bad(&e))?;
+    }
+    Ok(())
+}
+
+/// Zip folder `dir` as a feedpak at `pack` (manifest first; audio and images stored, the rest deflated), through `part`.
+fn rezip(dir: &Path, pack: &Path, part: &Path) -> std::result::Result<(), String> {
+    use std::io::Write;
+    use zip::write::SimpleFileOptions;
+    let bad = |e: &dyn std::fmt::Display| format!("couldn't write {}: {e}", pack.display());
+    let mut files = Vec::new();
+    let mut todo = vec![dir.to_path_buf()];
+    while let Some(d) = todo.pop() {
+        for e in std::fs::read_dir(&d).map_err(|e| bad(&e))? {
+            let path = e.map_err(|e| bad(&e))?.path();
+            if path.is_dir() {
+                todo.push(path);
+            } else if let Ok(rel) = path.strip_prefix(dir) {
+                let rel: Vec<String> = rel
+                    .components()
+                    .map(|c| c.as_os_str().to_string_lossy().into_owned())
+                    .collect();
+                files.push((rel.join("/"), path));
+            }
+        }
+    }
+    files.sort_by(|a, b| (a.0 != "manifest.yaml", &a.0).cmp(&(b.0 != "manifest.yaml", &b.0)));
+    let mut zw = zip::ZipWriter::new(File::create(part).map_err(|e| bad(&e))?);
+    for (name, path) in &files {
+        let stored = [".ogg", ".png", ".jpg", ".wav", ".mp3", ".flac", ".opus"]
+            .iter()
+            .any(|x| name.to_ascii_lowercase().ends_with(x));
+        let opts = SimpleFileOptions::default().compression_method(if stored {
+            zip::CompressionMethod::Stored
+        } else {
+            zip::CompressionMethod::Deflated
+        });
+        zw.start_file(name.as_str(), opts).map_err(|e| bad(&e))?;
+        zw.write_all(&std::fs::read(path).map_err(|e| bad(&e))?)
+            .map_err(|e| bad(&e))?;
+    }
+    zw.finish().map_err(|e| bad(&e))?;
+    std::fs::rename(part, pack).map_err(|e| {
+        let _ = std::fs::remove_file(part);
+        bad(&e)
+    })
+}
+
 /// A manifest path as a safe POSIX relative path (spec §2.2).
 pub fn safe_relpath(p: &str) -> Result<&str> {
     if p.is_empty() {

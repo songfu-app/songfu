@@ -333,8 +333,8 @@ impl LibView {
     pub fn open_charts_on(&mut self, st: &mut AppState, g: usize) {
         let e = st.song(g).clone();
         let path = std::path::PathBuf::from(&e.path);
-        if !e.is_feedpak() || !path.is_dir() {
-            st.say("A chart can be laid on a feedpak song kept as a folder: one added from audio, or found online");
+        if !e.is_feedpak() || !path.exists() {
+            st.say("A chart can be laid on a feedpak song: one added from audio, or found online");
             return;
         }
         let mut c = Charts::new(None);
@@ -712,6 +712,36 @@ impl LibView {
                     lines("No chart matches those words.", th.caption, 500);
                 }
                 c.sel = c.sel.min(shown.len().saturating_sub(1));
+                let long = shown.len() > ROWS;
+                // the scroll bar: drag the thumb, or click the track to jump there
+                let mut bar = None;
+                if long {
+                    let track = Rect::from_min_max(
+                        pos2(list.max.x - px(15.0), list.min.y + px(12.0)),
+                        pos2(list.max.x - px(9.0), list.max.y - px(28.0)),
+                    );
+                    let resp = interact(
+                        ui,
+                        Rect::from_min_max(
+                            pos2(track.min.x - px(5.0), track.min.y),
+                            pos2(track.max.x + px(5.0), track.max.y),
+                        ),
+                        "chart-scroll",
+                        Sense::click_and_drag(),
+                    );
+                    let (th_h, _) = thumb_size(track.height(), shown.len());
+                    if (resp.dragged() || resp.clicked())
+                        && let Some(at) = resp.interact_pointer_pos()
+                    {
+                        c.top = top_at(at.y - track.min.y, track.height(), shown.len());
+                        c.sel = c.sel.clamp(c.top, c.top + ROWS - 1);
+                    }
+                    let hot = resp.hovered() || resp.dragged();
+                    if hot {
+                        ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                    }
+                    bar = Some((track, th_h, hot));
+                }
                 if c.sel < c.top {
                     c.top = c.sel;
                 } else if c.sel >= c.top + ROWS {
@@ -721,7 +751,7 @@ impl LibView {
                     let row = k - c.top;
                     let r = Rect::from_min_size(
                         pos2(list.min.x + px(8.0), list.min.y + px(8.0) + row as f32 * row_h),
-                        vec2(wd - px(16.0), row_h - px(4.0)),
+                        vec2(wd - px(16.0) - if long { px(14.0) } else { 0.0 }, row_h - px(4.0)),
                     );
                     let resp = interact(ui, r, ("chart-row", *i), Sense::click());
                     let on = k == c.sel;
@@ -794,7 +824,15 @@ impl LibView {
                         );
                     }
                 }
-                if shown.len() > ROWS {
+                if let Some((track, th_h, hot)) = bar {
+                    let span = (track.height() - th_h).max(1.0);
+                    let max_top = shown.len() - ROWS;
+                    let y = track.min.y + span * c.top.min(max_top) as f32 / max_top as f32;
+                    p.rect_filled(track, px(3.0), th.tick.gamma_multiply(0.35));
+                    let thumb = Rect::from_min_size(pos2(track.min.x, y), vec2(track.width(), th_h));
+                    paint::pill(&p, thumb, if hot { th.text_2 } else { th.tick });
+                }
+                if long {
                     txt(
                         &p,
                         &format!(
@@ -803,7 +841,7 @@ impl LibView {
                             (c.top + ROWS).min(shown.len()),
                             shown.len()
                         ),
-                        pos2(list.max.x - px(12.0), list.max.y - px(6.0)),
+                        pos2(list.max.x - px(9.0), list.max.y - px(6.0)),
                         11.0,
                         th.caption,
                         600,
@@ -968,6 +1006,20 @@ impl LibView {
     }
 }
 
+/// The scroll bar's thumb for `n` charts in a track `track_h` tall: (its height, the room it moves in).
+fn thumb_size(track_h: f32, n: usize) -> (f32, f32) {
+    let h = (track_h * ROWS as f32 / n.max(1) as f32).clamp(px(24.0).min(track_h), track_h);
+    (h, (track_h - h).max(1.0))
+}
+
+/// The first row shown when the pointer is `y` down a track `track_h` tall (the thumb's middle follows it).
+fn top_at(y: f32, track_h: f32, n: usize) -> usize {
+    let max_top = n.saturating_sub(ROWS);
+    let (h, span) = thumb_size(track_h, n);
+    let f = ((y - h / 2.0) / span).clamp(0.0, 1.0);
+    (f * max_top as f32).round() as usize
+}
+
 /// Screenshots: the panel with a list of made-up charts ("72i_charts_<what>").
 pub fn staged(what: &str) -> Charts {
     let mut c = Charts::new(None);
@@ -1078,6 +1130,19 @@ mod tests {
         c.browse("No Such Set", egui::Context::default());
         assert!(matches!(c.state(), Load::Failed(_)));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_scroll_bar_reaches_both_ends_of_a_long_list() {
+        let n = 1460;
+        assert_eq!(top_at(0.0, 400.0, n), 0);
+        assert_eq!(top_at(400.0, 400.0, n), n - ROWS);
+        let mid = top_at(200.0, 400.0, n);
+        assert!((n / 2 - 20..n / 2 + 20).contains(&mid), "{mid}");
+        // a short list cannot scroll
+        assert_eq!(top_at(300.0, 400.0, 5), 0);
+        let (h, _) = thumb_size(400.0, n);
+        assert!(h >= px(24.0) && h < 400.0);
     }
 
     #[test]

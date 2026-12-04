@@ -1860,11 +1860,21 @@ pub fn attach_feedpak(part: &ChordPart, pack: &std::path::Path) -> Result<(), St
     write().map_err(|e| format!("couldn't write {}: {e}", pack.display()))
 }
 
+/// Lay a chart on a recording's feedpak `pack`, a folder or a zipped file (`lay_folder`).
+pub fn lay_feedpak(
+    part: &ChordPart,
+    beats: &[(f64, bool)],
+    pack: &std::path::Path,
+    harmony: bool,
+) -> Result<Option<crate::harmony::Wrote>, String> {
+    crate::feedpak::edit_in_place(pack, |dir| lay_folder(part, beats, dir, harmony))
+}
+
 /// Lay a chart on a recording's feedpak folder `pack` (`attach_feedpak`) and, with `harmony`, write its chords as
 /// the song's harmony track too (`ChordPart::harmony` on the recording's found `beats`); without, a harmony track a
 /// chart wrote before is removed. A harmony track the song has of its own is never touched. What was done with the
 /// harmony track: None when it's off.
-pub fn lay_feedpak(
+fn lay_folder(
     part: &ChordPart,
     beats: &[(f64, bool)],
     pack: &std::path::Path,
@@ -1879,8 +1889,12 @@ pub fn lay_feedpak(
 }
 
 /// Take a chart off a recording's feedpak folder `pack` (new in this fork): its `chords` part and file, and the
-/// harmony track it wrote. The recording and the rest are left as they are.
+/// harmony track it wrote. The recording and the rest are left as they are. A folder or a zipped file.
 pub fn detach_feedpak(pack: &std::path::Path) -> Result<(), String> {
+    crate::feedpak::edit_in_place(pack, detach_folder)
+}
+
+fn detach_folder(pack: &std::path::Path) -> Result<(), String> {
     let manifest_path = pack.join("manifest.yaml");
     let text = std::fs::read_to_string(&manifest_path)
         .map_err(|e| format!("couldn't read {}: {e}", manifest_path.display()))?;
@@ -2174,6 +2188,42 @@ mod part_tests {
         );
         detach_feedpak(&pack).unwrap();
         assert_eq!(std::fs::read_to_string(pack.join("harmony.json")).unwrap(), own);
+    }
+
+    #[test]
+    fn a_chart_is_laid_on_and_taken_off_a_zipped_song() {
+        use std::io::Write;
+        let dir = tempfile::tempdir().unwrap();
+        let pack = dir.path().join("Song.feedpak");
+        let mut zw = zip::ZipWriter::new(std::fs::File::create(&pack).unwrap());
+        let opts = zip::write::SimpleFileOptions::default();
+        zw.start_file("manifest.yaml", opts).unwrap();
+        zw.write_all(b"title: Song\nartist: Band\nduration: 60\narrangements:\n- id: lead\n  name: Lead\n  file: arrangements/lead.json\nstems:\n- id: full\n  file: stems/full.ogg\n").unwrap();
+        zw.start_file("stems/full.ogg", opts).unwrap();
+        zw.write_all(b"not really audio").unwrap();
+        zw.finish().unwrap();
+        let beats: Vec<(f64, bool)> = (0..80).map(|i| (i as f64 * 0.5, i % 4 == 0)).collect();
+        let open = |p: &std::path::Path| crate::feedpak::FeedpakPackage::open(p).unwrap();
+        let p = ChordPart::on_beats(&chart(), &beats, Pairing::default(), 1).unwrap();
+        lay_feedpak(&p, &beats, &pack, true).unwrap();
+        // still one zipped file, now with the chart and its harmony, and the audio as it was
+        assert!(pack.is_file());
+        let mut pk = open(&pack);
+        assert!(pk.chord_part().is_some() && pk.harmony().is_some());
+        let mut z = zip::ZipArchive::new(std::fs::File::open(&pack).unwrap()).unwrap();
+        assert_eq!(z.by_index(0).unwrap().name().unwrap(), "manifest.yaml");
+        let mut audio = String::new();
+        std::io::Read::read_to_string(&mut z.by_name("stems/full.ogg").unwrap(), &mut audio).unwrap();
+        assert_eq!(audio, "not really audio");
+        detach_feedpak(&pack).unwrap();
+        let mut pk = open(&pack);
+        assert!(pk.chord_part().is_none() && pk.harmony().is_none());
+        // nothing left beside it
+        let left: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(left, ["Song.feedpak"]);
     }
 
     #[test]
