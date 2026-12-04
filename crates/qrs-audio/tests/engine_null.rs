@@ -522,6 +522,7 @@ fn a_recording_is_as_long_as_it_ran() {
     assert!(!rec.paused());
     let saved = rec.stop().unwrap();
     let ran = paused_at + p0.elapsed().as_secs_f64();
+    let wall = t0.elapsed().as_secs_f64(); // (the pause in it)
     assert!(e.record_tap().is_none(), "the tap is off after stop");
     let (rate, ch, s) = qrs_audio::decode::read_wav_i16(&std::fs::read(&path).unwrap()).unwrap();
     assert_eq!((rate, ch), (48000, 2));
@@ -529,7 +530,12 @@ fn a_recording_is_as_long_as_it_ran() {
     assert!((secs - saved.seconds).abs() < 1e-6, "{secs} vs {saved:?}");
     // the null clock runs on a sleeping thread and the pause lands on a 100 ms tick: within a few tenths
     assert!((secs - ran).abs() < 0.4, "{secs} s recorded over {ran} s");
-    assert!(secs < 2.2 + 0.4, "the pause left out: {secs}");
+    // the pause (600 ms asked for) is not in it: measured against the clock, not the 2.2 s asked for, since a busy
+    // machine (a CI runner) oversleeps every sleep
+    assert!(
+        secs < wall - 0.3,
+        "the pause left out: {secs} s recorded over {wall} s with the pause"
+    );
     assert_eq!(saved.lost_seconds, 0.0);
     let peak = s.iter().map(|v| v.unsigned_abs()).max().unwrap_or(0);
     assert!(peak > 4000, "the song is in it: peak {peak}");
