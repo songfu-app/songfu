@@ -178,6 +178,7 @@ pub struct SettingsView {
     max_scroll: f32,
     /// Screenshots: the Sound page is scrolled to put the instrument sounds card at its top, once it's drawn.
     scroll_to_sounds: bool,
+    scroll_to_keys_sound: bool,
     /// Where each tone knob was drawn (for the wheel).
     knob_rects: Vec<(Rect, &'static str)>,
     tile_rows: Vec<(Rect, &'static str)>,
@@ -251,6 +252,7 @@ impl SettingsView {
             tile_list_y: 0.0,
             content: Rect::NOTHING,
             scroll_to_sounds: false,
+            scroll_to_keys_sound: false,
             panel: Rect::NOTHING,
             acts: Vec::new(),
             inputs: Vec::new(),
@@ -381,6 +383,12 @@ impl SettingsView {
             // (the screenshots: the Sound page scrolled to the instrument sounds card, under the MIDI cards)
             self.section = sound_id();
             self.scroll_to_sounds = true;
+            return;
+        }
+        if section == "audio_keys_sound" {
+            // (the screenshots: the Sound page scrolled to the played keys' card, the instrument sounds under it)
+            self.section = sound_id();
+            self.scroll_to_keys_sound = true;
             return;
         }
         if section == "audio_midi_keys" {
@@ -744,6 +752,24 @@ impl SettingsView {
                     e.set_monitor(on);
                 }
                 st.config.set(key, on);
+                self.changed(st, player);
+            }
+            "kvol" | "setkvol" => {
+                // the played keys' volume (`crate::livekeys` hands it to the engine on the next frame)
+                let step: f32 = arg.parse().unwrap_or(0.0);
+                let set = verb == "setkvol";
+                let now = crate::livekeys::volume(&st.config);
+                crate::livekeys::set_volume(&mut st.config, if set { step } else { now + step });
+                if !set {
+                    self.changed(st, player);
+                }
+            }
+            "keysound" => {
+                let to = match crate::played::sound(&st.config) {
+                    crate::played::Sound::App => crate::played::Sound::Keyboard,
+                    crate::played::Sound::Keyboard => crate::played::Sound::App,
+                };
+                crate::played::set_sound(&mut st.config, to);
                 self.changed(st, player);
             }
             "vol" | "gvol" | "setvol" | "setgvol" => {

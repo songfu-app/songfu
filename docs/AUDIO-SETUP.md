@@ -84,9 +84,10 @@ of the first-time setup.
    the song screen's keyboard fits to it. *Start over* (`R`) if you pressed
    the wrong key. *Skip*, and a full 88 keys is assumed.
 4. **Which sound do you hear?** Your keyboard's own sound, or the app's
-   piano. For now the app does not play the keys you press, so you hear the
-   keyboard's own sound either way; your choice is kept (`keys_sound`) for
-   when it can.
+   piano. With the app's piano, SongFu plays each key you press through the
+   output you pick next: see [The keys you play](#the-keys-you-play). Turn
+   your keyboard's own sound down, or you hear both. The choice is kept
+   (`keys_sound`).
 5. **Pick where you hear the song**: speakers or headphones.
 6. **Spare keys as shortcuts** (optional). Four actions (play and pause, loop
    this section, slower, faster) with *Learn* and *Clear*, as in
@@ -323,6 +324,31 @@ now, so you can see a keyboard working the moment it is plugged in.
   nothing to a device and opens none for output.
 * A keyboard connected by Bluetooth or through a USB MIDI interface shows up
   the same way, once your system lists it as a MIDI input.
+
+#### The keys you play
+
+SongFu can play the keys you press on a MIDI keyboard, for a keyboard with
+no sound of its own or to hear yourself on the same piano as the song.
+Settings (`F2`) > *Sound* > *KEYS YOU PLAY*:
+
+![The Keys you play card, over the instrument sounds](../screenshots/keys-you-play.png)
+
+* **Play my keys on the app's piano.** Off, you hear your keyboard's own
+  sound, as before. On, each key you press is heard through SongFu's output
+  within a few milliseconds, with the sustain pedal. The keys light on the
+  song screen's keyboard either way. It is the same choice as the setup's
+  *Which sound do you hear?* (`keys_sound` in `config.json`).
+* **Keys volume.** How loud your keys are beside the song (`keys_volume`, 0
+  to 1, 80% to start).
+* The piano is the [grand piano](PLAYING.md#the-grand-piano) once you have
+  fetched it, and the sound set's piano until then. It changes over without
+  a restart. With neither on this computer the keys are silent, and the card
+  says so.
+* Only the keyboard picked in the setup is played (any keyboard when none
+  was picked). A key or pedal mapped to a [shortcut](#shortcuts-from-midi-keys)
+  runs its action and is not played.
+* For the shortest delay use a wired output and a small buffer
+  ([Inputs](#inputs)): Bluetooth adds a delay no setting removes.
 
 #### Shortcuts from MIDI keys
 

@@ -421,10 +421,11 @@ pub struct KeysPort(Arc<Inner>);
 
 impl KeysPort {
     /// A key down or up, or a controller, on its way to the played keys' synthesizer: heard in the next block of
-    /// output. Never waits: while a device is being opened (the only time the queue is held for long) there is no
-    /// output to play it, and the message is dropped. Returns whether it was handed on.
+    /// output. Waits 20 ms at most for the queue (a setting being changed holds it for far less: a key's release
+    /// lost there would leave the note ringing); while a device is being opened, the only time it is held for
+    /// longer, there is no output to play it, and the message is dropped. Returns whether it was handed on.
     pub fn send(&self, cmd: u8, d1: u8, d2: u8) -> bool {
-        match self.0.ctl.try_lock() {
+        match try_lock_within(&self.0.ctl, Duration::from_millis(20)) {
             Some(mut c) => c
                 .out_tx
                 .as_mut()

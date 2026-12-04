@@ -6,7 +6,7 @@
 //!     Press any key       a keyboard on screen lights the keys held; "No MIDI keyboard is connected" until one is
 //!     Lowest and highest  press the lowest key, then the highest: kept as config.json `keys_range`, and the song
 //!                         screen's keyboard tile fits to it
-//!     Which sound         the keyboard's own or the app's (`keys_sound`): the app can't play live keys yet, and says so
+//!     Which sound         the keyboard's own or the app's (`keys_sound`: `crate::livekeys` plays the keys)
 //!     Output              where the song plays (`guide.rs`, with a keyboard's words)
 //!     Shortcuts           four of the MIDI shortcuts, learned as Settings > Sound's are (`midikeys`); Skip maps none
 //!
@@ -411,7 +411,7 @@ impl SettingsView {
                 if i == 1 { "app" } else { "keyboard" }
             ));
         }
-        let st_ = Style::new(14.0, 600, if picked == Sound::App { th.late } else { th.text_2 });
+        let st_ = Style::new(14.0, 600, th.text_2);
         let mut ly = yy + h + px(16.0);
         for l in text::wrap(&ctx, &words::sound_note(picked), st_, wd)
             .iter()
@@ -524,7 +524,7 @@ impl SettingsView {
         }
     }
 
-    /// The output page's right card for a keyboard: what you hear (no switch: the app doesn't play the keys yet).
+    /// The output page's right card for a keyboard: what you hear (the choice was the step before).
     pub(super) fn keys_hear_card(&self, p: &egui::Painter, ctx: &egui::Context, b: Rect, st: &AppState) {
         let th = t();
         let pad = px(20.0);
@@ -533,7 +533,7 @@ impl SettingsView {
         let yy = self.heading(p, &o.heading, bx, b.min.y + pad, None, "", "");
         let sound = played::sound(&st.config);
         let mut ly = yy;
-        let head = if sound == Sound::App && played::APP_PLAYS_KEYS {
+        let head = if sound == Sound::App {
             "The app's piano"
         } else {
             "Your keyboard's own sound"

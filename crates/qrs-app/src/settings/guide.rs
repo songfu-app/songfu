@@ -2368,9 +2368,6 @@ impl SettingsView {
                 Step::KeysSound => (
                     Some(true),
                     match played::sound(&st.config) {
-                        played::Sound::App if !played::APP_PLAYS_KEYS => {
-                            "the app's piano (your keyboard's own sound until it can)".into()
-                        }
                         played::Sound::App => "the app's piano".into(),
                         played::Sound::Keyboard => "your keyboard's own sound".into(),
                     },

@@ -8,6 +8,17 @@ everything SongFu adds to it.
 
 ### Added
 
+- A grand piano for piano parts: Settings > Sound > INSTRUMENT SOUNDS > Grand
+  piano > *Get it* fetches the Salamander Grand Piano (310 MB, 1.2 GB
+  unpacked; CC BY 3.0, Alexander Holm, FreePats SF2 edition). A soft key is
+  quieter and rounder, a hard one louder and brighter. Piano parts with no
+  picked sound use it once it is here.
+- SongFu can play the keys you press on a MIDI keyboard: Settings > Sound >
+  KEYS YOU PLAY has the switch and the volume, and the keyboard setup's
+  "Which sound do you hear?" now does what it says. The sustain pedal works.
+  The keys sound on the grand piano when it is here, else on the sound set's
+  piano.
+
 - A Windows build (64-bit, Windows 10 and 11): `SongFu-<version>-windows-x64.zip`
   on the release page, which the app's updater also installs. It is not
   code-signed yet, so Windows SmartScreen asks once: *More info*, then

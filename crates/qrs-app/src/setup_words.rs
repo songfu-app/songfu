@@ -266,12 +266,9 @@ pub fn output(kind: Kind, mic_input: bool) -> OutputWords {
 
 /// What a keyboard player hears, as the output page says it.
 pub fn keys_hear_caption() -> String {
-    if crate::played::APP_PLAYS_KEYS {
-        "The song plays here, and so do the keys you press when you picked the app's piano.".into()
-    } else {
-        "The song plays here. Your keyboard plays on its own sound: turn its volume to balance it with the song."
-            .into()
-    }
+    "The song plays here, and so do the keys you press when you picked the app's piano: their volume is in \
+     Settings > Sound. A keyboard on its own sound is balanced with its own volume."
+        .into()
 }
 
 /// The level check's words for a kind and the kind of input (a guitar's as they were).
@@ -375,16 +372,13 @@ pub fn sound_rows() -> [(String, String); 2] {
 
 /// What the sound page says under the choices.
 pub fn sound_note(picked: crate::played::Sound) -> String {
-    match (crate::played::APP_PLAYS_KEYS, picked) {
-        (false, crate::played::Sound::App) => {
-            "The app can't play the keys you press yet, so for now you hear your \
-                                               keyboard's own sound. Your choice is kept for when it can."
-                .into()
-        }
-        (false, _) => {
+    match picked {
+        crate::played::Sound::App => "The app plays each key you press, on the grand piano once you get it in \
+                                      Settings > Sound. Turn your keyboard's own sound down, or you hear both."
+            .into(),
+        crate::played::Sound::Keyboard => {
             "You hear your keyboard's own sound. The song plays through the output you pick next.".into()
         }
-        (true, _) => "Saved. You can change it any time in Settings > Sound.".into(),
     }
 }
 
