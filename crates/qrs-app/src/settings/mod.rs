@@ -150,6 +150,8 @@ struct TileDrag {
 }
 
 pub struct SettingsView {
+    /// How far a device list too long for its card is scrolled (the setup guide's input and output steps).
+    dev_scroll: f32,
     /// The MIDI keyboards card's height, as it last drew (new in this fork).
     midi_h: f32,
     /// Where the MIDI shortcuts card starts on its page, as it last drew; and whether a screenshot wants the page
@@ -228,6 +230,7 @@ pub struct SettingsView {
 impl SettingsView {
     pub fn new(section: &str) -> SettingsView {
         let mut v = SettingsView {
+            dev_scroll: 0.0,
             midi_h: 0.0,
             midi_keys_top: 0.0,
             shot_midi_keys: false,

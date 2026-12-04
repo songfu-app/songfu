@@ -326,11 +326,12 @@ impl SettingsView {
     /// `row_h` high; its rows are kept for the `input:i` / `output:i` acts. Returns the list's height.
     pub(super) fn device_list(
         &mut self,
-        ui: &Ui,
+        ui: &mut Ui,
         st: &AppState,
         input: bool,
         rect: (f32, f32, f32),
         row_h: f32,
+        max_h: f32,
     ) -> f32 {
         let Some(audio) = &st.audio else { return 0.0 };
         let prefs = audio.prefs();
@@ -343,9 +344,22 @@ impl SettingsView {
         let labels: Vec<String> = rows.iter().map(|r| r.label.clone()).collect();
         let notes: Vec<String> = rows.iter().map(|r| r.note.clone()).collect();
         let (x, y, w) = rect;
+        let n = rows.len() as f32;
+        let full_h = 2.0 * px(8.0) + n * px(row_h) + (n - 1.0).max(0.0) * px(4.0);
+        // a list taller than `max_h` scrolls inside it (the wheel or trackpad over it), clipped to it
+        let shown_h = full_h.min(max_h);
+        let clip = Rect::from_min_size(pos2(x, y), vec2(w, shown_h));
+        let max_scroll = full_h - shown_h;
+        if max_scroll > 0.0 && ui.rect_contains_pointer(clip) {
+            self.dev_scroll -= ui.input(|i| i.smooth_scroll_delta.y);
+        }
+        self.dev_scroll = self.dev_scroll.clamp(0.0, max_scroll);
+        let off = if max_scroll > 0.0 { self.dev_scroll } else { 0.0 };
+        let mut list_ui = ui.new_child(egui::UiBuilder::new().max_rect(clip));
+        list_ui.set_clip_rect(clip.intersect(ui.clip_rect()));
         let (_, clicked) = widgets::radio_rows(
-            ui,
-            Rect::from_min_size(pos2(x, y), vec2(w, 0.0)),
+            &list_ui,
+            Rect::from_min_size(pos2(x, y - off), vec2(w, 0.0)),
             ("set-dev", kind),
             &labels,
             &notes,
@@ -356,14 +370,28 @@ impl SettingsView {
         if let Some(i) = clicked {
             self.acts.push(format!("{kind}:{i}"));
         }
-        let n = rows.len() as f32;
+        if max_scroll > 0.0 {
+            // a thin bar on the right: where in the list you are
+            let th = qrs_ui::theme::t();
+            let track = Rect::from_min_max(
+                pos2(clip.max.x - px(5.0), clip.min.y + px(10.0)),
+                pos2(clip.max.x - px(2.0), clip.max.y - px(10.0)),
+            );
+            let bar_h = (track.height() * shown_h / full_h).max(px(24.0));
+            let top = track.min.y + (track.height() - bar_h) * (off / max_scroll);
+            ui.painter().rect_filled(
+                Rect::from_min_size(pos2(track.min.x, top), vec2(track.width(), bar_h)),
+                px(2.0),
+                th.caption,
+            );
+        }
         let choices: Vec<Choice> = rows.into_iter().map(|r| r.choice).collect();
         if input {
             self.inputs = choices;
         } else {
             self.outputs = choices;
         }
-        2.0 * px(8.0) + n * px(row_h) + (n - 1.0).max(0.0) * px(4.0)
+        shown_h
     }
 
     /// The guitar's channel: a choice for each (Auto, each channel, all mixed), a meter on each, and a line on how

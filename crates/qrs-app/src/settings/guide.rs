@@ -979,9 +979,12 @@ impl SettingsView {
         let ctx = ui.ctx().clone();
         let (pad, hh) = (px(20.0), Self::h_heading(&ctx));
         let rows = input_rows(audio, &audio.prefs()).0.len() as f32;
-        let row_h = 44.0;
+        // rows 44 high, smaller when a long device list would run past the window (down to 34, then it scrolls)
+        let around = pad + hh + px(14.0) + line_h(&ctx, 13.0) + pad;
+        let row_h = fit_row_h(area.height() - around, rows);
         let list_h = 2.0 * px(8.0) + rows * px(row_h) + (rows - 1.0) * px(4.0);
-        let left_h = pad + hh + list_h + px(14.0) + line_h(&ctx, 13.0) + pad;
+        let max_list = area.height() - around;
+        let left_h = around + list_h.min(max_list);
         let right_h = pad
             + hh
             + px(76.0)
@@ -1000,7 +1003,14 @@ impl SettingsView {
             "or press 1 to 9",
             "",
         );
-        let lh = self.device_list(ui, st, true, (a.min.x + pad, yy, a.width() - 2.0 * pad), row_h);
+        let lh = self.device_list(
+            ui,
+            st,
+            true,
+            (a.min.x + pad, yy, a.width() - 2.0 * pad),
+            row_h,
+            max_list,
+        );
         let stat = st
             .audio
             .as_ref()
@@ -1045,9 +1055,12 @@ impl SettingsView {
         let th = t();
         let (pad, hh) = (px(20.0), Self::h_heading(&ctx));
         let rows = output_rows(audio, &audio.prefs()).0.len() as f32;
-        let row_h = 44.0;
+        // rows 44 high, smaller when a long device list would run past the window (down to 34, then it scrolls)
+        let around = pad + hh + px(14.0) + line_h(&ctx, 13.0) + pad;
+        let row_h = fit_row_h(area.height() - around, rows);
         let list_h = 2.0 * px(8.0) + rows * px(row_h) + (rows - 1.0) * px(4.0);
-        let left_h = pad + hh + list_h + px(14.0) + line_h(&ctx, 13.0) + pad;
+        let max_list = area.height() - around;
+        let left_h = around + list_h.min(max_list);
         let slider_h = line_h(&ctx, 15.0) + px(16.0) + px(12.0) + px(14.0);
         let right_h = pad
             + hh
@@ -1068,7 +1081,14 @@ impl SettingsView {
             "where you hear the song",
             "",
         );
-        let lh = self.device_list(ui, st, false, (a.min.x + pad, yy, a.width() - 2.0 * pad), row_h);
+        let lh = self.device_list(
+            ui,
+            st,
+            false,
+            (a.min.x + pad, yy, a.width() - 2.0 * pad),
+            row_h,
+            max_list,
+        );
         let stat = st
             .audio
             .as_ref()
@@ -2718,5 +2738,30 @@ mod tests {
         let six = string_box_w(w, gap, 6);
         assert!(string_box_w(w, gap, 4) <= six * 1.5 + 1.0);
         assert!(string_box_w(w, gap, 5) > six);
+    }
+}
+
+/// A device list's row height (in the units `px` scales): 44, or less so `rows` rows fit in `room`, never under 34 (a longer list scrolls).
+fn fit_row_h(room: f32, rows: f32) -> f32 {
+    if rows < 1.0 {
+        return 44.0;
+    }
+    let fit = (room - 2.0 * px(8.0) - (rows - 1.0) * px(4.0)) / rows / px(1.0);
+    fit.clamp(34.0, 44.0)
+}
+
+#[cfg(test)]
+mod fit_tests {
+    use super::fit_row_h;
+    use qrs_ui::units::px;
+
+    #[test]
+    fn rows_shrink_to_fit_then_stop() {
+        // plenty of room: the usual 44
+        assert_eq!(fit_row_h(1000.0 * px(1.0), 4.0), 44.0);
+        // 9 rows in a short card: smaller, but never under 34 (the list scrolls beyond that)
+        let h = fit_row_h(380.0 * px(1.0), 9.0);
+        assert!(h < 44.0 && h >= 34.0, "{h}");
+        assert_eq!(fit_row_h(150.0 * px(1.0), 9.0), 34.0);
     }
 }
