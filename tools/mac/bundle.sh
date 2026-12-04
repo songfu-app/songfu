@@ -6,7 +6,9 @@
 #   dist/mac/SongFu-<ver>-macos-universal.dmg            the same, to drag into Applications (skip: NO_DMG=1)
 #   dist/mac/SHA256SUMS.txt                              `<sha256>  <file>` for the zip and the dmg
 # Runs on a Mac (the GitHub macOS runner: .github/workflows/release-mac.yml) with Rust (rustup) and Xcode or its
-# Command Line Tools. Signed ad hoc (`codesign -s -`), not notarized: first open is right-click > Open.
+# Command Line Tools. With SIGN_ID it is signed with that Developer ID (hardened runtime) and, with NOTARY_KEY,
+# NOTARY_KEY_ID and NOTARY_ISSUER (an App Store Connect API key), notarised and stapled; without them it is signed
+# ad hoc (`codesign -s -`): first open is right-click > Open.
 # Based on the port that ran on the owner's Mac (2026-10-15, tools/package-mac.sh there).
 #
 #   tools/mac/bundle.sh                                     the public build (no `nux` feature)
@@ -120,12 +122,41 @@ EOF
 plutil -lint "$app/Contents/Info.plist"
 printf 'APPL????' > "$app/Contents/PkgInfo"
 
-# ad-hoc signature: the helpers first, then the bundle (so Gatekeeper and the microphone prompt see one app)
+# the signature: the helpers first, then the bundle (so Gatekeeper and the microphone prompt see one app)
+entitlements="$root/tools/mac/SongFu.entitlements"
+sign() {
+    if [ -n "${SIGN_ID:-}" ]; then
+        codesign --force --sign "$SIGN_ID" --options runtime --timestamp --entitlements "$entitlements" "$1"
+    else
+        codesign --force --sign - --timestamp=none "$1"
+    fi
+}
 for b in quickrs-cli quickrs-convert; do
-    codesign --force --sign - --timestamp=none "$app/Contents/MacOS/$b"
+    sign "$app/Contents/MacOS/$b"
 done
-codesign --force --sign - --timestamp=none "$app"
+sign "$app"
 codesign --verify --deep --strict --verbose=2 "$app"
+
+# notarisation: Apple checks the app, then its ticket is stapled on so it opens with no warning, even offline
+notarize() {
+    xcrun notarytool submit "$1" --key "$NOTARY_KEY" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER" \
+        --wait --timeout 30m --output-format json | tee "$out/notary.json"
+    echo
+    grep -q '"status" *: *"Accepted"' "$out/notary.json" || {
+        echo "notarisation not accepted; the log: xcrun notarytool log <id> with the same key" >&2
+        exit 1
+    }
+    rm -f "$out/notary.json"
+}
+notarized=
+if [ -n "${SIGN_ID:-}" ] && [ -n "${NOTARY_KEY:-}" ]; then
+    (cd "$out" && ditto -c -k --keepParent SongFu.app notarize-app.zip)
+    notarize "$out/notarize-app.zip"
+    rm -f "$out/notarize-app.zip"
+    xcrun stapler staple "$app"
+    spctl --assess --type execute --verbose=2 "$app"
+    notarized=1
+fi
 
 zip_name="SongFu-$version-macos-universal.zip"
 dmg_name="SongFu-$version-macos-universal.dmg"
@@ -137,6 +168,13 @@ if [ -z "${NO_DMG:-}" ]; then
     ln -s /Applications "$stage/Applications"
     hdiutil create -volname "SongFu $version" -srcfolder "$stage" -ov -format UDZO "$out/$dmg_name" >/dev/null
     rm -rf "$stage"
+    if [ -n "${SIGN_ID:-}" ]; then
+        codesign --force --sign "$SIGN_ID" --timestamp "$out/$dmg_name"
+    fi
+    if [ -n "$notarized" ]; then
+        notarize "$out/$dmg_name"
+        xcrun stapler staple "$out/$dmg_name"
+    fi
     sums+=("$dmg_name")
 fi
 (cd "$out" && shasum -a 256 "${sums[@]}" > SHA256SUMS.txt && cat SHA256SUMS.txt)

@@ -1,8 +1,9 @@
 # The SongFu Mac release build: runs in songfu-app/songfu. Tests on Apple Silicon, builds a universal SongFu.app
 # (tools/mac/bundle.sh), keeps the zip and dmg as a workflow artifact and, for a tag named when started by hand,
 # attaches them to that tag's release and adds their lines to the release's SHA256SUMS.txt (the updater checks
-# downloads against it, through songfu.app/api/releases/latest). Windows builds are uploaded by hand for now.
-# Unsigned (ad hoc): a beta until it is signed and notarised with a Developer ID.
+# downloads against it, through songfu.app/api/releases/latest). Windows builds come later.
+# Signed with the Developer ID and notarised when the repo has its signing secrets (see the signing step); ad hoc
+# without them.
 name: release-mac
 
 # Started by hand only, so a tag push never builds and attaches files different from the ones tested for a release.
@@ -52,7 +53,41 @@ jobs:
       - name: Test (native arm64)
         run: cargo test --workspace --no-fail-fast
 
-      - name: Build and bundle (universal)
+      # The Developer ID certificate (secrets MACOS_CERT_P12: the .p12 in base64, MACOS_CERT_PASSWORD) goes into a
+      # keychain made for this run only; the App Store Connect API key (NOTARY_KEY_P8 in base64, NOTARY_KEY_ID,
+      # NOTARY_ISSUER) into a file for notarytool. With no secrets set, the build is signed ad hoc as before.
+      - name: Signing identity and notary key
+        id: signing
+        env:
+          CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
+          CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          NOTARY_KEY_P8: ${{ secrets.NOTARY_KEY_P8 }}
+        run: |
+          if [ -z "$CERT_P12" ]; then echo "::warning::no MACOS_CERT_P12: ad hoc signature, not notarised"; exit 0; fi
+          kc="$RUNNER_TEMP/songfu-sign.keychain-db"
+          kcpass="$(uuidgen)"
+          security create-keychain -p "$kcpass" "$kc"
+          security set-keychain-settings -lut 21600 "$kc"
+          security unlock-keychain -p "$kcpass" "$kc"
+          echo "$CERT_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$kc" -P "$CERT_PASSWORD" -T /usr/bin/codesign
+          rm -f "$RUNNER_TEMP/cert.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$kcpass" "$kc" >/dev/null
+          security list-keychains -d user -s "$kc" $(security list-keychains -d user | tr -d '"')
+          id=$(security find-identity -v -p codesigning "$kc" | awk '/Developer ID Application/ {print $2; exit}')
+          [ -n "$id" ] || { echo "no Developer ID Application identity in the certificate" >&2; exit 1; }
+          echo "SIGN_ID=$id" >> "$GITHUB_ENV"
+          if [ -n "$NOTARY_KEY_P8" ]; then
+            echo "$NOTARY_KEY_P8" | base64 --decode > "$RUNNER_TEMP/notary.p8"
+            echo "NOTARY_KEY=$RUNNER_TEMP/notary.p8" >> "$GITHUB_ENV"
+          else
+            echo "::warning::no NOTARY_KEY_P8: signed but not notarised"
+          fi
+
+      - name: Build, sign and bundle (universal)
+        env:
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER: ${{ secrets.NOTARY_ISSUER }}
         run: bash tools/mac/bundle.sh
 
       - name: Version
@@ -83,9 +118,9 @@ jobs:
           TAG: ${{ steps.ver.outputs.tag }}
         run: |
           cd dist/mac
-          # a release made here (none yet for the tag) is a draft: add the Windows zip, then publish it
+          # a release made here (none yet for the tag) is a draft: look it over, then publish it
           gh release view "$TAG" >/dev/null 2>&1 ||
-            gh release create "$TAG" --draft --title "SongFu ${TAG#v}" --notes "Mac build (beta). Windows build to follow."
+            gh release create "$TAG" --draft --title "SongFu ${TAG#v}" --notes "SongFu for Mac (beta)."
           # SHA256SUMS.txt: the release's lines (the Windows zip's) kept, the Mac lines replaced
           rm -f old-sums.txt
           gh release download "$TAG" --pattern SHA256SUMS.txt --output old-sums.txt 2>/dev/null || touch old-sums.txt
