@@ -23,13 +23,12 @@ pub const BEFORE_KEY: &str = "0.4.0";
 pub const STARTS: u64 = 2;
 
 /// What's new in this version, a line each (the card lists them after an update).
-pub const WHATS_NEW: [&str; 6] = [
-    "Sight reading reads like a tab book: one key per song, Tune down notes, beat 3 shown, shuffles, slurs, bends and slides",
-    "An ASIO driver that crashes (a Line 6 HX Stomp's did) can't close SongFu any more: it's left out, and Settings says so",
-    "The screen stays on while a song plays or a recording runs",
-    "Mac: key hints show the Command key, and Settings > Library has a box for the Mac SNG key (RS's Mac songs)",
-    "A jump in the sound device's timing no longer freezes the picture (a Mac stutter)",
-    "The amp room's \"edited\" note no longer covers the Catalogue button",
+pub const WHATS_NEW: [&str; 5] = [
+    "Chord charts: a scroll bar on the long chart list, to get through a playlist of hundreds quickly",
+    "A chord chart can be laid on any song you added from audio, also one kept as a single .feedpak file",
+    "The setup's list of sound devices fits its card: a long list scrolls instead of running off the window",
+    "The keyboard on screen stays the same size through the piano setup",
+    "SongFu everywhere you look: its own name in the setup, messages, recordings and the MIDI port",
 ];
 
 /// Run once at start (before the first-time setup is checked): records this version as the last run and says

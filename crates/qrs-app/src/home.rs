@@ -386,7 +386,8 @@ impl HomeView {
             Style::new(26.0, 800, th.text),
             Some(lw),
         );
-        let words = "A lot has changed: a new setup with a timing tool, bass mode, the amp room and more. Run the                      setup again to go through it? Your songs, scores and settings stay as they are.";
+        let words = "Fixes and small things that make practice smoother, listed here. Run the setup again to \
+                     check your sound and timing? Your songs, scores and settings stay as they are.";
         let wst = Style::new(14.0, 600, th.text_2);
         let mut ly = hr.max.y + px(10.0);
         for l in text::wrap(&ctx, words, wst, lw).iter().take(4) {
