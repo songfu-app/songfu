@@ -4,7 +4,7 @@ What changed in each SongFu release. SongFu is built on
 [quickRS](https://github.com/arpan2711/quickRS-player); the 0.1.0 entry lists
 everything SongFu adds to it.
 
-## Unreleased
+## 0.1.2
 
 ### Fixed
 
