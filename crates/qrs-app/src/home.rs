@@ -114,6 +114,8 @@ pub struct HomeView {
     review: Option<(String, Option<std::time::SystemTime>, Option<LastReview>)>,
     /// The shelf's tab picked by hand: true for Good to start with (None: that one while little has been played).
     starters_tab: Option<bool>,
+    /// How far the What's new card's list is scrolled, in pixels.
+    news_scroll: f32,
 }
 
 impl HomeView {
@@ -435,25 +437,90 @@ impl HomeView {
         if w2 < px(200.0) {
             return;
         }
-        caps(&p, "WHAT'S NEW", pos2(x2, y), 12.0, Align2::LEFT_TOP, None);
+        // this version's lines, then everything SongFu adds to quickRS: one list that scrolls inside the card
+        let list = Rect::from_min_max(pos2(x2, y), pos2(r.max.x - pad + px(10.0), r.max.y - px(14.0)));
+        let tw = w2 - px(18.0) - px(14.0); // (room for the scroll bar at the right)
         let ist = Style::new(14.0, 600, th.text);
-        let mut iy = y + px(26.0);
+        let hst = Style::new(14.0, 800, th.text);
+        enum Line {
+            Caps(String),
+            Gap,
+            Head(&'static str),
+            Item(Vec<String>),
+        }
+        let mut lines = vec![Line::Caps(format!(
+            "NEW IN {}",
+            crate::update::Version::current()
+        ))];
         // (the NAM line only where NAM is built in: the shared build leaves it out, D80)
         for item in whatsnew::WHATS_NEW
             .into_iter()
             .filter(|i| cfg!(feature = "nam") || !i.contains("Neural Amp Modeler"))
         {
-            let lines = text::wrap(&ctx, item, ist, w2 - px(18.0));
-            if iy + lines.len() as f32 * px(20.0) > r.max.y - px(14.0) {
-                break;
+            lines.push(Line::Item(text::wrap(&ctx, item, ist, tw)));
+        }
+        lines.push(Line::Gap);
+        lines.push(Line::Caps("EVERYTHING SONGFU ADDS TO QUICKRS".into()));
+        for (head, items) in whatsnew::ADDS {
+            lines.push(Line::Head(head));
+            for item in items {
+                lines.push(Line::Item(text::wrap(&ctx, item, ist, tw)));
             }
-            p.circle_filled(pos2(x2 + px(4.0), iy + px(10.0)), px(3.0), th.accent);
-            for l in &lines {
-                iy = text::draw(&p, l, pos2(x2 + px(18.0), iy), Align2::LEFT_TOP, ist, None)
-                    .max
-                    .y;
+        }
+        let height = |l: &Line| match l {
+            Line::Caps(_) => px(26.0),
+            Line::Gap => px(12.0),
+            Line::Head(_) => px(28.0),
+            Line::Item(ls) => ls.len() as f32 * px(20.0) + px(8.0),
+        };
+        let full_h: f32 = lines.iter().map(height).sum::<f32>() + px(8.0);
+        let max_scroll = (full_h - list.height()).max(0.0);
+        if max_scroll > 0.0 && ui.rect_contains_pointer(list) {
+            self.news_scroll -= ui.input(|i| i.smooth_scroll_delta.y);
+        }
+        self.news_scroll = self.news_scroll.clamp(0.0, max_scroll);
+        let lp = p.with_clip_rect(list.intersect(p.clip_rect()));
+        let mut iy = list.min.y - self.news_scroll;
+        for l in &lines {
+            let h = height(l);
+            if iy + h >= list.min.y && iy <= list.max.y {
+                match l {
+                    Line::Caps(c) => {
+                        caps(&lp, c, pos2(x2, iy), 12.0, Align2::LEFT_TOP, None);
+                    }
+                    Line::Gap => {}
+                    Line::Head(hd) => {
+                        text::draw(&lp, hd, pos2(x2, iy + px(6.0)), Align2::LEFT_TOP, hst, None);
+                    }
+                    Line::Item(ls) => {
+                        lp.circle_filled(pos2(x2 + px(4.0), iy + px(10.0)), px(3.0), th.accent);
+                        let mut ly = iy;
+                        for t in ls {
+                            ly = text::draw(&lp, t, pos2(x2 + px(18.0), ly), Align2::LEFT_TOP, ist, None)
+                                .max
+                                .y;
+                        }
+                    }
+                }
             }
-            iy += px(8.0);
+            iy += h;
+        }
+        // the scroll bar: a thumb at the list's right edge, its length the share shown
+        if max_scroll > 0.0 {
+            let track = Rect::from_min_max(
+                pos2(list.max.x - px(6.0), list.min.y + px(4.0)),
+                pos2(list.max.x, list.max.y - px(4.0)),
+            );
+            let th_h = (track.height() * list.height() / full_h)
+                .max(px(24.0))
+                .min(track.height());
+            let ty = track.min.y + (track.height() - th_h) * self.news_scroll / max_scroll;
+            p.rect_filled(track, px(3.0), th.tick.gamma_multiply(0.35));
+            p.rect_filled(
+                Rect::from_min_size(pos2(track.min.x, ty), vec2(track.width(), th_h)),
+                px(3.0),
+                th.tick,
+            );
         }
     }
 

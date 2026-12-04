@@ -1077,6 +1077,9 @@ impl LibView {
                     st.userdata.toggle_in_playlist(&name, &ids);
                     let title = st.song(g).display_title();
                     st.say(format!("Added {title} to {name}"));
+                } else {
+                    // made from the sidebar: open the new playlist
+                    self.go(st, View::Playlist(name));
                 }
             }
             TextThen::Rename(old) => {
@@ -1116,7 +1119,15 @@ impl LibView {
             }
             "sort" => self.sort = (self.sort + 1) % SORTS.len(),
             "fav" => self.toggle_favorite(st, song),
-            "addto" => self.menu = song,
+            "addto" => match (song, self.view.clone()) {
+                (Some(g), _) => self.menu = Some(g),
+                // an empty playlist has no song to add: go to All songs to pick one
+                (None, View::Playlist(name)) => {
+                    self.go(st, View::All);
+                    st.say(format!("Select a song and press Ctrl+P to add it to {name}"));
+                }
+                (None, _) => st.say("Select a song first, then Add to playlist"),
+            },
             "remove" => {
                 if let (Some(g), View::Playlist(name)) = (song, self.view.clone()) {
                     let ids = st.ids(g);
@@ -4038,6 +4049,41 @@ fn first_row(top: usize, len: usize) -> usize {
 
 #[cfg(test)]
 mod tests {
+
+    /// A new playlist made from the sidebar opens; Add to on an empty playlist goes to All songs to pick one.
+    #[test]
+    fn a_new_playlist_opens_and_add_to_on_an_empty_one_goes_to_all_songs() {
+        use eframe::egui;
+        use super::{LibView, TextBox, TextThen, View};
+        use crate::state::AppState;
+        let ctx = egui::Context::default();
+        qrs_ui::text::install(&ctx);
+        let dir = std::env::temp_dir().join(format!("qrs-lib-newpl-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut st = AppState::for_test(&ctx, dir.clone(), Default::default());
+        let mut lv = LibView::default();
+        lv.go(&mut st, View::All);
+        lv.text_ok(
+            &mut st,
+            TextBox {
+                title: "New playlist name".into(),
+                text: "Jazz Standards".into(),
+                verb: "Create".into(),
+                skip: None,
+                then: TextThen::NewPlaylist { add: None },
+            },
+        );
+        assert_eq!(lv.view, View::Playlist("Jazz Standards".into()));
+        lv.refresh(&st);
+        assert!(lv.selected().is_none(), "the new playlist is empty");
+        let area = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 800.0));
+        lv.act(&mut st, area, "addto");
+        assert_eq!(lv.view, View::All);
+        assert!(lv.menu.is_none());
+        let said = st.toast.as_ref().map(|t| t.0.clone()).unwrap_or_default();
+        assert!(said.contains("Jazz Standards"), "{said}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     /// P32.1: a song's bass part (its main one before a bonus bass), none in a song without one.
     #[test]

@@ -22,13 +22,61 @@ pub const BEFORE_KEY: &str = "0.4.0";
 /// How many starts the card shows on.
 pub const STARTS: u64 = 2;
 
-/// What's new in this version, a line each (the card lists them after an update).
-pub const WHATS_NEW: [&str; 5] = [
-    "Chord charts: a scroll bar on the long chart list, to get through a playlist of hundreds quickly",
-    "A chord chart can be laid on any song you added from audio, also one kept as a single .feedpak file",
-    "The setup's list of sound devices fits its card: a long list scrolls instead of running off the window",
+/// What's new in this version, a line each (the card lists them first after an update).
+pub const WHATS_NEW: [&str; 4] = [
+    "The What's new card lists everything SongFu adds to quickRS, in a list that scrolls",
+    "Add to on an empty playlist takes you to All songs to pick one",
+    "A new playlist opens as soon as you make it",
     "The keyboard on screen stays the same size through the piano setup",
-    "SongFu everywhere you look: its own name in the setup, messages, recordings and the MIDI port",
+];
+
+/// Everything SongFu adds to quickRS, by kind (the card lists them under this version's lines; CHANGELOG.md 0.1.0
+/// and on says the same at more length).
+pub const ADDS: [(&str, &[&str]); 4] = [
+    (
+        "Songs from your own recordings",
+        &[
+            "Add a song from an MP3, FLAC or WAV file: drop several on the window at once",
+            "The song engine makes stems, beats and downbeats, and reads the title, artist and cover from the file",
+            "Find a song online: search YouTube or SoundCloud and add the one you pick",
+            "Write out the notes of a part from its stem, with MuScriptor or YourMT3+",
+            "A choice of model for each step on the Models card, with its licence",
+            "A worker on another computer: pair a machine with a strong GPU once, and songs are made there",
+            "A watch folder: new song files in it are added once they have arrived",
+            "A part with nothing charted is for playing along: no level and no score",
+        ],
+    ),
+    (
+        "Chord charts",
+        &[
+            "Read iReal Pro chord charts, with every symbol and the form spelled out",
+            "Browse iReal Pro's Essential Playlists and add charts from them, with a scroll bar on long lists",
+            "A lead sheet with looped bars shaded; click a bar to jump there",
+            "A built-in band plays piano, bass and drums from the chords",
+            "Lay a chord chart on a recording, also one kept as a single .feedpak file",
+            "The chords as a chord track over the tab and the staff",
+        ],
+    ),
+    (
+        "Notation, keys and other instruments",
+        &[
+            "A lyric line under the notes of the tab and the staff",
+            "A piano's two hands as one grand staff",
+            "The Keyboard tile: the keys to play now, each hand in its colour, your keys green when right",
+            "Every connected MIDI keyboard is read, and a key, pad or button can run a player action",
+            "Setups for piano, horns and guitar, with a staff play-along",
+            "Built-in synth sounds: a part played on a piano, a sax or a bass",
+        ],
+    ),
+    (
+        "Library and app",
+        &[
+            "FeedForge as an optional song source (off unless you turn it on)",
+            "Anonymous usage counts, with a switch in Settings > About to turn them off",
+            "A long list of sound devices scrolls in the setup instead of running off the window",
+            "SongFu's own name and icon everywhere, updates from songfu.app, and a signed, notarised Mac build",
+        ],
+    ),
 ];
 
 /// Run once at start (before the first-time setup is checked): records this version as the last run and says
