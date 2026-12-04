@@ -10,7 +10,11 @@ everything SongFu adds to it.
 
 - The keyboard on screen stays the same size through the piano setup
   ("Press any key" and the range step).
-- The "What's new" card on the home page lists SongFu's own changes.
+- The "What's new" card on the home page lists this version's changes and
+  everything SongFu adds to quickRS, in a list that scrolls.
+- Add to on an empty playlist takes you to All songs to pick a song, instead
+  of doing nothing.
+- A new playlist opens as soon as you make it.
 
 ## 0.1.1
 
