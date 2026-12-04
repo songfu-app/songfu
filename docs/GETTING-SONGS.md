@@ -591,12 +591,18 @@ changes" means the copy had edits that weren't committed, and "build unknown"
 means it was copied another way.
 
 Leave it running. The first song downloads the models, which takes a few
-minutes once. Its window then shows each job as it arrives and as it ends,
-with the song, the computer that asked, and how long it took:
+minutes once. Its window then shows each job as it arrives, each step as it
+begins and the job as it ends, with the song, the computer that asked, and
+how long the job and each of its steps took:
 
 ```
 10:42:07  Add a song "A Song.mp3" for studio-mac: received
-10:42:21  Add a song "A Song.mp3" for studio-mac: done in 14.2 s
+10:42:07  Add a song "A Song.mp3" for studio-mac: Reading the audio
+10:42:07  Add a song "A Song.mp3" for studio-mac: Separating the instruments
+10:42:17  Add a song "A Song.mp3" for studio-mac: Writing the audio files
+10:42:18  Add a song "A Song.mp3" for studio-mac: Finding the beats
+10:42:21  Add a song "A Song.mp3" for studio-mac: Finishing the song
+10:42:21  Add a song "A Song.mp3" for studio-mac: done in 14.2 s: reading the audio 0.3 s, separating the instruments 9.8 s, writing the audio files 0.9 s, finding the beats 3.0 s, finishing the song 0.2 s
 ```
 
 *Copy its command* in SongFu's Settings puts this line on the clipboard, to
