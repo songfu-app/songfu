@@ -191,7 +191,7 @@ pub fn fetch_to(url: &str, dest: &Path, sha256: &str, bytes: u64, got: &AtomicU6
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_connect(Some(Duration::from_secs(15)))
         .timeout_global(Some(Duration::from_secs(20 * 60)))
-        .user_agent(format!("quickRS/{}", env!("CARGO_PKG_VERSION")))
+        .user_agent(format!("SongFu/{}", env!("CARGO_PKG_VERSION")))
         .build()
         .into();
     let r = agent

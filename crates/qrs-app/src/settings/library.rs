@@ -851,7 +851,7 @@ impl SettingsView {
         let save_path = st.data.keys();
         let hy = text::draw(
             &p,
-            "quickRS doesn't come with the keys. A whole keys.json pasted into any box fills them all.",
+            "SongFu doesn't come with the keys. A whole keys.json pasted into any box fills them all.",
             pos2(x, y),
             Align2::LEFT_TOP,
             cs,

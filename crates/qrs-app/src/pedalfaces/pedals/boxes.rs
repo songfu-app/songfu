@@ -480,7 +480,7 @@ fn mean_green_art(pr: &Pr) {
         TW * 0.64,
     );
     pr.ta(
-        "quickRS",
+        "SongFu",
         TW / 2.0,
         0.915 * TH,
         Align2::CENTER_CENTER,

@@ -32,9 +32,9 @@ pub struct FeedForgeCard {
 /// What Connect means, shown before any key is typed.
 const NOTICE: [&str; 3] = [
     "FeedForge lists songs that players uploaded. The files are on other hosts (Dropbox, Google Drive and others), \
-     not on FeedForge, and nobody at quickRS has checked them.",
+     not on FeedForge, and nobody at SongFu has checked them.",
     "You are responsible for having the right to use what you download.",
-    "quickRS sends FeedForge your access key, requests for the catalog, and one request for each song you \
+    "SongFu sends FeedForge your access key, requests for the catalog, and one request for each song you \
      download, under its own name. It never asks for your FeedForge password.",
 ];
 
@@ -152,7 +152,7 @@ impl SettingsView {
         if !on {
             y = caption_lines(
                 &p,
-                "Off: quickRS asks FeedForge nothing. FeedForge has not yet said whether apps other than feedBack \
+                "Off: SongFu asks FeedForge nothing. FeedForge has not yet said whether apps other than feedBack \
                  may use its service, so this stays off unless you turn it on.",
                 x,
                 y,
@@ -399,7 +399,7 @@ impl SettingsView {
                 } else {
                     ff::turn_off();
                     self.ff = FeedForgeCard::default();
-                    self.say("FeedForge is off: quickRS asks it nothing");
+                    self.say("FeedForge is off: SongFu asks it nothing");
                 }
             }
             "connect" => {

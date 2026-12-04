@@ -91,7 +91,7 @@ pub fn songs_note(st: &AppState) -> String {
     };
     format!(
         "Songs are RS 2014 song files (.psarc: the game's own songs and the ones you bought for it, or \
-         custom charts) or .feedpak files (an open format for charts and their audio). quickRS doesn't come with \
+         custom charts) or .feedpak files (an open format for charts and their audio). SongFu doesn't come with \
          songs: {put}, or drop a song file on the window."
     )
 }
@@ -377,7 +377,7 @@ impl HomeView {
         let gap = px(36.0);
         let lw = ((r.width() - 2.0 * pad - gap) * 0.48).max(px(300.0));
         caps(&p, "NEW VERSION", pos2(x, y), 12.0, Align2::LEFT_TOP, None);
-        let head = format!("quickRS {} is here", crate::update::Version::current());
+        let head = format!("SongFu {} is here", crate::update::Version::current());
         let hr = text::draw(
             &p,
             &head,
@@ -808,7 +808,7 @@ impl HomeView {
         let msg = if st.scanning() {
             "Reading your library…"
         } else {
-            "Welcome to quickRS"
+            "Welcome to SongFu"
         };
         caps(&p, "START HERE", pos2(x, y), 12.0, Align2::LEFT_TOP, None);
         txt(
@@ -859,7 +859,7 @@ impl HomeView {
         let by = r.max.y - px(30.0) - bh;
         let nw = button_width(&st.ctx, new_label, "", 16.0, false);
         let lw = button_width(&st.ctx, "Open the library", "L", 16.0, false);
-        let sw = button_width(&st.ctx, "Set up quickRS", "", 16.0, false);
+        let sw = button_width(&st.ctx, "Set up SongFu", "", 16.0, false);
         let fits = nw + lw + sw + px(28.0) <= r.width() - px(80.0);
         let nb = Rect::from_min_size(pos2(x, by), vec2(nw, bh));
         if button(
@@ -905,7 +905,7 @@ impl HomeView {
             ui,
             g,
             "home-welcome",
-            "Set up quickRS",
+            "Set up SongFu",
             "",
             ButtonStyle {
                 size: 16.0,

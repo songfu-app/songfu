@@ -573,7 +573,7 @@ pub fn timing_words(o: &Outcome, inst: Instrument, delay: &str) -> String {
     match o.problem {
         None if ms.abs() < 3.0 => format!("You play right on the beat: {} delay {delay}.", inst.noun_cap()),
         None => format!(
-            "You play about {:.0} ms {} the beat: quickRS shifts your timing by {:.0} ms ({} delay {delay}).",
+            "You play about {:.0} ms {} the beat: SongFu shifts your timing by {:.0} ms ({} delay {delay}).",
             ms.abs(),
             if ms > 0.0 { "behind" } else { "ahead of" },
             ms.abs(),
@@ -648,7 +648,7 @@ pub fn notes_words(o: &Outcome, inst: Instrument) -> String {
             })
         });
     let line = match why {
-        None if heard == total => format!("All {total} notes heard: quickRS hears you well."),
+        None if heard == total => format!("All {total} notes heard: SongFu hears you well."),
         None => format!("{heard} of {total} notes heard."),
         Some(w) => format!("{heard} of {total} notes heard; {w}"),
     };
@@ -880,7 +880,7 @@ pub fn timing_words_for(o: &Outcome, kind: Kind, delay: &str) -> String {
         ),
         None if ms.abs() < 3.0 => format!("You play right on the beat: input delay {delay}."),
         None => format!(
-            "You play about {:.0} ms {side} the beat: quickRS shifts your timing by {:.0} ms (input delay {delay}).",
+            "You play about {:.0} ms {side} the beat: SongFu shifts your timing by {:.0} ms (input delay {delay}).",
             ms.abs(),
             ms.abs()
         ),
@@ -1135,11 +1135,11 @@ mod tests {
         assert!((o.fit.offset - 0.018).abs() < 1e-9);
         assert_eq!(
             timing_words(&o, Instrument::Guitar, "18 ms"),
-            "You play about 18 ms behind the beat: quickRS shifts your timing by 18 ms (Guitar delay 18 ms)."
+            "You play about 18 ms behind the beat: SongFu shifts your timing by 18 ms (Guitar delay 18 ms)."
         );
         assert_eq!(
             notes_words(&o, Instrument::Guitar),
-            "All 15 notes heard: quickRS hears you well."
+            "All 15 notes heard: SongFu hears you well."
         );
         let early = run(&t, &plucks(&t, -0.012, 0.0, 1), &[], &[]);
         assert!(timing_words(&early, Instrument::Bass, "\u{2212}12 ms").contains("12 ms ahead of the beat"));

@@ -32,7 +32,7 @@ impl std::fmt::Display for AddError {
         match self {
             AddError::NotAudio(name) => write!(
                 f,
-                "{name} isn't an audio file quickRS can make a song from (MP3, FLAC, WAV or Ogg)"
+                "{name} isn't an audio file SongFu can make a song from (MP3, FLAC, WAV or Ogg)"
             ),
             AddError::AlreadyThere(p) => write!(
                 f,

@@ -71,7 +71,7 @@ fn intro(page: Page, kind: Played, asio: bool) -> Vec<String> {
     match page {
         Page::Look => v(&["Three looks, the same app. Pick one and the whole app changes as you pick."]),
         Page::Guitar if kind.family() == Family::Keys => vec![
-            "Pick what you play. quickRS reads a digital piano or keyboard over USB MIDI: each key you press, \
+            "Pick what you play. SongFu reads a digital piano or keyboard over USB MIDI: each key you press, \
              exactly. A few short steps set it up: your keyboard, its range, the sound you hear, where the song \
              plays, a few spare keys as shortcuts, and a short tune to play along with."
                 .into(),
@@ -79,7 +79,7 @@ fn intro(page: Page, kind: Played, asio: bool) -> Vec<String> {
         ],
         Page::Guitar if kind.family() == Family::Mic => vec![
             format!(
-                "Pick what you play. quickRS listens to your {noun} through a microphone and scores your playing. \
+                "Pick what you play. SongFu listens to your {noun} through a microphone and scores your playing. \
                  A few short steps set it up: the mic, where you hear the song, a level check and a short tune to \
                  play along with."
             ),
@@ -87,7 +87,7 @@ fn intro(page: Page, kind: Played, asio: bool) -> Vec<String> {
         ],
         Page::Guitar => vec![
             format!(
-                "quickRS listens to your {n}: it scores your playing and plays it through its amps and pedals. A \
+                "SongFu listens to your {n}: it scores your playing and plays it through its amps and pedals. A \
                  few short steps set it up: the input and its channel, where you hear it, a level check, what's \
                  plugged in, the level it sets for you, the open strings and your timing."
             ),
@@ -96,14 +96,14 @@ fn intro(page: Page, kind: Played, asio: bool) -> Vec<String> {
         Page::Latency if asio => v(&[
             "Your sound goes out through ASIO, which already talks to your sound device directly: there's nothing \
              to turn on here.",
-            "Press Next: quickRS stays on ASIO.",
+            "Press Next: SongFu stays on ASIO.",
         ]),
         Page::Latency => v(&[
             "Low-latency output sends the sound straight to your sound device instead of through Windows' sound \
              mixer, so what you play comes back sooner.",
-            "While it's on and quickRS is playing, other programs can't use that device: they go quiet. You can \
+            "While it's on and SongFu is playing, other programs can't use that device: they go quiet. You can \
              turn it off any time.",
-            "Without it quickRS is still good. Turn it on for focused practice or for recording.",
+            "Without it SongFu is still good. Turn it on for focused practice or for recording.",
         ]),
         Page::Widget => v(&[
             "A small window that stays on top of everything: the note you're playing, the key you seem to be in, \
@@ -116,10 +116,10 @@ fn intro(page: Page, kind: Played, asio: bool) -> Vec<String> {
              read as soon as a folder is added.",
         ]),
         Page::Nam => v(&[
-            "quickRS's own amps, cabs and pedals are all built in. You can also play captures of real gear made with \
+            "SongFu's own amps, cabs and pedals are all built in. You can also play captures of real gear made with \
              Neural Amp Modeler (NAM), from TONE3000, with your own free account there.",
             "Yes lists the gear your songs use most; each opens on TONE3000 for you to pick and download. No: every \
-             song plays on quickRS's own models, and nothing is lost.",
+             song plays on SongFu's own models, and nothing is lost.",
         ]),
         Page::Done => v(&["That's it. Here's what's set; all of it is in Settings."]),
     }
@@ -427,7 +427,7 @@ impl FirstSetup {
         );
         let tr = text::draw(
             &p,
-            "Set up quickRS",
+            "Set up SongFu",
             pos2(head.min.x + px(4.0), centre_y(head)),
             Align2::LEFT_CENTER,
             Style::new(26.0, 800, th.text),
@@ -909,7 +909,7 @@ impl FirstSetup {
                 on,
                 "Low-latency output",
                 if on {
-                    "on: other programs go quiet while quickRS plays"
+                    "on: other programs go quiet while SongFu plays"
                 } else {
                     "off: other programs can play too (the usual way)"
                 },
@@ -946,7 +946,7 @@ impl FirstSetup {
             if st.audio.is_none() {
                 "The audio engine isn't running, so it's saved for the next start."
             } else {
-                "It takes effect straight away; if your device won't do it, quickRS stays on the shared output."
+                "It takes effect straight away; if your device won't do it, SongFu stays on the shared output."
             }
         } else {
             "It listens to the input you set up, songs or not."
@@ -1282,7 +1282,7 @@ impl FirstSetup {
             fs::nam_choice(&st.config)
         };
         // the answer: two keys (1 / 2)
-        let labels = ["1  No: quickRS's own amps", "2  Yes: NAM captures of real gear"];
+        let labels = ["1  No: SongFu's own amps", "2  Yes: NAM captures of real gear"];
         let seg = Rect::from_min_size(pos2(x, area.min.y), vec2(px(620.0).min(w), px(46.0)));
         let mut so = widgets::Segmented::new(&labels, choice.map(|on| on as usize));
         so.size = 14.0;
@@ -1316,10 +1316,10 @@ impl FirstSetup {
         let pad = px(20.0);
         if choice != Some(true) {
             let words = if choice == Some(false) {
-                "Every song plays on quickRS's own amps, cabs and pedals. You can change your mind any time: \
+                "Every song plays on SongFu's own amps, cabs and pedals. You can change your mind any time: \
                  Settings > Neural Amp Modeler has everything NAM, and the amp room has MODELLED or NAM on each unit."
             } else {
-                "Not sure? No is fine: quickRS's models play every song. NAM takes more of the computer (each capture \
+                "Not sure? No is fine: SongFu's models play every song. NAM takes more of the computer (each capture \
                  about a fifth of a core) and a free TONE3000 account."
             };
             super::caption_lines(&p, words, x + px(4.0), y, w.min(px(900.0)), 14.0, 3);
@@ -1418,7 +1418,7 @@ impl FirstSetup {
         let ny = card.max.y + px(12.0);
         let words = self.nam_note.clone().unwrap_or_else(|| {
             "Each opens TONE3000 in your browser: sign in with your own account, pick a capture, and it downloads \
-             into your captures. Songs use the ones you have; the rest stay on quickRS's models."
+             into your captures. Songs use the ones you have; the rest stay on SongFu's models."
                 .into()
         });
         super::caption_lines(&p, &words, x + px(4.0), ny, w, 13.0, 2);
@@ -1484,8 +1484,8 @@ impl FirstSetup {
             rows.push((
                 "Tones",
                 match nam {
-                    Some(true) => "NAM captures where you have them, quickRS's models for the rest".into(),
-                    Some(false) => "quickRS's own models".into(),
+                    Some(true) => "NAM captures where you have them, SongFu's models for the rest".into(),
+                    Some(false) => "SongFu's own models".into(),
                     None => "not asked (Settings > Neural Amp Modeler)".into(),
                 },
                 nam.is_some(),
@@ -1568,7 +1568,7 @@ impl FirstSetup {
         if songs == 0 || !keys {
             let words = if songs == 0 {
                 "No songs yet? Feedpaks play straight away: drop a folder of them on the window, or make them from \
-                 your own RS songs with quickRS Converter. Meanwhile the amp room needs no songs: play \
+                 your own RS songs with SongFu Converter. Meanwhile the amp room needs no songs: play \
                  through its amps and pedals, and record yourself."
             } else {
                 "Your psarc songs wait for RS's keys (Settings > Library); feedpaks play now. The amp \

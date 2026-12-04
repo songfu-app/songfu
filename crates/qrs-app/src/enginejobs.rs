@@ -2334,7 +2334,7 @@ mod tests {
             Err(_) => qrs_engine::worker::pair(
                 &address,
                 &std::env::var("QRS_WORKER_CODE").expect("QRS_WORKER_CODE"),
-                "quickRS test",
+                "SongFu test",
             )
             .unwrap(),
         };

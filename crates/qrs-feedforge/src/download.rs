@@ -54,7 +54,7 @@ impl fmt::Display for DownloadError {
         match self {
             DownloadError::Unsupported(h) => write!(
                 f,
-                "quickRS can't fetch from {h} yet: open the link in your browser"
+                "SongFu can't fetch from {h} yet: open the link in your browser"
             ),
             DownloadError::Insecure(u) => write!(f, "{u} isn't an https address"),
             DownloadError::WentElsewhere(h) => {

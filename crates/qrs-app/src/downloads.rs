@@ -170,11 +170,11 @@ impl View {
             };
         }
         match &self.phase {
-            Phase::InBrowser => "Pick the tone on the TONE3000 page; quickRS downloads it here.".into(),
+            Phase::InBrowser => "Pick the tone on the TONE3000 page; SongFu downloads it here.".into(),
             Phase::SigningIn => "Signing in to your TONE3000 account\u{2026}".into(),
             Phase::Reading => "Reading the tone's files\u{2026}".into(),
             Phase::Downloading { .. } => self.progress.words(),
-            Phase::Measuring(_) => "In your captures; matching its level to quickRS's models\u{2026}".into(),
+            Phase::Measuring(_) => "In your captures; matching its level to SongFu's models\u{2026}".into(),
             Phase::Done(_) => "In your captures, and the room's catalogue.".into(),
             Phase::Failed(why, e) => match why {
                 Why::Network => format!("No connection to TONE3000 ({e})"),
@@ -1090,7 +1090,7 @@ mod tests {
         assert!(v.stage().starts_with("WAITING FOR TONE3000"));
         assert_eq!(
             v.line(),
-            "Pick the tone on the TONE3000 page; quickRS downloads it here."
+            "Pick the tone on the TONE3000 page; SongFu downloads it here."
         );
         assert!(v.busy() && busy());
         assert_eq!(v.name(), unit.name);
@@ -1258,7 +1258,7 @@ mod tests {
         let host = start_song(SongJob::staged(
             song("Ninth Wave"),
             SongPhase::Failed {
-                why: "quickRS can't fetch from www.mediafire.com.".into(),
+                why: "SongFu can't fetch from www.mediafire.com.".into(),
                 link: Some("https://www.mediafire.com/x".into()),
                 again: false,
             },
@@ -1276,7 +1276,7 @@ mod tests {
         assert!(!view(host).unwrap().can_retry() && view(broke).unwrap().can_retry());
         assert_eq!(
             view(host).unwrap().line(),
-            "quickRS can't fetch from www.mediafire.com."
+            "SongFu can't fetch from www.mediafire.com."
         );
         assert_eq!(view(broke).unwrap().stage(), "DIDN'T DOWNLOAD");
         // the same song started again takes its old row's place

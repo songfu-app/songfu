@@ -39,7 +39,7 @@ pub fn init(cache: PathBuf) {
         default(info);
     }));
     write(&format!(
-        "quickRS {} started on {}",
+        "SongFu {} started on {}",
         env!("CARGO_PKG_VERSION"),
         system()
     ));

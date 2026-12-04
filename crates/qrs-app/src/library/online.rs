@@ -25,7 +25,7 @@ pub const SITES: [(&str, &str); 2] = [("youtube", "YouTube"), ("soundcloud", "So
 pub const KEY_RIGHTS: &str = "online_rights_ok";
 /// What is said before the first download.
 pub const RIGHTS: &str = "You are responsible for having the right to use what you download, and for keeping to the \
-                          site's terms. quickRS fetches the audio to this computer for your own practice and shares \
+                          site's terms. SongFu fetches the audio to this computer for your own practice and shares \
                           it with no one.";
 /// Said while the engine on this computer starts for a search.
 pub const STARTING: &str = "Starting the song engine on this computer. It answers in a few seconds: type your words \

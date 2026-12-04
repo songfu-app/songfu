@@ -148,10 +148,10 @@ fn strings_intro(step: Step, only_cal: bool) -> &'static str {
         }
         Step::Level => "Play your guitar and watch the meter: it says what to change, if anything.",
         Step::Kind => {
-            "This decides whether quickRS gives your guitar its tone (the rig: amps and pedals) or plays it as it comes in."
+            "This decides whether SongFu gives your guitar its tone (the rig: amps and pedals) or plays it as it comes in."
         }
         Step::Calibrate => {
-            "quickRS listens to your loudest playing and sets the level from it, so nothing clips and soft notes \
+            "SongFu listens to your loudest playing and sets the level from it, so nothing clips and soft notes \
              still count. About 10 seconds."
         }
         Step::Settings if only_cal => {
@@ -161,11 +161,11 @@ fn strings_intro(step: Step, only_cal: bool) -> &'static str {
             "What calibration recommends. Play and watch the meters; move a slider if you like, or keep going."
         }
         Step::Notes => {
-            "Play the open strings, one at a time: each lights up when quickRS hears it. Next you'll play a short \
+            "Play the open strings, one at a time: each lights up when SongFu hears it. Next you'll play a short \
              tune, which checks the rest."
         }
         Step::Timing => {
-            "Play this along with the click. quickRS checks it hears every note and measures how late your notes \
+            "Play this along with the click. SongFu checks it hears every note and measures how late your notes \
              reach it, then sets your timing. About 20 seconds."
         }
         Step::Done => "Saved for this input: plug in another and set it up the same way.",
@@ -635,7 +635,7 @@ mod tests {
         let o = output(Kind::Guitar, false);
         assert_eq!(o.hear.unwrap().0, "Hear guitar");
         assert_eq!(output(Kind::Bass, false).volume, "Bass volume");
-        assert!(intro(Kind::Guitar, Step::Calibrate, false).starts_with("quickRS listens"));
+        assert!(intro(Kind::Guitar, Step::Calibrate, false).starts_with("SongFu listens"));
         assert!(intro(Kind::Bass, Step::Level, false).contains("Play your bass"));
         assert_eq!(
             header(Kind::Guitar, false, 1, 9),

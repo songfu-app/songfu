@@ -501,7 +501,7 @@ impl NoteWidget {
         // window keeps its size and place when the zoom changes (it's 1 on the first frame, before the app sets it).
         let z = ctx.zoom_factor();
         let mut builder = ViewportBuilder::default()
-            .with_title("quickRS notes")
+            .with_title("SongFu notes")
             .with_inner_size([w / z, h / z])
             .with_resizable(false)
             .with_decorations(false)
@@ -665,7 +665,7 @@ impl NoteWidget {
                     wctx.set_cursor_icon(CursorIcon::PointingHand);
                 }
                 f.on_hover_text(if self.fast == Some(true) {
-                    "Low latency: other apps go quiet while quickRS plays. Click for normal."
+                    "Low latency: other apps go quiet while SongFu plays. Click for normal."
                 } else {
                     "Normal: other apps play too. Click for low latency (other apps go quiet)."
                 });
@@ -1508,7 +1508,7 @@ fn style_window() -> bool {
     unsafe {
         let mut after: Option<HWND> = None;
         loop {
-            let Ok(hwnd) = FindWindowExW(None, after, None, w!("quickRS notes")) else {
+            let Ok(hwnd) = FindWindowExW(None, after, None, w!("SongFu notes")) else {
                 return false;
             };
             if hwnd.is_invalid() {

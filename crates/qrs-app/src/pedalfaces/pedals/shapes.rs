@@ -646,7 +646,7 @@ fn shelf_art(pr: &Pr) {
         20.0,
     );
     pr.ta(
-        "AMP-TOP UNIT \u{b7} quickRS",
+        "AMP-TOP UNIT \u{b7} SongFu",
         w - 14.0,
         h - 18.5,
         Align2::RIGHT_CENTER,
@@ -805,7 +805,7 @@ fn wah_art(pr: &Pr) {
     }
     for (dx, dy, c) in [(0.8, 1.0, 0x060607), (-0.5, -0.6, 0x46484d), (0.0, 0.0, 0x2e3034)] {
         pr.ta(
-            "quickRS",
+            "SongFu",
             w / 2.0 + dx,
             0.775 * h + dy,
             Align2::CENTER_CENTER,
@@ -963,7 +963,7 @@ fn quack_art(pr: &Pr) {
         150.0,
     );
     pr.ta(
-        "FILTER \u{b7} quickRS",
+        "FILTER \u{b7} SongFu",
         px + pw - 22.0,
         py + 37.0,
         Align2::RIGHT_CENTER,
@@ -1007,7 +1007,7 @@ fn quack_art(pr: &Pr) {
         60.0,
     );
     pr.ta(
-        "quickRS",
+        "SongFu",
         QW - 60.0,
         256.0,
         Align2::CENTER_CENTER,

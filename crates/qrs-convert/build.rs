@@ -1,4 +1,4 @@
-//! The Windows exe's resources: quickRS's icon and the converter's version information.
+//! The Windows exe's resources: SongFu's icon and the converter's version information.
 
 #[cfg_attr(not(windows), allow(clippy::needless_return))] // the early return is only needless off Windows
 fn main() {
@@ -10,11 +10,8 @@ fn main() {
     {
         let mut res = winresource::WindowsResource::new();
         res.set_icon("../../assets/icons/rsplay.ico")
-            .set("ProductName", "quickRS Converter")
-            .set(
-                "FileDescription",
-                "quickRS Converter: RS .psarc songs to feedpaks",
-            )
+            .set("ProductName", "SongFu Converter")
+            .set("FileDescription", "SongFu Converter: RS .psarc songs to feedpaks")
             .set("OriginalFilename", "quickrs-convert.exe")
             .set("InternalName", "quickrs-convert");
         if let Err(e) = res.compile() {

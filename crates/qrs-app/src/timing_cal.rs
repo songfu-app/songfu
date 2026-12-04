@@ -605,7 +605,7 @@ impl Diagnosis {
     pub fn words(&self, bass: bool) -> String {
         let name = |m: f64| qrs_analysis::pitch::note_label(m);
         match self {
-            Diagnosis::AllGood => "Every note heard, in tune and on time: quickRS hears you well.".into(),
+            Diagnosis::AllGood => "Every note heard, in tune and on time: SongFu hears you well.".into(),
             Diagnosis::Nothing => {
                 "Nothing was heard: check the input (step 1) and play each note as it reaches \
                                    the line."

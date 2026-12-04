@@ -270,7 +270,7 @@ impl SettingsView {
                 self.say(if on {
                     "Songs play on your captures where you have them"
                 } else {
-                    "Songs play on quickRS's own models"
+                    "Songs play on SongFu's own models"
                 });
             }
             "finish" => {
@@ -349,7 +349,7 @@ impl SettingsView {
                 let name = captures::name_of(id).unwrap_or_else(|| "this capture".into());
                 self.confirm = Some(Confirm {
                     title: format!("Remove {name}?"),
-                    text: "Its file is deleted from your captures folder. Rigs and songs that used it play quickRS's \
+                    text: "Its file is deleted from your captures folder. Rigs and songs that used it play SongFu's \
                            own model in its place; you can add it again from TONE3000 or the file."
                         .into(),
                     action: format!("nam:remove:{id}"),
@@ -601,7 +601,7 @@ impl SettingsView {
 
     /// Use NAM for songs?: No / Yes, the two keys.
     fn nam_songs_choice(&mut self, ui: &Ui, st: &AppState, x: f32, y: f32, w: f32) -> f32 {
-        let labels = ["No: quickRS's own amps", "Yes: captures where I have them"];
+        let labels = ["No: SongFu's own amps", "Yes: captures where I have them"];
         let seg = Rect::from_min_size(pos2(x, y), vec2(px(620.0).min(w), px(46.0)));
         let mut so = widgets::Segmented::new(&labels, self.nam_use(st).map(|on| on as usize));
         so.size = 14.0;
@@ -615,14 +615,14 @@ impl SettingsView {
         }
         let words = match self.nam_use(st) {
             Some(true) => {
-                "Songs play on your captures where you have one for their gear, and on quickRS's models for \
+                "Songs play on your captures where you have one for their gear, and on SongFu's models for \
                            the rest. Next: your TONE3000 account."
             }
             Some(false) => {
-                "Every song plays on quickRS's own amps, cabs and pedals. You can turn NAM on here any time; \
+                "Every song plays on SongFu's own amps, cabs and pedals. You can turn NAM on here any time; \
                             the amp room has MODELLED or NAM on each unit either way."
             }
-            None => "Not sure? No is fine: quickRS's models play every song, and nothing is lost.",
+            None => "Not sure? No is fine: SongFu's models play every song, and nothing is lost.",
         };
         caption_lines(ui.painter(), words, x + px(4.0), seg.max.y + px(14.0), w, 13.0, 2) + px(4.0)
     }
@@ -665,7 +665,7 @@ impl SettingsView {
                 y += bh + px(8.0);
                 y = caption_lines(
                     ui.painter(),
-                    "You sign in on TONE3000's own page when you pick a capture; the site remembers you. quickRS \
+                    "You sign in on TONE3000's own page when you pick a capture; the site remembers you. SongFu \
                      keeps no password or sign-in, only this public key. To sign out, sign out on tone3000.com.",
                     x,
                     y,
@@ -843,8 +843,8 @@ impl SettingsView {
             (
                 "Songs",
                 match use_nam {
-                    Some(true) => "your captures where you have them, quickRS's models for the rest".into(),
-                    _ => "quickRS's own models".into(),
+                    Some(true) => "your captures where you have them, SongFu's models for the rest".into(),
+                    _ => "SongFu's own models".into(),
                 },
             ),
             (
@@ -926,7 +926,7 @@ impl SettingsView {
         ) + px(14.0);
         caption_lines(
             &p,
-            "Off: every song plays on quickRS's own models. The amp room has MODELLED or NAM on each unit either way.",
+            "Off: every song plays on SongFu's own models. The amp room has MODELLED or NAM on each unit either way.",
             x,
             y,
             wd,
@@ -972,7 +972,7 @@ impl SettingsView {
         } else {
             input_dbu(&st.config)
         };
-        let lvl_words = "A capture is trained at the level its gear was fed. quickRS takes 0 dBFS on your input as this \
+        let lvl_words = "A capture is trained at the level its gear was fed. SongFu takes 0 dBFS on your input as this \
                          level to drive it as hard as the real amp would be. Most interfaces: +12 dBu. Set it with \
                          your interface's gain knob at minimum: that's where the figure is true. Captures too \
                          clean: raise it; too dirty: lower it.";
@@ -1037,7 +1037,7 @@ impl SettingsView {
         let y2 = caption_lines(
             &p,
             &format!(
-                "Each capture is measured once against the quickRS model it stands in for, so switching MODELLED and \
+                "Each capture is measured once against the SongFu model it stands in for, so switching MODELLED and \
                  NAM keeps the level, and a gain ladder's steps sit together. {trimmed} of {n} measured."
             ),
             x2,
@@ -1279,10 +1279,10 @@ fn step_words(step: Step, use_nam: Option<bool>) -> &'static [&'static str] {
             "Neural Amp Modeler (NAM) is a free, open way to capture real gear. Someone plays test sounds through an \
              amp or a pedal, records what comes out, and trains a small neural network on it. The file it makes (a \
              .nam) plays like that amp did, knobs where they were set.",
-            "quickRS can play those files in place of its own models: for songs (the gear their RS tones use) and in \
+            "SongFu can play those files in place of its own models: for songs (the gear their RS tones use) and in \
              the amp room. People share captures on TONE3000, a free site; you pick them through your own free \
-             account there. quickRS never downloads or ships any for you.",
-            "Each capture takes about a fifth of a CPU core. quickRS's own amps, cabs and pedals play every song \
+             account there. SongFu never downloads or ships any for you.",
+            "Each capture takes about a fifth of a CPU core. SongFu's own amps, cabs and pedals play every song \
              without any.",
         ],
         Step::Songs => &[
@@ -1290,30 +1290,30 @@ fn step_words(step: Step, use_nam: Option<bool>) -> &'static [&'static str] {
                           gear where you have one.",
         ],
         Step::Account => &[
-            "quickRS asks TONE3000 for captures with a key from your own account. On tone3000.com: sign in (free), \
+            "SongFu asks TONE3000 for captures with a key from your own account. On tone3000.com: sign in (free), \
              open Settings › API Keys, create one, and copy its publishable key (it starts t3k_pub_). It's a public \
              id, not a password.",
-            "When you pick a capture, TONE3000's own page opens in your browser and you sign in there. quickRS never \
+            "When you pick a capture, TONE3000's own page opens in your browser and you sign in there. SongFu never \
              sees your password and keeps no sign-in.",
         ],
         // (the shared build lists no suggestions, real units by name: D58, D179)
         Step::Suggest if !crate::captures::suggest::SHOWN => &[
             "Pick captures from an amp: open its Captures (in the amp room or on a song's pedalboard) and press Pick \
              on TONE3000\u{2026}. TONE3000's page opens: pick a capture you like and it downloads into your captures. \
-             Songs use the ones you have; the rest stay on quickRS's models.",
+             Songs use the ones you have; the rest stay on SongFu's models.",
         ],
         Step::Suggest => &[
             "The gear your songs use most, ranked by how many songs it covers. Find on TONE3000 opens \
                             the search for it (the words are copied): pick a capture you like and it downloads into \
-                            your captures. Songs use the ones you have; the rest stay on quickRS's models.",
+                            your captures. Songs use the ones you have; the rest stay on SongFu's models.",
         ],
         Step::Files => &[
-            "Captures live in a folder of quickRS's own, with captures.json listing them. You can also \
+            "Captures live in a folder of SongFu's own, with captures.json listing them. You can also \
                           add a .nam you have (an amp or pedal), or a .wav impulse response for a cab. They show in \
                           the amp room's Catalogue and stand in for songs' gear.",
         ],
         Step::Done if use_nam == Some(false) => &[
-            "Songs play on quickRS's own models. This page keeps everything NAM: \
+            "Songs play on SongFu's own models. This page keeps everything NAM: \
                                                    turn it on, add captures or change the input level any time.",
         ],
         Step::Done => &[

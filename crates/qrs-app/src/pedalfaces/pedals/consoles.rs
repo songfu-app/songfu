@@ -867,7 +867,7 @@ fn vibe_art(pr: &Pr) {
         );
     }
     pr.ta(
-        "quickRS",
+        "SongFu",
         252.0,
         339.0,
         Align2::LEFT_CENTER,

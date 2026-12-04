@@ -408,7 +408,7 @@ impl SettingsView {
         );
         let ty = caption_lines(
             &p,
-            "The tone you hear through quickRS. \u{201c}As is\u{201d} keeps your amp modeller's own sound.",
+            "The tone you hear through SongFu. \u{201c}As is\u{201d} keeps your amp modeller's own sound.",
             body.min.x,
             body.min.y + px(34.0),
             seg.min.x - body.min.x - px(20.0),
@@ -847,8 +847,8 @@ impl SettingsView {
             let bw = widgets::button_width(&ctx, "Open Sound", "", 13.0, false);
             let ty = caption_lines(
                 &p,
-                "As is plays your input as it comes in: no amp, pedals or cab from quickRS. It's the tone for an amp, \
-                 an amp modeller or a microphone. Sound > This input is tells quickRS what kind of input it is; a dry \
+                "As is plays your input as it comes in: no amp, pedals or cab from SongFu. It's the tone for an amp, \
+                 an amp modeller or a microphone. Sound > This input is tells SongFu what kind of input it is; a dry \
                  guitar there gets the rig, an amp or modeller As is.",
                 x,
                 y + px(12.0),

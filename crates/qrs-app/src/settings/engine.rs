@@ -117,7 +117,7 @@ impl SettingsView {
             self.engine.restarting = None;
             self.engine.found = None;
             match r {
-                Ok(()) => self.say("Restarted the song engine from quickRS: it answers in a few seconds"),
+                Ok(()) => self.say("Restarted the song engine from SongFu: it answers in a few seconds"),
                 Err(e) => self.say(format!("The song engine didn't restart: {e}")),
             }
         }
@@ -173,10 +173,10 @@ impl SettingsView {
             ("Stop the engine", "engine:stop", true)
         } else if level > 0 && self.engine.outside.is_some() && dir.is_some() {
             // (started by hand or by an older quickRS: stopped, and started again from here with what it needs)
-            ("Restart it from quickRS", "engine:restart", true)
+            ("Restart it from SongFu", "engine:restart", true)
         } else if level > 0 {
             // (an engine this computer can't stop: not the song engine's own process, or no folder to start one)
-            ("Started outside quickRS", "", false)
+            ("Started outside SongFu", "", false)
         } else {
             ("Start the engine", "engine:start", dir.is_some())
         };
@@ -208,7 +208,7 @@ impl SettingsView {
         y += bh + px(10.0);
         let where_ = match &dir {
             Some(d) => format!("The engine's folder: {}", d.display()),
-            None => "No engine folder was found beside quickRS. Set \"engine_dir\" in config.json to the folder that \
+            None => "No engine folder was found beside SongFu. Set \"engine_dir\" in config.json to the folder that \
                      holds it (the one with its pyproject.toml). Starting it needs uv installed."
                 .to_string(),
         };
@@ -407,7 +407,7 @@ impl SettingsView {
                         },
                     );
                     self.engine.restarting = Some(slot);
-                    self.say("Stopping the song engine to start it again from quickRS");
+                    self.say("Stopping the song engine to start it again from SongFu");
                 }
                 None => self.say("No engine folder: set engine_dir in config.json"),
             },

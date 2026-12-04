@@ -47,7 +47,7 @@ impl Awake {
     #[cfg(target_os = "macos")]
     fn apply(&mut self, want: bool) {
         if want {
-            self.assertion = mac::prevent_display_sleep("quickRS: a song is playing");
+            self.assertion = mac::prevent_display_sleep("SongFu: a song is playing");
             crate::applog::write(&format!(
                 "screen kept on: a song is playing (macOS {})",
                 if self.assertion.is_some() {

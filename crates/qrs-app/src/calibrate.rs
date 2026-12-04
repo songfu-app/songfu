@@ -620,7 +620,7 @@ pub fn recommend_device(m: &Measure, kind: Kind, inst: Instrument, device: Kind)
         (
             Verdict::HotDevice,
             format!("Calibrated: your device sends a very hot signal, turned down to fit ({set})"),
-            "Your modeller sends at the top of the scale over USB. quickRS turned it down to fit; if you can, \
+            "Your modeller sends at the top of the scale over USB. SongFu turned it down to fit; if you can, \
              lower its USB (record) level in its app or menu so its loudest notes stay just under the top."
                 .to_string(),
         )
@@ -865,7 +865,7 @@ impl Run {
             Phase::Quiet => Prompt {
                 phase,
                 head: "Hands off the strings",
-                sub: "Keep still for two seconds: quickRS listens to the quiet.",
+                sub: "Keep still for two seconds: SongFu listens to the quiet.",
                 count: None,
                 frac,
             },

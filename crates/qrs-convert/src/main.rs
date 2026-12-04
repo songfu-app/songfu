@@ -1,6 +1,6 @@
-//! quickRS Converter: a window for `quickrs-cli convert-folder`. Pick the folder with your RS .psarc songs
+//! SongFu Converter: a window for `quickrs-cli convert-folder`. Pick the folder with your RS .psarc songs
 //! and where the feedpaks go, press Convert; every song becomes a .feedpak (qrs_library::feedpak_export::folder).
-//! Drawn with quickRS's own look (qrs-ui: the Midnight theme, its cards, keys and type).
+//! Drawn with SongFu's own look (qrs-ui: the Midnight theme, its cards, keys and type).
 
 #![windows_subsystem = "windows"]
 
@@ -18,12 +18,12 @@ use qrs_ui::widgets::{self, ButtonStyle};
 
 #[cfg(windows)]
 const STEAM_DLC: &str = r"C:\Program Files (x86)\Steam\steamapps\common\Rocksmith2014\dlc";
-/// Where keys.json goes when it's missing (the Windows zip keeps it next to the exe; a Mac app keeps it in quickRS's
+/// Where keys.json goes when it's missing (the Windows zip keeps it next to the exe; a Mac app keeps it in SongFu's
 /// data folder, "Open the folder" shows it).
 #[cfg(windows)]
 const KEYS_WHERE: &str = "in this program's folder (see Keys in README.txt)";
 #[cfg(not(windows))]
-const KEYS_WHERE: &str = "in quickRS's data folder (Open the folder shows it)";
+const KEYS_WHERE: &str = "in SongFu's data folder (Open the folder shows it)";
 const W: f32 = 760.0;
 const H: f32 = 700.0;
 const PAD: f32 = 28.0;
@@ -62,13 +62,13 @@ fn exe_dir() -> PathBuf {
         .unwrap_or_default()
 }
 
-/// Where quickRS keeps its data when it isn't portable (its keys.json can be there too).
+/// Where SongFu keeps its data when it isn't portable (its keys.json can be there too).
 fn appdata_dir() -> Option<PathBuf> {
     std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join("quickRS"))
 }
 
 /// The folder keys.json is looked for in last and offered when it's missing: next to the exe on Windows (the zip),
-/// quickRS's data folder elsewhere (inside a Mac app bundle is no place for it).
+/// SongFu's data folder elsewhere (inside a Mac app bundle is no place for it).
 fn keys_home() -> PathBuf {
     if cfg!(windows) {
         exe_dir()
@@ -85,7 +85,7 @@ fn steam_dlc() -> Option<PathBuf> {
     return qrs_library::config::steam_rs_dlc().into_iter().next();
 }
 
-/// A "feedpak" folder next to a "dlc" folder (quickRS finds that one by itself), else one inside the folder.
+/// A "feedpak" folder next to a "dlc" folder (SongFu finds that one by itself), else one inside the folder.
 fn default_to(from: &str) -> String {
     let p = PathBuf::from(from.trim().trim_matches('"'));
     if p.as_os_str().is_empty() {
@@ -107,7 +107,7 @@ fn default_to(from: &str) -> String {
 fn load_keys() -> (Keys, Option<String>, PathBuf) {
     let mut dirs = vec![exe_dir()];
     dirs.extend(appdata_dir());
-    // quickRS's own data folder (where the app keeps keys.json; on a Mac the only sensible place)
+    // SongFu's own data folder (where the app keeps keys.json; on a Mac the only sensible place)
     let data = qrs_library::paths::DataDir::locate().root;
     if !dirs.contains(&data) {
         dirs.push(data);
@@ -262,7 +262,7 @@ impl eframe::App for App {
         y += 40.0;
         y = para(
             &p,
-            "Makes a feedpak of every RS song in a folder: one open, unencrypted file per song that quickRS plays \
+            "Makes a feedpak of every RS song in a folder: one open, unencrypted file per song that SongFu plays \
              without keys. Your .psarc files are only read, never changed. Songs already converted are skipped, so run \
              it again after adding songs.",
             pos2(x0, y),
@@ -431,9 +431,9 @@ impl eframe::App for App {
                 .file_name()
                 .is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case("dlc"));
         let note = if next_to_dlc {
-            "A \"feedpak\" folder next to \"dlc\" is found by quickRS by itself: nothing else to set up."
+            "A \"feedpak\" folder next to \"dlc\" is found by SongFu by itself: nothing else to set up."
         } else {
-            "Anywhere else: after converting, drag this folder onto the quickRS window once to add it."
+            "Anywhere else: after converting, drag this folder onto the SongFu window once to add it."
         };
         line(&p, note, pos2(x0, y - 8.0), 12.0, 500, th.caption, w);
         y += 22.0;
@@ -605,14 +605,14 @@ fn icon() -> egui::IconData {
 fn main() -> eframe::Result {
     let opts = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("quickRS Converter")
+            .with_title("SongFu Converter")
             .with_inner_size(Vec2::new(W, H))
             .with_min_inner_size(Vec2::new(640.0, 600.0))
             .with_icon(icon()),
         ..Default::default()
     };
     eframe::run_native(
-        "quickRS Converter",
+        "SongFu Converter",
         opts,
         Box::new(|cc| Ok(Box::new(App::new(cc)))),
     )

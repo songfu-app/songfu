@@ -674,7 +674,7 @@ fn fetch_one(base: &str, key: &str, job: &SongJob, limits: Limits) -> Result<Pat
     let plan = download::plan(&link, limits).map_err(|e| match e {
         DownloadError::Unsupported(host) => Failure {
             link: Some(link.clone()),
-            ..Failure::plain(format!("quickRS can't fetch from {host}."), false)
+            ..Failure::plain(format!("SongFu can't fetch from {host}."), false)
         },
         e => Failure::plain(sentence(e), false),
     })?;
@@ -960,7 +960,7 @@ pub fn stage_shot(name: &str) {
                 add(
                     7,
                     SongPhase::Failed {
-                        why: "quickRS can't fetch from www.mediafire.com.".into(),
+                        why: "SongFu can't fetch from www.mediafire.com.".into(),
                         link: Some("https://www.mediafire.com/".into()),
                         again: false,
                     },

@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 /// What to do when there's no file dialog (shown by the callers).
-pub const NO_PICKER: &str = "No file picker on this desktop: drop the folder onto quickRS's window instead (or install \
+pub const NO_PICKER: &str = "No file picker on this desktop: drop the folder onto SongFu's window instead (or install \
      xdg-desktop-portal-gtk, or -kde on KDE)";
 
 static UNAVAILABLE: AtomicBool = AtomicBool::new(false);

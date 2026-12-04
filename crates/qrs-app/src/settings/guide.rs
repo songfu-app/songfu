@@ -238,7 +238,7 @@ fn kind_rows(guess: Kind) -> [(String, String); 4] {
     [
         (
             "Automatic".into(),
-            format!("quickRS decides from the device's name and kind: it looks like {guess_word}."),
+            format!("SongFu decides from the device's name and kind: it looks like {guess_word}."),
         ),
         (
             "Instrument straight in (guitar or bass DI)".into(),
@@ -1111,7 +1111,7 @@ impl SettingsView {
         if crate::timing_cal::slow_output(&out_name) {
             super::caption_lines(
                 &p,
-                "Bluetooth and HDMI add about 150-250 ms that quickRS can't see: use wired, or run the Timing step.",
+                "Bluetooth and HDMI add about 150-250 ms that SongFu can't see: use wired, or run the Timing step.",
                 a.min.x + pad + px(4.0),
                 yy + lh + px(14.0) + line_h(&ctx, 13.0) + px(6.0),
                 a.width() - 2.0 * pad - px(4.0),
@@ -2610,7 +2610,7 @@ fn no_audio(p: &egui::Painter, area: Rect) {
         p,
         area,
         "The audio engine isn't running",
-        "quickRS was started without sound, so there are no devices to set up.",
+        "SongFu was started without sound, so there are no devices to set up.",
     );
 }
 

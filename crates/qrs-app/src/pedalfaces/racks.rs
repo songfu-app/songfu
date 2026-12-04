@@ -385,7 +385,7 @@ fn comp_art(pr: &Pr) {
         200.0,
     );
     pr.ta(
-        "quickRS",
+        "SongFu",
         160.0,
         118.0,
         Align2::CENTER_CENTER,

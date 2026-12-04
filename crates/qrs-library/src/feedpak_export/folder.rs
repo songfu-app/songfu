@@ -53,7 +53,7 @@ pub fn convert_folder(
     }
     std::fs::create_dir_all(to).map_err(|e| format!("couldn't make {}: {e}", to.display()))?;
     on(Event::Found(files.len()));
-    let converter = format!("quickRS {}", env!("CARGO_PKG_VERSION"));
+    let converter = format!("SongFu {}", env!("CARGO_PKG_VERSION"));
     let next = AtomicUsize::new(0);
     let done = AtomicUsize::new(0);
     let sum = Mutex::new(Summary {

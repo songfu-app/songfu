@@ -197,7 +197,7 @@ pub fn art(pr: &Pr) {
     let (y0, y1) = strip_y(s);
     let ym = (y0 + y1) / 2.0;
     pr.t(
-        "quickRS",
+        "SongFu",
         7.0,
         ym,
         Align2::LEFT_CENTER,

@@ -95,7 +95,7 @@ pub fn set(prefs: &mut AudioPrefs, act: Act) -> String {
         Act::Toggle => {
             prefs.exclusive = !prefs.exclusive;
             if prefs.exclusive {
-                "Low-latency output: other programs go quiet while quickRS plays".into()
+                "Low-latency output: other programs go quiet while SongFu plays".into()
             } else {
                 "Shared output: other programs can play too".into()
             }
@@ -114,7 +114,7 @@ pub fn set(prefs: &mut AudioPrefs, act: Act) -> String {
 /// it. Ok: what to say; Err: why nothing changed.
 pub fn apply(st: &mut AppState, act: Act) -> Result<String, String> {
     if st.audio_mode == AudioMode::Silent {
-        return Err("Silent mode: quickRS isn't using any sound device".into());
+        return Err("Silent mode: SongFu isn't using any sound device".into());
     }
     let Some(audio) = &st.audio else {
         return Err("The audio engine isn't running".into());

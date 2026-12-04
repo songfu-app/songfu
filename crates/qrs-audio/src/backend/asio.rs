@@ -14,7 +14,7 @@ const HOST: Option<cpal::HostId> = Some(cpal::HostId::Asio);
 /// loaded (issue #1: a Line 6 HX Stomp's, whichever device was chosen) takes the process with it. So once
 /// `helper()` has been called (the programs do, first thing), each driver is first loaded by a helper process, this
 /// program run again with `--asio-probe`, and this process sees and loads only those that loaded there (the patched
-/// asio-sys, D186). A driver that crashes or hangs the helper is left out until quickRS restarts (`left_out`).
+/// asio-sys, D186). A driver that crashes or hangs the helper is left out until SongFu restarts (`left_out`).
 /// Without the helper (tests, examples) the drivers are loaded here, as before.
 pub fn enumerate() -> Vec<DeviceInfo> {
     match HELPER.get() {
@@ -205,7 +205,7 @@ mod probe {
             devices.extend(d);
             if let Some(bad) = stopped {
                 log::warn!(
-                    "ASIO: the driver \"{bad}\" crashed or hung when loaded; left out until quickRS restarts"
+                    "ASIO: the driver \"{bad}\" crashed or hung when loaded; left out until SongFu restarts"
                 );
                 left.lock().push(bad);
             }

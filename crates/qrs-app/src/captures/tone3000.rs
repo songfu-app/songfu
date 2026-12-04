@@ -492,21 +492,21 @@ fn callback_page(pairs: &[(String, String)]) -> String {
     let (head, line) = if has("error") {
         (
             "TONE3000 sent no tone",
-            "quickRS says what happened. You can close this tab.",
+            "SongFu says what happened. You can close this tab.",
         )
     } else if pairs.iter().any(|(a, b)| a == "canceled" && b == "true") && !has("tone_id") {
         (
             "Nothing picked",
-            "Back in quickRS, pick again whenever you like. You can close this tab.",
+            "Back in SongFu, pick again whenever you like. You can close this tab.",
         )
     } else {
         (
-            "Back to quickRS",
-            "quickRS is downloading your pick: its progress shows in quickRS. You can close this tab.",
+            "Back to SongFu",
+            "SongFu is downloading your pick: its progress shows in SongFu. You can close this tab.",
         )
     };
     format!(
-        "<!doctype html><meta charset=utf-8><title>quickRS</title>\
+        "<!doctype html><meta charset=utf-8><title>SongFu</title>\
          <body style=\"font:16px system-ui;background:#14202b;color:#e8e2d4;display:grid;place-items:center;height:90vh\">\
          <div><h2>{head}</h2><p>{line}</p></div>"
     )
@@ -567,7 +567,7 @@ fn agent() -> ureq::Agent {
         .timeout_connect(Some(Duration::from_secs(10)))
         .timeout_recv_response(Some(Duration::from_secs(30)))
         .timeout_global(Some(Duration::from_secs(5 * 60)))
-        .user_agent(format!("quickRS/{}", env!("CARGO_PKG_VERSION")))
+        .user_agent(format!("SongFu/{}", env!("CARGO_PKG_VERSION")))
         .http_status_as_error(false)
         .build()
         .into()
@@ -778,7 +778,7 @@ mod tests {
         assert!(q.contains(&("tone_id".into(), "42".into())));
         let page = t.join().unwrap();
         assert!(page.starts_with("HTTP/1.1 200"));
-        assert!(page.contains("progress shows in quickRS"), "{page}");
+        assert!(page.contains("progress shows in SongFu"), "{page}");
     }
 
     #[test]

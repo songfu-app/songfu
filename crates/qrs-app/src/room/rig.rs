@@ -912,7 +912,7 @@ fn modeller_warning(room: &mut RoomView, ui: &Ui, st: &mut AppState, chain: Rect
     );
     // (the answers at the right, the question and what Yes means in what's left: the longest words that fit)
     let ls = Style::new(11.5, 700, th.accent_ink);
-    let yes = "Yes, use quickRS's amps";
+    let yes = "Yes, use SongFu's amps";
     let no = "No, keep my interface's sound";
     let answers_w =
         text::width(ui.ctx(), yes, ls) + text::width(ui.ctx(), no, ls) + px(14.0 + 18.0 + 18.0 + 24.0);
@@ -920,11 +920,11 @@ fn modeller_warning(room: &mut RoomView, ui: &Ui, st: &mut AppState, chain: Rect
     let qs = Style::new(11.5, 700, ink);
     let words = [
         format!(
-            "Your interface ({short}) already adds an amp sound. Use quickRS's amps instead? Then set it to a clean \
+            "Your interface ({short}) already adds an amp sound. Use SongFu's amps instead? Then set it to a clean \
              preset."
         ),
-        format!("{short} already adds an amp sound: use quickRS's amps (then set it to a clean preset)?"),
-        format!("{short} already adds an amp sound: use quickRS's amps?"),
+        format!("{short} already adds an amp sound: use SongFu's amps (then set it to a clean preset)?"),
+        format!("{short} already adds an amp sound: use SongFu's amps?"),
     ];
     let q = words
         .iter()
@@ -941,7 +941,7 @@ fn modeller_warning(room: &mut RoomView, ui: &Ui, st: &mut AppState, chain: Rect
     if ui.rect_contains_pointer(tr) {
         room.rack.tip = Some((
             format!(
-                "Yes: quickRS's amps and cabs make the sound; set your {short} to a clean preset (its amp and cab off) \
+                "Yes: SongFu's amps and cabs make the sound; set your {short} to a clean preset (its amp and cab off) \
                  so there aren't two amps. No: songs play your interface's own sound."
             ),
             "asked once".into(),
@@ -994,7 +994,7 @@ fn modeller_warning(room: &mut RoomView, ui: &Ui, st: &mut AppState, chain: Rect
         st.save_config();
         match a {
             Answer::Yes => room.say(
-                "quickRS's amps make the sound now",
+                "SongFu's amps make the sound now",
                 format!("  \u{b7}  set your {short} to a clean preset (its amp and cab off)"),
             ),
             Answer::No => room.say(
@@ -2475,7 +2475,7 @@ fn suggestions(room: &mut RoomView, ui: &Ui, r: Rect, inst: qrs_analysis::instru
         &p,
         &format!(
             "The gear your songs use most (these cover {covered} of your songs). A click copies its search words and \
-             opens TONE3000, where you get it with your own account; quickRS never downloads it for you. Add the file \
+             opens TONE3000, where you get it with your own account; SongFu never downloads it for you. Add the file \
              here afterwards (Choose capture\u{2026})."
         ),
         pos2(r.min.x, r.min.y + px(8.0)),

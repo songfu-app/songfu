@@ -446,7 +446,7 @@ impl Rack {
                     "NAM capture"
                 }
             ),
-            None => "Your files, kept in quickRS's data folder.".into(),
+            None => "Your files, kept in SongFu's data folder.".into(),
         };
         text::draw(
             &p,
@@ -658,7 +658,7 @@ impl Rack {
                 }
                 Some((_, tone3000::Phase::InBrowser)) => {
                     d.note = Some(
-                        "Pick the tone on the TONE3000 page (sign in there the first time); quickRS downloads it here."
+                        "Pick the tone on the TONE3000 page (sign in there the first time); SongFu downloads it here."
                             .into(),
                     )
                 }

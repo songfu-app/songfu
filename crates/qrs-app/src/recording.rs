@@ -157,9 +157,9 @@ pub fn file_name(when: &chrono::NaiveDateTime, page: Page, what: &str) -> String
     let w = clean_name(what);
     let stamp = when.format("%Y-%m-%d %H-%M-%S");
     match (page, w.is_empty()) {
-        (_, true) => format!("quickRS {stamp}.wav"),
-        (Page::Player, false) => format!("{w} - quickRS {stamp}.wav"),
-        (Page::Room, false) => format!("quickRS {stamp} {w}.wav"),
+        (_, true) => format!("SongFu {stamp}.wav"),
+        (Page::Player, false) => format!("{w} - SongFu {stamp}.wav"),
+        (Page::Room, false) => format!("SongFu {stamp} {w}.wav"),
     }
 }
 
@@ -859,58 +859,58 @@ mod tests {
         let w = when();
         assert_eq!(
             file_name(&w, Page::Player, "Reptilia"),
-            "Reptilia - quickRS 2026-10-29 14-03-22.wav"
+            "Reptilia - SongFu 2026-10-29 14-03-22.wav"
         );
         assert_eq!(
             file_name(&w, Page::Room, "Plexi Crunch"),
-            "quickRS 2026-10-29 14-03-22 Plexi Crunch.wav"
+            "SongFu 2026-10-29 14-03-22 Plexi Crunch.wav"
         );
         // apostrophes and any language's letters stay
         assert_eq!(
             file_name(&w, Page::Player, "Knockin' on Heaven's Door"),
-            "Knockin' on Heaven's Door - quickRS 2026-10-29 14-03-22.wav"
+            "Knockin' on Heaven's Door - SongFu 2026-10-29 14-03-22.wav"
         );
         assert_eq!(
             file_name(&w, Page::Player, "Sigur Rós – Hoppípolla 日本"),
-            "Sigur Rós – Hoppípolla 日本 - quickRS 2026-10-29 14-03-22.wav"
+            "Sigur Rós – Hoppípolla 日本 - SongFu 2026-10-29 14-03-22.wav"
         );
         // what Windows or a Mac forbids goes; a dot or space at either end too
         assert_eq!(
             file_name(&w, Page::Player, "AC/DC: Back in Black?  "),
-            "AC DC Back in Black - quickRS 2026-10-29 14-03-22.wav"
+            "AC DC Back in Black - SongFu 2026-10-29 14-03-22.wav"
         );
         assert_eq!(
             file_name(&w, Page::Room, "a<b>c\"d|e*f\\g\tz"),
-            "quickRS 2026-10-29 14-03-22 a b c d e f g z.wav"
+            "SongFu 2026-10-29 14-03-22 a b c d e f g z.wav"
         );
         assert_eq!(
             file_name(&w, Page::Player, "...Lead..."),
-            "Lead - quickRS 2026-10-29 14-03-22.wav"
+            "Lead - SongFu 2026-10-29 14-03-22.wav"
         );
         assert_eq!(
             file_name(&w, Page::Player, " "),
-            "quickRS 2026-10-29 14-03-22.wav"
+            "SongFu 2026-10-29 14-03-22.wav"
         );
-        assert_eq!(file_name(&w, Page::Room, ""), "quickRS 2026-10-29 14-03-22.wav");
+        assert_eq!(file_name(&w, Page::Room, ""), "SongFu 2026-10-29 14-03-22.wav");
         let long = "x".repeat(200);
         assert_eq!(
             file_name(&w, Page::Room, &long).len(),
-            "quickRS 2026-10-29 14-03-22 .wav".len() + 80
+            "SongFu 2026-10-29 14-03-22 .wav".len() + 80
         );
     }
 
     #[test]
     fn a_taken_name_gets_a_number() {
         let dir = scratch("names");
-        let a = unique_path(&dir, "Reptilia - quickRS x.wav");
-        assert_eq!(a, dir.join("Reptilia - quickRS x.wav"));
+        let a = unique_path(&dir, "Reptilia - SongFu x.wav");
+        assert_eq!(a, dir.join("Reptilia - SongFu x.wav"));
         std::fs::write(&a, b"").unwrap();
-        let b = unique_path(&dir, "Reptilia - quickRS x.wav");
-        assert_eq!(b, dir.join("Reptilia - quickRS x (2).wav"));
+        let b = unique_path(&dir, "Reptilia - SongFu x.wav");
+        assert_eq!(b, dir.join("Reptilia - SongFu x (2).wav"));
         std::fs::write(&b, b"").unwrap();
         assert_eq!(
-            unique_path(&dir, "Reptilia - quickRS x.wav"),
-            dir.join("Reptilia - quickRS x (3).wav")
+            unique_path(&dir, "Reptilia - SongFu x.wav"),
+            dir.join("Reptilia - SongFu x (3).wav")
         );
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -936,10 +936,10 @@ mod tests {
             "one argument: /select, then the whole path in quotes"
         );
         // non-ASCII kept as it is
-        let f = Path::new(r"D:\Música\Sigur Rós\日本 - quickRS.wav");
+        let f = Path::new(r"D:\Música\Sigur Rós\日本 - SongFu.wav");
         assert_eq!(
             open_cmd(Os::Windows, f, true).args,
-            vec![r#"/select,"D:\Música\Sigur Rós\日本 - quickRS.wav""#.to_string()]
+            vec![r#"/select,"D:\Música\Sigur Rós\日本 - SongFu.wav""#.to_string()]
         );
         // forward slashes (a config.json written by hand) and the verbatim prefix are what Explorer can't read
         assert_eq!(
@@ -1054,7 +1054,7 @@ mod tests {
         let End::Saved(saved) = take.stop() else {
             panic!("not saved")
         };
-        let want = dir.join("Knockin' on Heaven's Door - quickRS 2026-10-29 14-03-22 (2).wav");
+        let want = dir.join("Knockin' on Heaven's Door - SongFu 2026-10-29 14-03-22 (2).wav");
         assert_eq!(saved.path, want);
         assert!(saved.seconds >= MIN_SECONDS, "{saved:?}");
         assert!(
@@ -1108,13 +1108,13 @@ mod tests {
         let root = scratch("recover");
         let (temp, dir) = (root.join("airlock"), root.join("recs"));
         std::fs::create_dir_all(&temp).unwrap();
-        left_behind(&temp.join("Reptilia - quickRS 2026-10-29 14-03-22.wav"), 2.0);
-        left_behind(&temp.join("quickRS 2026-10-29 15-00-00.wav"), 0.2);
+        left_behind(&temp.join("Reptilia - SongFu 2026-10-29 14-03-22.wav"), 2.0);
+        left_behind(&temp.join("SongFu 2026-10-29 15-00-00.wav"), 0.2);
         // just written: as a recording running in another quickRS would be, it's left alone
         assert!(recover(&temp, &dir).is_empty());
         assert_eq!(files_in(&temp).len(), 2);
         let got = recover_older_than(&temp, &dir, Duration::ZERO);
-        let want = dir.join("Reptilia - quickRS 2026-10-29 14-03-22 (recovered).wav");
+        let want = dir.join("Reptilia - SongFu 2026-10-29 14-03-22 (recovered).wav");
         assert_eq!(got, vec![want.clone()]);
         assert!(
             files_in(&temp).is_empty(),

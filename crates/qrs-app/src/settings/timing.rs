@@ -146,7 +146,7 @@ impl SettingsView {
         let inst = st.instrument();
         // (the play-along, P38.4; the click runs and the fine-tune are its Advanced fold)
         let words = format!(
-            "Play a short tune on a tab along with a click: quickRS checks it hears every note and sets {} delay \
+            "Play a short tune on a tab along with a click: SongFu checks it hears every note and sets {} delay \
              for you. About 30 seconds. Advanced fine-tuning (clicks, the screen, the numbers) is under it.",
             inst.noun_cap()
         );
@@ -335,7 +335,7 @@ impl SettingsView {
         }
         text::draw(
             &p,
-            &format!("how late your {} reaches quickRS", inst.noun()),
+            &format!("how late your {} reaches SongFu", inst.noun()),
             pos2(x, y - px(4.0)),
             Align2::LEFT_TOP,
             Style::new(12.0, 500, th.caption),

@@ -1886,7 +1886,7 @@ impl eframe::App for QuickRs {
             match crate::update::relaunch() {
                 Ok(()) => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
                 Err(e) => self.state.say_error(format!(
-                    "Updated; couldn't start it again ({e}): please open quickRS"
+                    "Updated; couldn't start it again ({e}): please open SongFu"
                 )),
             }
         }

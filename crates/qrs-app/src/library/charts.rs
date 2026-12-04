@@ -229,7 +229,7 @@ fn fetch_text(url: &str) -> Result<String, String> {
         .timeout_connect(Some(Duration::from_secs(15)))
         .timeout_global(Some(Duration::from_secs(60)))
         .user_agent(format!(
-            "quickRS/{} (reads iReal Pro links on one page)",
+            "SongFu/{} (reads iReal Pro links on one page)",
             env!("CARGO_PKG_VERSION")
         ))
         .build()

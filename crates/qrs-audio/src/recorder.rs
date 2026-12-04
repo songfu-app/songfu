@@ -187,7 +187,7 @@ pub fn repair_wav(path: &Path) -> io::Result<f64> {
         return Err(io::Error::other("too short to be a recording"));
     }
     if &h[0..4] != b"RIFF" || &h[8..16] != b"WAVEfmt " || &h[36..40] != b"data" {
-        return Err(io::Error::other("not a quickRS recording"));
+        return Err(io::Error::other("not a SongFu recording"));
     }
     let rate = u32::from_le_bytes([h[24], h[25], h[26], h[27]]);
     if rate == 0 {

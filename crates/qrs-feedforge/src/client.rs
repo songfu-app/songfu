@@ -52,7 +52,7 @@ impl fmt::Display for Error {
             Error::RateLimited { wait: None } => {
                 write!(f, "FeedForge asked to slow down: try again in a minute")
             }
-            Error::Blocked => write!(f, "FeedForge's firewall refused quickRS"),
+            Error::Blocked => write!(f, "FeedForge's firewall refused SongFu"),
             Error::Gone => write!(f, "that song is no longer on FeedForge"),
             Error::Offline(m) => write!(f, "couldn't reach FeedForge: {m}"),
             Error::Server { status, message } => write!(f, "FeedForge answered {status}: {message}"),

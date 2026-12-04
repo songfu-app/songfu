@@ -638,7 +638,7 @@ impl SettingsView {
             );
             let lines = text::wrap(
                 &ctx,
-                "quickRS was started without sound, so there are no devices to set up.",
+                "SongFu was started without sound, so there are no devices to set up.",
                 Style::new(14.0, 500, th.text_2),
                 card.width() - px(48.0),
             );
@@ -988,7 +988,7 @@ impl SettingsView {
             // (a keyboard plays its own sound: this is the audio input's, a mic's or a cable's)
             None => (
                 "Hear the audio input".to_string(),
-                "a mic or cable through quickRS".to_string(),
+                "a mic or cable through SongFu".to_string(),
                 "Input volume".to_string(),
             ),
         };
@@ -1427,7 +1427,7 @@ impl SettingsView {
         let hx = seg.max.x + px(16.0);
         caption_lines(
             &p,
-            "Dry: quickRS's tone plays it. Amp / modeller: heard as it is (the tone As is).",
+            "Dry: SongFu's tone plays it. Amp / modeller: heard as it is (the tone As is).",
             hx,
             yy + px(2.0),
             x + wd - hx,
@@ -1658,7 +1658,7 @@ impl SettingsView {
             return;
         }
         if st.audio_mode == AudioMode::Silent {
-            self.say("Silent mode: quickRS isn't using any sound device");
+            self.say("Silent mode: SongFu isn't using any sound device");
             return;
         }
         let Some(audio) = &st.audio else {

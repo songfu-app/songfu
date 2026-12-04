@@ -215,11 +215,11 @@ fn screen_note(_inst: Instrument, v: f64, was: f64, total: f64, own: f64) -> Str
         "so your screen keeps up with the sound and the picture stays as it is.".to_string()
     } else if rest > 0.0 {
         format!(
-            "so the screen is {still}{ms:.0} ms behind the sound, and quickRS now draws it {ms:.0} ms sooner."
+            "so the screen is {still}{ms:.0} ms behind the sound, and SongFu now draws it {ms:.0} ms sooner."
         )
     } else {
         format!(
-            "so the screen is {still}{ms:.0} ms ahead of the sound, and quickRS now draws it {ms:.0} ms later."
+            "so the screen is {still}{ms:.0} ms ahead of the sound, and SongFu now draws it {ms:.0} ms later."
         )
     };
     format!(
@@ -794,7 +794,7 @@ impl SettingsView {
                 super::caption_lines(
                     &p,
                     &format!(
-                        "{} delay: how late your playing reaches quickRS (taken off when a {} counts). Screen: \
+                        "{} delay: how late your playing reaches SongFu (taken off when a {} counts). Screen: \
                          moves only the picture, for a screen that lags. Song sync: the songs' notes against \
                          their music, for charts that run ahead. 5 ms a step, Shift for 1 ms.",
                         inst.noun_cap(),

@@ -12,7 +12,7 @@ use crate::Hub;
 /// How often the ports are looked at again (a keyboard plugged in is heard within this).
 pub const EVERY: Duration = Duration::from_secs(2);
 /// What quickRS calls itself to the system's MIDI.
-const CLIENT: &str = "quickRS";
+const CLIENT: &str = "SongFu";
 
 /// The reader, running on a thread of its own until it is dropped.
 pub struct Reader {
@@ -114,7 +114,7 @@ fn sync(
         let (hub2, wake2, device) = (hub.clone(), wake.clone(), name.clone());
         let made = input.connect(
             &port,
-            "quickRS in",
+            "SongFu in",
             move |_stamp, bytes, _| {
                 if hub2.feed(&device, bytes, Instant::now()) {
                     wake2();
