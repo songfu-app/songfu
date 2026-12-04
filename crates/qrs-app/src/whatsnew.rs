@@ -23,11 +23,10 @@ pub const BEFORE_KEY: &str = "0.4.0";
 pub const STARTS: u64 = 2;
 
 /// What's new in this version, a line each (the card lists them first after an update).
-pub const WHATS_NEW: [&str; 4] = [
-    "The What's new card lists everything SongFu adds to quickRS, in a list that scrolls",
-    "Add to on an empty playlist takes you to All songs to pick one",
-    "A new playlist opens as soon as you make it",
-    "The keyboard on screen stays the same size through the piano setup",
+pub const WHATS_NEW: [&str; 3] = [
+    "SongFu now runs on Windows 10 and 11 (64-bit), and updates itself there",
+    "The Windows build includes Steinberg's ASIO SDK under GPLv3; Settings > About says what that means",
+    "Nothing else changes in this version: the Mac build works as it did in 0.1.2",
 ];
 
 /// Everything SongFu adds to quickRS, by kind (the card lists them under this version's lines; CHANGELOG.md 0.1.0
