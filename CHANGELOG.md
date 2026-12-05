@@ -4,7 +4,7 @@ What changed in each SongFu release. SongFu is built on
 [quickRS](https://github.com/arpan2711/quickRS-player); the 0.1.0 entry lists
 everything SongFu adds to it.
 
-## 0.1.3
+## Unreleased
 
 ### Added
 
@@ -19,6 +19,10 @@ everything SongFu adds to it.
   The keys sound on the grand piano when it is here, else on the sound set's
   piano.
 
+## 0.1.3
+
+### Added
+
 - A Windows build (64-bit, Windows 10 and 11): `SongFu-<version>-windows-x64.zip`
   on the release page, which the app's updater also installs. It is not
   code-signed yet, so Windows SmartScreen asks once: *More info*, then
@@ -28,6 +32,9 @@ everything SongFu adds to it.
   build is unchanged). Settings > About says so, and an ASIO driver in
   Settings > Sound and the guided setup carries the ASIO Compatible logo.
   ASIO is a registered trademark of Steinberg Media Technologies GmbH.
+- The song engine's log names each step of a job as it begins (reading the
+  audio, separating the instruments, finding the beats) and, when the job
+  ends, how long each step took.
 
 ## 0.1.2
 
