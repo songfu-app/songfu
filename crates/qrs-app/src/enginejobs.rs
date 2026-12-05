@@ -38,6 +38,7 @@ pub const KEY_WORKER: &str = "engine_worker";
 /// The model chosen for a step (absent: the engine's default, which always allows commercial use).
 pub const KEY_STEM_MODEL: &str = "engine_stem_model";
 pub const KEY_BEAT_MODEL: &str = "engine_beat_model";
+pub const KEY_CHORD_MODEL: &str = "engine_chord_model";
 /// config.json: the model that writes the notes, and a MuScriptor server's address (new in this fork).
 pub const KEY_NOTES_MODEL: &str = "engine_notes_model";
 pub const KEY_MUSCRIPTOR: &str = "muscriptor_url";
@@ -59,6 +60,8 @@ pub enum Kind {
     Beats(PathBuf),
     /// A song's own beats put back.
     BeatsUndo,
+    /// The chords of a song that exists, found from its recording.
+    Chords,
     /// The notes of a song's stems written as parts (the pack's path).
     Transcribe(PathBuf),
     /// A song found online: its audio is downloaded, then it is made like any other (kept for Add as a copy).
@@ -128,6 +131,7 @@ impl View {
             (Phase::Done { .. }, Kind::Import { .. } | Kind::Online { .. }) => "ADDED TO YOUR LIBRARY".into(),
             (Phase::Done { .. }, Kind::Beats(_)) => "BEATS FOUND".into(),
             (Phase::Done { .. }, Kind::BeatsUndo) => "ITS OWN BEATS ARE BACK".into(),
+            (Phase::Done { .. }, Kind::Chords) => "CHORDS FOUND".into(),
             (Phase::Done { .. }, Kind::Transcribe(_)) => "NOTES WRITTEN".into(),
             (Phase::AlreadyThere, _) => "ALREADY IN YOUR LIBRARY".into(),
             (Phase::Failed(_), _) => "DIDN'T WORK".into(),
@@ -757,6 +761,14 @@ pub fn find_beats(cfg: &Config, pack: &Path, title: &str, ctx: egui::Context) ->
     )
 }
 
+/// Find the chords of a song that exists, from its recording (a draft: a chord chart laid on the song replaces it).
+pub fn find_chords(cfg: &Config, pack: &Path, title: &str, ctx: egui::Context) -> u64 {
+    let p = pack.to_string_lossy().into_owned();
+    local_job(cfg, Kind::Chords, title.to_string(), ctx, move |c| {
+        c.find_chords(&p)
+    })
+}
+
 /// Write the notes of a song's stems as parts, on this computer's engine. The notes are kept as they arrive, for
 /// the piano roll (`live_notes`).
 pub fn transcribe(cfg: &Config, pack: &Path, title: &str, ctx: egui::Context) -> u64 {
@@ -1076,9 +1088,10 @@ pub fn worker_words(found: &Option<Result<Health, String>>) -> (String, u8) {
 // -- the models: which does each step ---------------------------------------------------------------------------------
 
 /// The steps a model can be chosen for: (the engine's name for it, its heading, its config key).
-pub const STEPS: [(&str, &str, &str); 3] = [
+pub const STEPS: [(&str, &str, &str); 4] = [
     ("stems", "SEPARATING THE INSTRUMENTS", KEY_STEM_MODEL),
     ("beats", "FINDING THE BEATS", KEY_BEAT_MODEL),
+    ("chords", "FINDING THE CHORDS", KEY_CHORD_MODEL),
     ("notes", "WRITING THE NOTES", KEY_NOTES_MODEL),
 ];
 
@@ -1304,7 +1317,7 @@ pub fn start_engine(dir: &Path, base: &str, yourmt3: bool) -> Result<(), String>
     }
     let mut cmd = Command::new("uv");
     cmd.args([
-        "run", "--extra", "models", "--extra", "online", "--extra", "notes",
+        "run", "--extra", "models", "--extra", "online", "--extra", "notes", "--extra", "chords",
     ]);
     if yourmt3 {
         cmd.args(["--extra", "yourmt3"]);
@@ -1785,6 +1798,16 @@ pub fn stage_shot(name: &str) {
                 true,
                 true,
                 "Beats and bar lines from the whole mix, then the bar lines steadied.",
+            ),
+            model(
+                "chords",
+                "lv_chordia",
+                "lv-chordia",
+                "MIT",
+                true,
+                true,
+                "Chords from the whole mix, drawn over the tab and the staff. A draft to check by ear: a chord chart \
+                 you lay on the song takes their place.",
             ),
         ];
         // (a check of the opt-in's look, with a model that is made up: no such model ships)

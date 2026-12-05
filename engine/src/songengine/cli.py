@@ -41,7 +41,11 @@ def main(argv: list[str] | None = None) -> int:
     i.add_argument("out_dir", type=Path)
     i.add_argument("--no-stems", action="store_true")
     i.add_argument("--no-beats", action="store_true")
+    i.add_argument("--no-chords", action="store_true")
+    i.add_argument("--chords", action="store_true", help="fail if the chords can't be found (without it, a song is made without them when the chord model is missing)")
     i.add_argument("--device")
+    c = sub.add_parser("chords", help="find the chords of a song that exists")
+    c.add_argument("pack", type=Path)
     b = sub.add_parser("beats", help="find the beats of a song that exists")
     b.add_argument("pack", type=Path)
     b.add_argument("--device")
@@ -96,9 +100,13 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if a.cmd == "import":
         opts = {"stems": not a.no_stems, "beats": not a.no_beats, "device": a.device}
+        if a.no_chords or a.chords:
+            opts["chords"] = not a.no_chords
         return _run("import", lambda j: pipeline.import_song(j, a.source.resolve(), a.out_dir.resolve(), opts, steps))
     if a.cmd == "beats":
         return _run("beats", lambda j: pipeline.find_beats(j, a.pack.resolve(), {"device": a.device}, steps))
+    if a.cmd == "chords":
+        return _run("chords", lambda j: pipeline.find_chords(j, a.pack.resolve(), {}, steps))
     if a.cmd == "transcribe":
         from . import transcribe
 

@@ -333,6 +333,10 @@ pub enum Req {
     FindBeats {
         g: usize,
     },
+    /// Find the chords of row g's song from its recording, with the song engine.
+    FindChords {
+        g: usize,
+    },
     /// The first-time setup (P23.14; the getting-started welcome's place, P20.2).
     Setup,
     Fullscreen,
@@ -1190,6 +1194,11 @@ impl LibView {
                     self.reqs.push(Req::FindBeats { g });
                 }
             }
+            "find_chords" => {
+                if let Some(g) = song {
+                    self.reqs.push(Req::FindChords { g });
+                }
+            }
             "write_notes" => {
                 if let Some(g) = song {
                     self.reqs.push(Req::WriteNotes { g });
@@ -1881,7 +1890,8 @@ impl LibView {
             right.insert(1, ("Find online", vec!["Ctrl", "F"], "find_online", "dim"));
             right.insert(2, ("Chord charts", vec!["Ctrl", "I"], "chord_charts", "dim"));
             right.insert(3, ("Find the beats", vec![], "find_beats", "dim"));
-            right.insert(4, ("Write the notes", vec![], "write_notes", "dim"));
+            right.insert(4, ("Find the chords", vec![], "find_chords", "dim"));
+            right.insert(5, ("Write the notes", vec![], "write_notes", "dim"));
         }
         let h = px(46.0);
         let cy = centery(bar);
@@ -1945,6 +1955,7 @@ impl LibView {
                             "Find online" => "Online",
                             "Chord charts" => "Charts",
                             "Find the beats" => "Beats",
+                            "Find the chords" => "Chords",
                             "Write the notes" => "Notes",
                             l => l,
                         };
@@ -3847,6 +3858,7 @@ fn static_str(s: &str) -> &'static str {
         "find_online" => "find_online",
         "chord_charts" => "chord_charts",
         "find_beats" => "find_beats",
+        "find_chords" => "find_chords",
         "write_notes" => "write_notes",
         "fullscreen" => "fullscreen",
         "settings" => "settings",
@@ -4053,9 +4065,9 @@ mod tests {
     /// A new playlist made from the sidebar opens; Add to on an empty playlist goes to All songs to pick one.
     #[test]
     fn a_new_playlist_opens_and_add_to_on_an_empty_one_goes_to_all_songs() {
-        use eframe::egui;
         use super::{LibView, TextBox, TextThen, View};
         use crate::state::AppState;
+        use eframe::egui;
         let ctx = egui::Context::default();
         qrs_ui::text::install(&ctx);
         let dir = std::env::temp_dir().join(format!("qrs-lib-newpl-{}", std::process::id()));

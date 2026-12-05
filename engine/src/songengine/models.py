@@ -46,6 +46,17 @@ MODELS: list[dict[str, Any]] = [
         "about": "Beats and bar lines from the whole mix, then the bar lines steadied.",
     },
     {
+        "step": "chords",
+        "id": "lv_chordia",
+        "name": "lv-chordia",
+        "licence": "MIT",
+        "commercial": True,
+        "default": True,
+        "needs": "lv_chordia",
+        "about": "Chords from the whole mix, drawn over the tab and the staff. A draft to check by ear: a chord "
+        "chart you lay on the song takes their place.",
+    },
+    {
         "step": "notes",
         "id": "basic_pitch",
         "name": "Basic Pitch",

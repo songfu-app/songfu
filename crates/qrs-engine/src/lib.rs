@@ -350,6 +350,13 @@ impl Client {
         Client::job_of(&v)
     }
 
+    /// Find the chords of a song that exists, written into the pack as its harmony track. A track that came from a
+    /// chord chart is never replaced: the job fails with that reason.
+    pub fn find_chords(&self, pack: &str) -> Result<Job, Error> {
+        let v = self.call("POST", "/v1/jobs", Some(json!({"kind": "chords", "pack": pack})))?;
+        Client::job_of(&v)
+    }
+
     /// Write the notes of a song's stems as parts (`options`: `notes_model`, `noncommercial_ok`, `muscriptor_url`).
     pub fn transcribe(&self, pack: &str, options: Value) -> Result<Job, Error> {
         let v = self.call(
@@ -386,7 +393,7 @@ impl Client {
 
 /// Models an engine may be installed without and still be whole: chosen by hand on the Models card, installed when
 /// they are (YourMT3+), or a server named by address (MuScriptor).
-pub const OPTIONAL_MODELS: &[&str] = &["yourmt3", "muscriptor_server"];
+pub const OPTIONAL_MODELS: &[&str] = &["yourmt3", "muscriptor_server", "lv_chordia"];
 
 /// A model's name as people know it, from the engine's key for it ("beat_this" -> "Beat This").
 pub fn model_name(key: &str) -> String {
@@ -394,6 +401,7 @@ pub fn model_name(key: &str) -> String {
         "demucs" => "Demucs".into(),
         "beat_this" => "Beat This".into(),
         "basic_pitch" => "Basic Pitch".into(),
+        "lv_chordia" => "lv-chordia".into(),
         "yourmt3" => "YourMT3+".into(),
         "muscriptor_server" => "MuScriptor".into(),
         k => k.replace('_', " "),

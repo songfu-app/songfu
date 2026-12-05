@@ -23,6 +23,11 @@ models = [
     "torch>=2.4; sys_platform != 'darwin'",
     "torchaudio>=2.4; sys_platform != 'darwin'",
 ]
+# Finding the chords: lv-chordia (MIT), which brings its own trained models. On its own extra, so an engine set up
+# without it still makes songs (without a chord track).
+chords = [
+    "lv-chordia==1.1.0",
+]
 # Writing the notes: Basic Pitch (Apache-2.0) on ONNX Runtime (MIT). Its TensorFlow is left out (below): it has no
 # build for this Python, and ONNX runs the same model.
 notes = [

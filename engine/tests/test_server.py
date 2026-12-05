@@ -42,7 +42,7 @@ def test_health_and_models(server):
     status, body = call(server, "GET", "/v1/models")
     assert status == 200
     defaults = [m for m in body["models"] if m["default"]]
-    assert {m["step"] for m in defaults} == {"stems", "beats", "notes"}
+    assert {m["step"] for m in defaults} == {"stems", "beats", "chords", "notes"}
     assert all(m["commercial"] for m in defaults), "every default must allow commercial use"
     assert all("licence" in m and "installed" in m for m in body["models"])
 
@@ -101,6 +101,7 @@ def test_what_is_not_a_job_is_refused(server, tmp_path):
     status, body = call(server, "POST", "/v1/jobs", {"kind": "import", "source": str(tmp_path / "missing.mp3"), "out_dir": str(tmp_path)})
     assert status == 400 and "isn't a file" in body["error"]
     assert call(server, "POST", "/v1/jobs", {"kind": "beats"})[0] == 400
+    assert call(server, "POST", "/v1/jobs", {"kind": "chords"})[0] == 400
     assert call(server, "GET", "/v1/jobs/nope")[0] == 404
     assert call(server, "GET", "/v1/nothing")[0] == 404
 
@@ -136,3 +137,19 @@ def test_a_search_is_answered_at_once_and_a_download_is_a_job(steps, tmp_path):
         assert status == 400 and "YouTube or SoundCloud" in body["error"]
     finally:
         httpd.shutdown()
+
+
+def test_a_chords_job_writes_a_songs_harmony_track(server, tmp_path):
+    import json as _json
+
+    from songengine import pack
+
+    p = tmp_path / "A - Song.feedpak"
+    (p / "stems").mkdir(parents=True)
+    (p / "stems" / "full.ogg").write_bytes(b"OggS")
+    pack.write_text_files(p, pack.manifest("Song", "A", 20.0, [{"id": "full", "file": "stems/full.ogg", "default": True}]), None)
+    status, body = call(server, "POST", "/v1/jobs", {"kind": "chords", "pack": str(p)})
+    assert status == 202
+    job = finish(server, body["job"]["id"])
+    assert job["state"] == "done" and job["result"]["chords"] == 4
+    assert _json.loads((p / "harmony.json").read_text())["source"] == "audio"

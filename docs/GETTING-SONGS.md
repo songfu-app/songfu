@@ -19,7 +19,8 @@ everything here is also in Settings (`F2`) > *Library*.
 * [Psarcs and the keys](#psarcs-and-the-keys)
 * [The converter](#the-converter)
 * [A song from an audio file](#a-song-from-an-audio-file)
-* [The song engine: stems and beats](#the-song-engine-stems-and-beats)
+* [The song engine: stems, beats and chords](#the-song-engine-stems-beats-and-chords)
+* [Chords from the recording](#chords-from-the-recording)
 * [Finding a song online](#finding-a-song-online)
 * [iReal Pro chord charts](#ireal-pro-chord-charts)
 * [Writing the notes](#writing-the-notes)
@@ -278,16 +279,18 @@ Nothing leaves your computer and no model runs. The pack is an ordinary
 feedpak folder, so a tab, stems or a beat grid can be added to it later.
 
 
-### The song engine: stems and beats
+### The song engine: stems, beats and chords
 
 The song engine is a separate program in the `engine` folder. It runs on your
-own computer and does the two things that need a model:
+own computer and does the things that need a model:
 
 * **Stems.** A song you add gets its instruments on separate faders (vocals,
   drums, bass, guitar, piano and the rest), so you can turn your own
   instrument down and play over the band.
 * **Beats.** A song gets its beats and bar lines found, so loops snap to bars
   and the staff can write note lengths.
+* **Chords.** A song gets a draft of its chords, drawn over the tab and the
+  staff ([below](#chords-from-the-recording)).
 
 Your songs are not sent anywhere: a job names files on your disk, and the
 engine answers only the computer it runs on.
@@ -477,6 +480,37 @@ turn it off, and the choice is kept for the next chart.
   write) keeps it: the chart never writes over it, and says so.
 * The chord track is shown only. It is never used to score what you play.
 
+### Chords from the recording
+
+A song you add from audio gets its chords found from the whole mix, by
+lv-chordia (MIT). They are drawn over the tab and the staff, the same way a
+chord chart's are, and are shown only: never used to score what you play.
+
+![Found chords over the staff](../screenshots/chords-from-audio.png)
+
+* **They are a draft.** Against 79 songs with hand-made charts the chord's
+  root was right for about 80% of a typical song's length, and between 65%
+  and 93% for the middle half of the songs. A clear recording with one chord
+  to a bar does well; a dense mix, a riff with no chord under it or a song
+  tuned between pitches does worse. Check them by ear.
+* **A song you already have.** Select it and press *Chords* at the foot of
+  the library. Its stems, beats and parts are left as they are. Running it
+  again replaces the earlier draft.
+* **A chord chart wins.** Laying a [chord chart](#a-chart-on-a-recording) on
+  the song writes the chart's chords in place of the found ones. *Chords*
+  never replaces a chart's chords or chords a song came with, and says so.
+  Removing the chart leaves the song without a chord track: press *Chords*
+  to find them again.
+* **Time.** About 40 seconds for a four-minute song on an Apple laptop. The
+  engine card says *Finding the chords* while it runs.
+* **An engine set up before this.** Start the engine from Settings and it
+  installs the chord model itself. Run by hand, add `--extra chords`
+  (`uv sync --extra models --extra notes --extra chords`). Without it songs
+  are still made, with no chord track.
+* From the command line: `uv run --extra chords songengine chords SONG.feedpak`.
+* The song records what found its chords in `manifest.yaml`
+  (`harmony_detection`), and the file itself says `"source": "audio"`.
+
 ### Writing the notes
 
 A song added from audio has stems and bars but no notes. *Write the notes*
@@ -535,12 +569,13 @@ from then on.
   only*. Picking one first shows what that means and asks; nothing uses it
   until you agree. The engine checks this again for every job, so no script
   or other app can use such a model by accident. MuScriptor is the one today.
-* A song records which model made its stems and its beats, and under which
-  licence, in its `manifest.yaml` (`stem_separation`, `beat_detection`).
+* A song records which model made its stems, its beats and its chords, and
+  under which licence, in its `manifest.yaml` (`stem_separation`,
+  `beat_detection`, `harmony_detection`).
 * The list comes from the engine that makes your songs: the paired worker's
   when it answers, else this computer's.
 * The choice is kept in `config.json` (`engine_stem_model`,
-  `engine_beat_model`,
+  `engine_beat_model`, `engine_chord_model`,
   `engine_notes_model`).
 
 

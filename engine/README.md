@@ -107,7 +107,17 @@ stem_separation:
   commercial_use: true
 ```
 
-The models for stems and beats are MIT. Writing the notes (a `transcribe` job, on a song with stems and beats):
+The models for stems and beats are MIT.
+
+Chords (a step of `import`, and a `chords` job on a song that exists): lv-chordia 1.1.0 (MIT) on the whole mix,
+written as the song's `harmony.json` with `"source": "audio"` and noted in the manifest as `harmony_detection`.
+Install it with `uv sync --extra chords` (the app's own start command includes it). Without it a song is still
+made, and the job's result says in `chords_left_out` why it has no chords; `"chords": true` in a job's options makes
+that a failure instead. `songengine chords SONG.feedpak` finds them for a song that exists. It never replaces a
+track written from a chord chart (`"source": "chord_chart"`) or one a song came with. Measured on an Apple M5: 41
+seconds for a song of 4 minutes 26 seconds.
+
+Writing the notes (a `transcribe` job, on a song with stems and beats):
 
 | Model | Licence | Install |
 |---|---|---|
