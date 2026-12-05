@@ -3,6 +3,8 @@
 //! person has read what its licence means and agreed, and the engine checks that again for every job
 //! (`engine/src/songengine/models.py`). The list comes from the engine that makes the songs.
 
+use std::sync::{Arc, Mutex};
+
 use eframe::egui;
 use egui::{Align2, Rect, Sense, Ui, pos2, vec2};
 use qrs_engine::Model;
@@ -23,6 +25,8 @@ pub struct ModelsCard {
     asking: Option<(String, String)>,
     /// What is typed in MuScriptor's address box (None until it is first shown: then config.json's).
     address_in: Option<String>,
+    /// Test connection pressed: the address asked, and its answer once it came (None while asking).
+    testing: Option<(String, Arc<Mutex<Option<Result<String, String>>>>)>,
 }
 
 /// The words beside a model's name: its licence, and what it allows.
@@ -327,6 +331,14 @@ impl SettingsView {
         let ctx = ui.ctx().clone();
         let tx = x + px(34.0);
         let tw = wd - px(34.0) - px(10.0);
+        // (screenshot mode: an address typed and its test answered)
+        if let Some(a) = engine::lock(&engine::SHOT_TESTED).clone()
+            && self.models.testing.is_none()
+        {
+            self.models.address_in = Some(a.clone());
+            let ok = Ok("MuScriptor answers: ready for notes".to_string());
+            self.models.testing = Some((a, Arc::new(Mutex::new(Some(ok)))));
+        }
         let saved = engine::muscriptor_url(&st.config);
         let typed = self
             .models
@@ -346,7 +358,8 @@ impl SettingsView {
         let bh = px(40.0);
         let label = "Save";
         let bw = widgets::button_width(&ctx, label, "", 13.0, false);
-        let aw = (tw - bw - px(10.0)).clamp(px(160.0), px(420.0));
+        let tw_btn0 = widgets::button_width(&ctx, "Test connection", "", 13.0, false);
+        let aw = (tw - bw - tw_btn0 - px(20.0)).clamp(px(160.0), px(420.0));
         let resp = super::library::text_box(
             ui,
             Rect::from_min_size(pos2(tx, y), vec2(aw, bh)),
@@ -354,8 +367,45 @@ impl SettingsView {
             typed,
             "http://192.168.1.20:8222",
         );
-        let changed = engine::server_address(typed) != saved;
+        let now_typed = engine::server_address(typed);
+        let changed = now_typed != saved;
         let entered = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        // (a test's answer holds only for the address it asked)
+        if self
+            .models
+            .testing
+            .as_ref()
+            .is_some_and(|(a, _)| Some(a) != now_typed.as_ref())
+        {
+            self.models.testing = None;
+        }
+        let answer = self
+            .models
+            .testing
+            .as_ref()
+            .map(|(_, r)| r.lock().map(|g| g.clone()).unwrap_or(None));
+        let tlabel = match &answer {
+            Some(None) => "Asking\u{2026}",
+            Some(Some(Ok(_))) => "Connected",
+            _ => "Test connection",
+        };
+        let tw_btn = tw_btn0;
+        self.button(
+            ui,
+            Rect::from_min_size(pos2(tx + aw + px(10.0) + bw + px(10.0), y), vec2(tw_btn, bh)),
+            tlabel,
+            "",
+            "models:test",
+            ButtonStyle {
+                size: 13.0,
+                r: Some(12.0),
+                enabled: now_typed.is_some() && answer != Some(None),
+                // (green once it answered: a value sunk in its screen, in the colour of a hit)
+                value: matches!(answer, Some(Some(Ok(_)))),
+                color: matches!(answer, Some(Some(Ok(_)))).then_some(th.hit),
+                ..Default::default()
+            },
+        );
         self.button(
             ui,
             Rect::from_min_size(pos2(tx + aw + px(10.0), y), vec2(bw, bh)),
@@ -374,6 +424,19 @@ impl SettingsView {
             self.acts.push("models:address".into());
         }
         y += bh + px(8.0);
+        // what the test found
+        if let Some(a) = &answer {
+            let (light, msg) = match a {
+                None => (None, "Asking MuScriptor\u{2026}".to_string()),
+                Some(Ok(m)) => (Some(true), m.clone()),
+                Some(Err(e)) => (Some(false), e.clone()),
+            };
+            super::audio::status_line(&p, tx, y, tw, light, &msg);
+            y += px(26.0);
+            if a.is_none() {
+                ctx.request_repaint_after(std::time::Duration::from_millis(200));
+            }
+        }
         // chosen with no address: it can't write notes yet
         if in_use && saved.is_none() {
             y = text::draw(
@@ -413,6 +476,19 @@ impl SettingsView {
                     Some(a) => format!("MuScriptor's address is {a}"),
                     None => "MuScriptor's address is forgotten".into(),
                 });
+            }
+            (Some("test"), _, _) => {
+                let typed = self.models.address_in.clone().unwrap_or_default();
+                if let Some(addr) = engine::server_address(&typed) {
+                    let slot = Arc::new(Mutex::new(None));
+                    self.models.testing = Some((addr.clone(), slot.clone()));
+                    std::thread::spawn(move || {
+                        let r = engine::muscriptor_answers(&addr);
+                        if let Ok(mut g) = slot.lock() {
+                            *g = Some(r);
+                        }
+                    });
+                }
             }
             (Some("keep"), _, _) => self.models.asking = None,
             _ => {}

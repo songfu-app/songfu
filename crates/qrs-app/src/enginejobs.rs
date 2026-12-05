@@ -908,7 +908,7 @@ static STAGED: Mutex<Option<(String, Option<Result<Health, String>>)>> = Mutex::
 /// How long a worker's answer stands before it is asked again (while the Settings card is up).
 const SEEN_FOR: Duration = Duration::from_secs(5);
 
-fn lock<T>(m: &'static Mutex<T>) -> std::sync::MutexGuard<'static, T> {
+pub fn lock<T>(m: &'static Mutex<T>) -> std::sync::MutexGuard<'static, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
@@ -1152,6 +1152,39 @@ pub fn server_address(typed: &str) -> Option<String> {
 /// The MuScriptor server's address kept in config.json, when one is.
 pub fn muscriptor_url(cfg: &Config) -> Option<String> {
     server_address(&cfg.str(KEY_MUSCRIPTOR, ""))
+}
+
+/// Does a MuScriptor server answer at `addr`? Asks its `/health` (a few seconds at most) and wants `"status": "ok"`.
+/// Ok holds what it said; Err why not, in words for the card.
+pub fn muscriptor_answers(addr: &str) -> Result<String, String> {
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_connect(Some(Duration::from_secs(5)))
+        .timeout_global(Some(Duration::from_secs(10)))
+        .http_status_as_error(false)
+        .build()
+        .into();
+    let url = format!("{}/health", addr.trim_end_matches('/'));
+    let mut r = agent.get(&url).call().map_err(|e| format!("no answer ({e})"))?;
+    let code = r.status().as_u16();
+    let body = r.body_mut().read_to_string().unwrap_or_default();
+    health_words(code, &body)
+}
+
+/// What a MuScriptor server's `/health` answer means (`code`, its body).
+fn health_words(code: u16, body: &str) -> Result<String, String> {
+    if code != 200 {
+        return Err(format!(
+            "it answered {code}, not OK: is that MuScriptor's address?"
+        ));
+    }
+    let status = serde_json::from_str::<serde_json::Value>(body)
+        .ok()
+        .and_then(|v| v.get("status").and_then(|s| s.as_str()).map(str::to_string));
+    match status.as_deref() {
+        Some("ok") => Ok("MuScriptor answers: ready for notes".into()),
+        Some(other) => Err(format!("MuScriptor answers, but says \"{other}\"")),
+        None => Err("something answers there, but not as MuScriptor does".into()),
+    }
 }
 
 /// Keep the MuScriptor server's address (nothing typed: forget it).
@@ -1689,8 +1722,14 @@ fn row(ui: &Ui, cfg: &Config, r: Rect, v: &View, time: f64) {
 }
 
 /// Screenshots: the jobs a shot shows, by its name ("71e_engine_<what>"); other shots have none.
+/// Screenshot mode's "71e_engine_models-test": MuScriptor's test has answered, at this address.
+pub static SHOT_TESTED: Mutex<Option<String>> = Mutex::new(None);
+
 pub fn stage_shot(name: &str) {
     jobs().clear();
+    *lock(&SHOT_TESTED) = name
+        .ends_with("models-test")
+        .then(|| "http://192.168.1.20:8222".to_string());
     *lock(&STAGED) = None;
     *lock(&STAGED_MODELS) = None;
     if name.starts_with("71e_engine_models") {
@@ -1764,7 +1803,7 @@ pub fn stage_shot(name: &str) {
             );
         }
         // the third group, with MuScriptor's address box under its row
-        if name.ends_with("-notes") {
+        if name.ends_with("-notes") || name.ends_with("-test") {
             list.extend([
                 model(
                     "notes",
@@ -2537,6 +2576,19 @@ mod tests {
             ("It no longer knows this computer: pair again".into(), 0)
         );
     }
+}
+
+#[cfg(test)]
+#[test]
+fn a_muscriptor_health_answer_is_read() {
+    assert!(health_words(200, r#"{"status":"ok"}"#).is_ok());
+    assert!(
+        health_words(200, r#"{"status":"loading"}"#)
+            .unwrap_err()
+            .contains("loading")
+    );
+    assert!(health_words(200, "<html>").is_err(), "not MuScriptor");
+    assert!(health_words(404, "").unwrap_err().contains("404"));
 }
 
 /// A real transcription through the app's own code: the notes reach the roll's store as they arrive.
