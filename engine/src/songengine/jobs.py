@@ -45,6 +45,10 @@ class Job:
     # far each stem has been written (0..1)
     notes: dict[str, list] = field(default_factory=dict)
     notes_done: dict[str, float] = field(default_factory=dict)
+    # each step it has been at, with when that began (for the log: `step_words`)
+    steps: list[tuple[str, float]] = field(default_factory=list, repr=False)
+    # told of each new step as it begins (the store's, for the log)
+    _on_step: Callable[[Job, str], None] | None = field(default=None, repr=False)
     _cancel: threading.Event = field(default_factory=threading.Event, repr=False)
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
@@ -52,13 +56,20 @@ class Job:
         """Say where the job is. Raises `Cancelled` if it was cancelled meanwhile."""
         if self._cancel.is_set():
             raise Cancelled()
+        began = False
         with self._lock:
             if step is not None:
+                began = not self.steps or self.steps[-1][0] != step
+                if began:
+                    self.steps.append((step, time.time()))
                 self.step = step
             if progress is not None:
                 self.progress = max(0.0, min(1.0, float(progress)))
             if message is not None:
                 self.message = message
+        # (outside the lock: the log may be slow, and must not hold up whoever asks how the job is doing)
+        if began and self._on_step is not None:
+            self._on_step(self, step)
 
     def add_notes(self, stem: str, notes: list, done: float) -> None:
         """Publish a stem's notes written so far (start, end, pitch, loudness each), and how far it is."""
@@ -106,20 +117,31 @@ def log_line(job: Job, what: str, now: float | None = None) -> str:
     return f"{clock}  {KINDS.get(job.kind, job.kind)}{name}{who}: {what}"
 
 
+def step_words(job: Job, now: float) -> str:
+    """How long each step of a job took, in the order they began: `reading the audio 0.4 s, finding the beats 3.1 s`.
+    A step the job came back to is counted once, with all its time. Nothing for a job that named no step."""
+    took: dict[str, float] = {}
+    for (name, began), (_, until) in zip(job.steps, [*job.steps[1:], ("", now)]):
+        took[name] = took.get(name, 0.0) + max(0.0, until - began)
+    return ", ".join(f"{name[:1].lower()}{name[1:]} {t:.1f} s" for name, t in took.items())
+
+
 def ended_words(job: Job, state: str, message: str, now: float) -> str:
-    """How a job ended, for the log: how long it worked (and how long it waited its turn first, when it did)."""
+    """How a job ended, for the log: how long it worked (and how long it waited its turn first, when it did), and how
+    long each of its steps took when it had more than one."""
     worked = now - (job.started if job.started is not None else now)
     waited = (job.started if job.started is not None else now) - job.created
     took = f"{worked:.1f} s" + (f" (after waiting {waited:.0f} s)" if waited >= 1 else "")
     if state == "done":
-        return f"done in {took}"
+        return f"done in {took}" + (f": {step_words(job, now)}" if len(job.steps) > 1 else "")
     if state == "cancelled":
         return f"cancelled after {took}" if job.started is not None else "cancelled before it started"
     return f"didn't work after {took}: {message}"
 
 
 class JobStore:
-    """`log`: where a line goes when a job arrives and when it ends (a worker prints them)."""
+    """`log`: where a line goes when a job arrives, at each step it begins, and when it ends (a worker prints
+    them)."""
 
     def __init__(self, log: Callable[[str], None] | None = None) -> None:
         self._jobs: dict[str, Job] = {}
@@ -143,6 +165,7 @@ class JobStore:
         subject: str = "",
     ) -> Job:
         job = Job(id=uuid.uuid4().hex[:12], kind=kind, params=params or {}, owner=owner, subject=subject)
+        job._on_step = self._say
         with self._lock:
             ahead = sum(1 for j in self._jobs.values() if j.state in ("queued", "running"))
             self._jobs[job.id] = job

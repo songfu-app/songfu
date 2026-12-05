@@ -3616,7 +3616,7 @@ checksum = "d55d956fa96f5ec02be2e13af0e20391a5aa83d6a074e3ad368959d0fab299ea"
 
 [[package]]
 name = "qrs-analysis"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "qrs-formats",
  "qrs-instrument",
@@ -3626,7 +3626,7 @@ dependencies = [
 
 [[package]]
 name = "qrs-app"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "anyhow",
  "chrono",
@@ -3659,7 +3659,7 @@ dependencies = [
 
 [[package]]
 name = "qrs-audio"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "asio-sys",
  "cpal",
@@ -3685,7 +3685,7 @@ dependencies = [
 
 [[package]]
 name = "qrs-cli"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "anyhow",
  "clap",
@@ -3702,7 +3702,7 @@ dependencies = [
 
 [[package]]
 name = "qrs-convert"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "eframe",
  "image",
@@ -3715,7 +3715,7 @@ dependencies = [
 
 [[package]]
 name = "qrs-engine"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "keyring",
  "serde",
@@ -3726,7 +3726,7 @@ dependencies = [
 
 [[package]]
 name = "qrs-feedforge"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "keyring",
  "qrs-formats",
@@ -3739,7 +3739,7 @@ dependencies = [
 
 [[package]]
 name = "qrs-formats"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "aes",
  "flate2",
@@ -3754,11 +3754,11 @@ dependencies = [
 
 [[package]]
 name = "qrs-instrument"
-version = "0.1.2"
+version = "0.1.3"
 
 [[package]]
 name = "qrs-library"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "chrono",
  "directories",
@@ -3771,14 +3771,14 @@ dependencies = [
 
 [[package]]
 name = "qrs-midi"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "midir",
 ]
 
 [[package]]
 name = "qrs-ui"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "egui",
  "harfrust",
