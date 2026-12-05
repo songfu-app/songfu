@@ -35,7 +35,11 @@ def steps() -> pipeline.Steps:
         beats = [round(0.5 * i, 3) for i in range(1, 33)]
         return beats, beats[::4]
 
-    return pipeline.Steps(decode=decode, separate=separate, detect_beats=detect)
+    def detect_chords(audio_file):
+        labels = ["N", "C:maj", "C:maj", "A:min7", "G:hdim7", "C:maj/3"]
+        return [{"start_time": float(i), "end_time": float(i + 1), "chord": c} for i, c in enumerate(labels)]
+
+    return pipeline.Steps(decode=decode, separate=separate, detect_beats=detect, detect_chords=detect_chords)
 
 
 @pytest.fixture

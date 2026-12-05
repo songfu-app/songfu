@@ -5,7 +5,8 @@ SongFu
 
 SongFu is a practice app for learning songs from your own recordings. It pulls
 a song apart into stems (vocals, guitar, bass, drums and the rest), finds the
-beats and chords, writes out your part as notation or tab, then listens to you
+beats and a first draft of the chords, writes out your part as notation or
+tab, then listens to you
 play and scores every bar. Loop a passage, slow it down without changing the
 pitch, mute your own instrument and play along.
 
@@ -28,8 +29,8 @@ to hear when the first Mac build is ready (then Windows and Linux), or
 ### What SongFu adds
 
 * **Any recording becomes a lesson.** Add an MP3, FLAC or WAV, or find a song
-  online, and the song engine makes stems, beats and downbeats, chords and a
-  first transcription of your part ([song engine](docs/GETTING-SONGS.md),
+  online, and the song engine makes stems, beats and downbeats, a draft of
+  the chords to check by ear, and a first transcription of your part ([song engine](docs/GETTING-SONGS.md),
   [transcription](docs/MUSCRIPTOR.md)).
 * **A worker on another computer.** Pair a machine with a strong GPU on your
   network with a one-time code, and songs are made there about 4 times faster.

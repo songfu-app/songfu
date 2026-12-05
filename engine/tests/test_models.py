@@ -38,7 +38,7 @@ def run(tmp_path, steps, options, name="Example Artist - A Song.mp3"):
 
 def test_every_step_has_one_default_and_it_allows_commercial_use():
     steps = {m["step"] for m in models.MODELS}
-    assert steps == {"stems", "beats", "notes"}
+    assert steps == {"stems", "beats", "chords", "notes"}
     for step in steps:
         defaults = [m for m in models.for_step(step) if m["default"]]
         assert len(defaults) == 1, step

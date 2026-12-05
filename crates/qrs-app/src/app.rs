@@ -379,6 +379,7 @@ impl QuickRs {
                     Err(e) => self.state.say_error(format!("Not added: {e}")),
                 },
                 Req::FindBeats { g } => self.find_beats(g),
+                Req::FindChords { g } => self.find_chords(g),
                 Req::WriteNotes { g } => self.write_notes(g),
                 Req::Setup => self.open_setup(),
                 Req::Room => self.open_room(),
@@ -502,6 +503,33 @@ impl QuickRs {
             ),
             Ok(_) => {
                 crate::enginejobs::find_beats(
+                    &self.state.config,
+                    std::path::Path::new(&e.path),
+                    &e.display_title(),
+                    self.state.ctx.clone(),
+                );
+            }
+            Err(_) => self
+                .state
+                .say("The song engine isn't running: start it in Settings \u{203a} Library"),
+        }
+    }
+
+    /// Find the chords of a song from its recording with the song engine: a harmony track is written into its pack
+    /// and drawn over the tab and the staff. A draft: chords from a chord chart laid on the song are never replaced.
+    fn find_chords(&mut self, g: usize) {
+        let e = self.state.song(g).clone();
+        if !e.is_feedpak() {
+            self.state
+                .say("Chords can be found for feedpak songs: convert this one first");
+            return;
+        }
+        match crate::enginejobs::health(&self.state.config) {
+            Ok(h) if !h.installed.iter().any(|m| m == "lv_chordia") => self.state.say(
+                "The song engine is running without its chord model: restart it in Settings \u{203a} Library",
+            ),
+            Ok(_) => {
+                crate::enginejobs::find_chords(
                     &self.state.config,
                     std::path::Path::new(&e.path),
                     &e.display_title(),

@@ -12,6 +12,9 @@ use serde_json::{Value, json};
 
 /// The `source` a harmony track written from a chord chart carries.
 pub const FROM_CHART: &str = "chord_chart";
+/// The `source` of a track the song engine found from the recording: a draft, which a chord chart laid on the song
+/// replaces (the chart is somebody's own reading of the song; the draft can be found again).
+pub const FROM_AUDIO: &str = "audio";
 /// The file a chart's harmony track is written to.
 pub const FILE: &str = "harmony.json";
 
@@ -185,11 +188,13 @@ fn write_manifest(pack: &std::path::Path, manifest: &Value) -> Result<(), String
         .map_err(|e| format!("couldn't write {}: {e}", pack.display()))
 }
 
-/// Who a song folder's harmony track is: none, the chart's (at this path), or the song's own.
+/// Who a song folder's harmony track is: none, the chart's (at this path), the song engine's draft from the
+/// recording (at this path), or the song's own.
 #[derive(Debug, PartialEq)]
 enum Whose {
     Free,
     Chart(String),
+    Draft(String),
     Song,
 }
 
@@ -206,11 +211,15 @@ fn whose(pack: &std::path::Path, manifest: &Value) -> Whose {
     if !path.exists() {
         return Whose::Free;
     }
-    let ours = std::fs::read(&path)
+    let source = std::fs::read(&path)
         .ok()
         .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
-        .is_some_and(|v| v.get("source").and_then(Value::as_str) == Some(FROM_CHART));
-    if ours { Whose::Chart(rel) } else { Whose::Song }
+        .and_then(|v| v.get("source").and_then(Value::as_str).map(str::to_string));
+    match source.as_deref() {
+        Some(FROM_CHART) => Whose::Chart(rel),
+        Some(FROM_AUDIO) => Whose::Draft(rel),
+        _ => Whose::Song,
+    }
 }
 
 /// What writing a chart's harmony track did.
@@ -223,19 +232,23 @@ pub enum Wrote {
 }
 
 /// Write a chart's harmony track `h` into the song folder `pack` and name it in the manifest (`harmony`). A track
-/// the song had of its own (not written by a chart) is kept, and nothing is written.
+/// the song had of its own (not written by a chart) is kept, and nothing is written. A draft the song engine found
+/// from the recording is replaced, and the manifest's note of what found it goes with it.
 pub fn write_chart_harmony(pack: &std::path::Path, h: &Harmony) -> Result<Wrote, String> {
     let mut manifest = read_manifest(pack)?;
     let rel = match whose(pack, &manifest) {
         Whose::Song => return Ok(Wrote::KeptTheSongs),
-        Whose::Chart(rel) => rel,
+        Whose::Chart(rel) | Whose::Draft(rel) => rel,
         Whose::Free => FILE.to_string(),
     };
+    let had_draft = manifest
+        .as_object_mut()
+        .is_some_and(|m| m.remove("harmony_detection").is_some());
     let mut h = h.clone();
     h.source = Some(FROM_CHART.into());
     let bytes = serde_json::to_vec_pretty(&h.to_json()).map_err(|e| e.to_string())?;
     std::fs::write(pack.join(&rel), bytes).map_err(|e| format!("couldn't write {}: {e}", pack.display()))?;
-    if manifest.get("harmony").and_then(Value::as_str) != Some(rel.as_str()) {
+    if had_draft || manifest.get("harmony").and_then(Value::as_str) != Some(rel.as_str()) {
         manifest["harmony"] = json!(rel);
         write_manifest(pack, &manifest)?;
     }
@@ -337,6 +350,33 @@ mod tests {
 
     fn manifest(p: &std::path::Path) -> Value {
         serde_norway::from_str(&std::fs::read_to_string(p.join("manifest.yaml")).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn a_chart_replaces_chords_found_from_the_recording_and_removing_it_leaves_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = pack(
+            dir.path(),
+            "harmony: harmony.json\nharmony_detection:\n  engine: lv-chordia\n",
+        );
+        let found =
+            json!({"version": 1, "source": FROM_AUDIO, "events": [{"t": 0.0, "root": "A", "quality": "m7"}]});
+        std::fs::write(p.join(FILE), serde_json::to_vec(&found).unwrap()).unwrap();
+        // the draft is not the chart's to remove
+        assert!(!remove_chart_harmony(&p).unwrap());
+        assert!(p.join(FILE).exists());
+        // a chart laid on the song takes the draft's place, and the note of what found it goes
+        assert_eq!(write_chart_harmony(&p, &made_up()).unwrap(), Wrote::Written);
+        let now: Value = serde_json::from_slice(&std::fs::read(p.join(FILE)).unwrap()).unwrap();
+        assert_eq!(now["source"], FROM_CHART);
+        assert_eq!(now["events"][0]["root"], "F");
+        let m = manifest(&p);
+        assert_eq!(m["harmony"], "harmony.json");
+        assert!(m.get("harmony_detection").is_none());
+        // the chart removed: no chord track (the draft is not brought back; it can be found again)
+        assert!(remove_chart_harmony(&p).unwrap());
+        assert!(!p.join(FILE).exists());
+        assert!(manifest(&p).get("harmony").is_none());
     }
 
     #[test]

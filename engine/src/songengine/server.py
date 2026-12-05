@@ -5,6 +5,7 @@
     POST   /v1/jobs              start a job: {"kind": "import", "source": path, "out_dir": path, "options": {...}}
                                               {"kind": "transcribe", "pack": path, "options": {"notes_model": ...}}
                                               {"kind": "beats", "pack": path}   {"kind": "beats_undo", "pack": path}
+                                              {"kind": "chords", "pack": path}
                                               {"kind": "tags", "pack": path, "source": path of an audio file}
                                               {"kind": "download", "url": a search result's address, "out_dir": path}
     POST   /v1/search            {"query": words, "site": "youtube" or "soundcloud", "limit": 10} -> results
@@ -117,6 +118,9 @@ class Engine:
         if kind == "beats":
             p = path("pack")
             return self.jobs.submit(kind, lambda j: pipeline.find_beats(j, p, options, self.steps), {"pack": p.name}, subject=p.name)
+        if kind == "chords":
+            p = path("pack")
+            return self.jobs.submit(kind, lambda j: pipeline.find_chords(j, p, options, self.steps), {"pack": p.name}, subject=p.name)
         if kind == "beats_undo":
             p = path("pack")
             return self.jobs.submit(kind, lambda j: pipeline.restore_beats(j, p), {"pack": p.name}, subject=p.name)
@@ -198,7 +202,9 @@ def make_handler(engine: Engine):
                         "name": "songengine",
                         "version": __version__,
                         "build": build(),
-                        "models": pipeline.models_installed(),
+                        # (the chord model is said only when it is there: an engine without it is whole, and an
+                        # app from before it would read "not installed" as a broken engine)
+                        "models": {k: v for k, v in pipeline.models_installed().items() if k != "lv_chordia" or v},
                         "busy": engine.jobs.busy(),
                         "worker": engine.worker is not None,
                         "online": online.installed() or engine.steps.search is not None,

@@ -1,4 +1,5 @@
-"""What a job does: import a song from an audio file, find the beats of a song that exists, put its own beats back.
+"""What a job does: import a song from an audio file, find the beats or the chords of a song that exists, put its
+own beats back.
 
 The models are behind `Steps`, so the tests (and a machine without the models) can run every path with stand-ins.
 """
@@ -15,7 +16,7 @@ from typing import Any, Callable
 
 import numpy as np
 
-from . import audio, beats, metadata, models, pack
+from . import audio, beats, chords, metadata, models, pack
 from .jobs import Cancelled, Job, JobError
 
 ORIGINAL_TIMELINE = "song_timeline.original.json"
@@ -33,6 +34,8 @@ class Steps:
     fetch: Callable[[str, dict], dict] | None = None
     # a notes model: (mono audio, sample rate, stem) -> notes (None: the model the job chose)
     notes: Callable[..., list] | None = None
+    # a chord recogniser: audio file -> [{start_time, end_time, chord}] (None: lv-chordia)
+    detect_chords: Callable[[Path], list] | None = None
 
     def separator(self):
         if self.separate is not None:
@@ -46,6 +49,11 @@ class Steps:
             return self.detect_beats
         return beats.detect
 
+    def chord_detector(self):
+        if self.detect_chords is not None:
+            return self.detect_chords
+        return chords.detect
+
 
 def models_installed() -> dict[str, bool]:
     import importlib.util
@@ -53,7 +61,7 @@ def models_installed() -> dict[str, bool]:
     return {
         name: importlib.util.find_spec(mod) is not None
         for name, mod in (("demucs", "demucs"), ("beat_this", "beat_this"), ("basic_pitch", "basic_pitch"))
-    } | {"yourmt3": _yourmt3_installed(), "muscriptor_server": True}
+    } | {"yourmt3": _yourmt3_installed(), "muscriptor_server": True, "lv_chordia": chords.installed()}
 
 
 def _yourmt3_installed() -> bool:
@@ -70,6 +78,27 @@ def _need(model: str, installed: dict[str, bool]) -> None:
         )
 
 
+CHORDS_EXTRA = "uv sync --extra models --extra notes --extra chords"
+
+
+def _chords_wanted(options: dict[str, Any], steps: Steps) -> tuple[bool, str | None]:
+    """(find the chords?, why not). A job that doesn't say gets them when the chord model is installed; one that
+    asks for them by name without it fails, with the command that installs it."""
+    asked = options.get("chords")
+    if asked is False:
+        return False, "not asked for"
+    if steps.detect_chords is not None or chords.installed():
+        return True, None
+    if asked is True:
+        raise JobError(f"This engine was installed without its chord model (lv-chordia). Install it with: {CHORDS_EXTRA}")
+    return False, f"the chord model isn't installed ({CHORDS_EXTRA})"
+
+
+def _chord_info(model: dict[str, Any]) -> dict[str, Any]:
+    used = models.used(model)
+    return {"engine": chords.ENGINE, "model": chords.MODEL, "version": chords.version(), "licence": used["licence"], "commercial_use": used["commercial_use"]}
+
+
 def import_song(job: Job, source: Path, out_dir: Path, options: dict[str, Any], steps: Steps) -> dict[str, Any]:
     """An audio file -> a feedpak folder in `out_dir` with stems, a beat grid, a preview clip and one play-along
     part. Built under a hidden name and renamed at the end; a cancel or a failure leaves nothing behind."""
@@ -82,6 +111,8 @@ def import_song(job: Job, source: Path, out_dir: Path, options: dict[str, Any], 
     agreed = options.get("noncommercial_ok")
     stem_model = models.choose("stems", options.get("stem_model"), agreed) if want_stems else None
     beat_model = models.choose("beats", options.get("beat_model"), agreed) if want_beats else None
+    want_chords, no_chords = _chords_wanted(options, steps)
+    chord_model = models.choose("chords", options.get("chord_model"), agreed) if want_chords else None
     # what the song is called: the file's own tags, its name for what they leave out, and anything the caller gave
     given = {k: options[k] for k in ("title", "artist", "album") if options.get(k)}
     looked_up = options.get("lookup") if isinstance(options.get("lookup"), dict) else None
@@ -148,6 +179,22 @@ def import_song(job: Job, source: Path, out_dir: Path, options: dict[str, Any], 
             times["beats_s"] = time.perf_counter() - t
             beat_info = {"engine": "beat_this", **models.used(beat_model), "beats": len(found), "bars": len(down), "beats_per_bar": per_bar}
 
+        harmony = None
+        if want_chords:
+            job.at("Finding the chords", 0.91)
+            t = time.perf_counter()
+            try:
+                harmony = chords.harmony(steps.chord_detector()(part / "stems" / "full.ogg"))
+            except Cancelled:
+                raise
+            except Exception as e:  # the song is still made: chords are a draft beside it, never a reason to lose it
+                if options.get("chords") is True:
+                    raise JobError(f"The chords couldn't be found: {str(e)[:200]}")
+                harmony, no_chords = None, f"the chord model failed: {str(e)[:200]}"
+            times["chords_s"] = time.perf_counter() - t
+            if harmony is not None and not any(e["root"] for e in harmony["events"]):
+                harmony, no_chords = None, "no chords were heard in this song"
+
         job.at("Finishing the song", 0.96)
         stem_list = [{"id": "full", "file": "stems/full.ogg", "default": not stems}]
         stem_list += [{"id": n, "file": f"stems/{n}.ogg", "name": n.capitalize(), "default": True} for n in stems]
@@ -169,6 +216,10 @@ def import_song(job: Job, source: Path, out_dir: Path, options: dict[str, Any], 
             man["stem_separation"] = {**separation, **models.used(stem_model)}
         if beat_info:
             man["beat_detection"] = {k: beat_info[k] for k in ("engine", "model", "licence", "commercial_use")}
+        if harmony is not None:
+            (part / chords.FILE).write_text(json.dumps(harmony, indent=1) + "\n")
+            man["harmony"] = chords.FILE
+            man["harmony_detection"] = _chord_info(chord_model)
         pack.write_text_files(part, man, timeline)
         job.at(progress=0.99)  # (the last place a cancel is noticed: after this the song exists)
         part.rename(dest)
@@ -187,6 +238,8 @@ def import_song(job: Job, source: Path, out_dir: Path, options: dict[str, Any], 
         "stems": list(stems),
         "stem_model": stem_model["id"] if stem_model else None,
         "beats": beat_info,
+        "chords": {"events": len(harmony["events"])} if harmony is not None else None,
+        "chords_left_out": None if harmony is not None else no_chords,
         "timings": {k: round(v, 2) for k, v in times.items()},
     }
 
@@ -236,6 +289,44 @@ def find_beats(job: Job, pack_path: Path, options: dict[str, Any], steps: Steps)
         "had_its_own": replaced is not None,
         "seconds": round(took, 2),
     }
+
+
+def find_chords(job: Job, pack_path: Path, options: dict[str, Any], steps: Steps) -> dict[str, Any]:
+    """Find the chords of a song that exists, from its whole mix, and write them into its pack as its harmony
+    track. Its stems, beats and parts are left as they are. A track written from a chord chart is never replaced:
+    those chords are somebody's own, and these are a draft."""
+    p = pack.Pack(Path(pack_path))
+    had = p.manifest.get("harmony")
+    if isinstance(had, str) and had and p.has(had):
+        try:
+            source = json.loads(p.read(had)).get("source")
+        except (ValueError, AttributeError):
+            source = None
+        if source == chords.FROM_CHART:
+            raise JobError("This song's chords come from its chord chart, so they were left as they are. Remove the chart to find them from the recording.")
+        if source != chords.FROM_AUDIO and not options.get("replace"):
+            raise JobError("This song came with its own chords, so they were left as they are")
+    model = models.choose("chords", options.get("chord_model"), options.get("noncommercial_ok"))
+    if steps.detect_chords is None and not chords.installed():
+        raise JobError(f"This engine was installed without its chord model (lv-chordia). Install it with: {CHORDS_EXTRA}")
+    job.at("Reading the song", 0.05)
+    rel = p.full_audio()
+    with tempfile.TemporaryDirectory(prefix="songengine-chords-") as tmp:
+        audio_file = p.extract(rel, Path(tmp)) if p.zipped else p.path / rel
+        job.at("Finding the chords", 0.2)
+        t = time.perf_counter()
+        harmony = chords.harmony(steps.chord_detector()(audio_file))
+        took = time.perf_counter() - t
+    found = [e for e in harmony["events"] if e["root"]]
+    if not found:
+        raise JobError("No chords were heard in this song, so it was left as it is")
+    job.at("Writing the chords into the song", 0.9)
+    p.manifest["harmony"] = chords.FILE
+    p.manifest["harmony_detection"] = _chord_info(model)
+    remove = (had,) if isinstance(had, str) and had and had != chords.FILE and p.has(had) else ()
+    p.update({chords.FILE: (json.dumps(harmony, indent=1) + "\n").encode()}, remove)
+    job.at(message=f"Found {len(found)} chord changes")
+    return {"pack": str(p.path), "events": len(harmony["events"]), "chords": len(found), "seconds": round(took, 2)}
 
 
 def restore_beats(job: Job, pack_path: Path) -> dict[str, Any]:
@@ -289,4 +380,4 @@ def read_tags_into(job: Job, pack_path: Path, source: Path) -> dict[str, Any]:
     return {"pack": str(p.path), "changed": changed, "cover": bool(cover)}
 
 
-__all__ = ["Steps", "import_song", "find_beats", "restore_beats", "read_tags_into", "models_installed", "Cancelled"]
+__all__ = ["Steps", "import_song", "find_beats", "find_chords", "restore_beats", "read_tags_into", "models_installed", "Cancelled"]

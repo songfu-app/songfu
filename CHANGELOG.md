@@ -18,6 +18,11 @@ everything SongFu adds to it.
   "Which sound do you hear?" now does what it says. The sustain pedal works.
   The keys sound on the grand piano when it is here, else on the sound set's
   piano.
+- Chords from the recording. A song you add gets a draft of its chords, drawn
+  over the tab and the staff, and *Chords* at the foot of the library finds
+  them for a song you already have. They are a draft to check by ear: a
+  chord chart you lay on the song takes their place
+  ([how](docs/GETTING-SONGS.md#chords-from-the-recording)).
 
 ## 0.1.3
 

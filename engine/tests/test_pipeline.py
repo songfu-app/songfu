@@ -139,3 +139,128 @@ def test_beats_are_found_for_a_song_and_its_own_can_be_put_back(tmp_path, steps,
     # and there is nothing to undo twice
     twice = wait(store.submit("beats_undo", lambda j: pipeline.restore_beats(j, p)))
     assert twice.state == "failed" and "nothing to put back" in twice.message
+
+
+def harmony_of(p):
+    return json.loads(pack.Pack(p).read("harmony.json"))
+
+
+def test_a_new_song_gets_its_chords(tmp_path, steps):
+    src = tmp_path / "A - Chords.mp3"
+    src.write_bytes(b"x")
+    job = wait(JobStore().submit("import", lambda j: pipeline.import_song(j, src, tmp_path / "s", {}, steps)))
+    assert job.state == "done", job.message
+    dest = tmp_path / "s" / "A - Chords.feedpak"
+    man = yaml.safe_load((dest / "manifest.yaml").read_text())
+    assert man["harmony"] == "harmony.json"
+    assert man["harmony_detection"]["engine"] == "lv-chordia" and man["harmony_detection"]["licence"] == "MIT"
+    assert man["harmony_detection"]["commercial_use"] is True
+    doc = harmony_of(dest)
+    assert doc["source"] == "audio"
+    assert [(e["t"], e["root"], e.get("quality"), e.get("bass")) for e in doc["events"]] == [
+        (0.0, None, None, None),
+        (1.0, "C", "maj", None),
+        (3.0, "A", "m7", None),
+        (4.0, "G", "m7b5", None),
+        (5.0, "C", "maj", "E"),
+    ]
+    assert job.result["chords"] == {"events": 5} and job.result["chords_left_out"] is None
+
+
+def test_a_song_is_still_made_without_the_chord_model(tmp_path, steps, monkeypatch):
+    steps.detect_chords = None
+    monkeypatch.setattr(pipeline.chords, "installed", lambda: False)
+    src = tmp_path / "A - Plain.mp3"
+    src.write_bytes(b"x")
+    job = wait(JobStore().submit("import", lambda j: pipeline.import_song(j, src, tmp_path / "s", {}, steps)))
+    assert job.state == "done", job.message
+    dest = tmp_path / "s" / "A - Plain.feedpak"
+    man = yaml.safe_load((dest / "manifest.yaml").read_text())
+    assert "harmony" not in man and not (dest / "harmony.json").exists()
+    assert (dest / "song_timeline.json").exists() and (dest / "stems" / "bass.ogg").exists()
+    assert job.result["chords"] is None and "isn't installed" in job.result["chords_left_out"]
+    assert "--extra chords" in job.result["chords_left_out"]
+
+    # asked for by name: the job fails with the command that installs the model, and nothing is left
+    asked = wait(JobStore().submit("import", lambda j: pipeline.import_song(j, src, tmp_path / "t", {"chords": True}, steps)))
+    assert asked.state == "failed" and "--extra chords" in asked.message
+    assert not (tmp_path / "t").exists() or not list((tmp_path / "t").iterdir())
+
+
+def test_chords_can_be_left_out_and_a_failing_model_does_not_lose_the_song(tmp_path, steps):
+    src = tmp_path / "A - Song.mp3"
+    src.write_bytes(b"x")
+    job = wait(JobStore().submit("import", lambda j: pipeline.import_song(j, src, tmp_path / "s", {"chords": False}, steps)))
+    assert job.state == "done" and job.result["chords_left_out"] == "not asked for"
+    assert not (tmp_path / "s" / "A - Song.feedpak" / "harmony.json").exists()
+
+    def broken(_audio):
+        raise RuntimeError("the model fell over")
+
+    steps.detect_chords = broken
+    job = wait(JobStore().submit("import", lambda j: pipeline.import_song(j, src, tmp_path / "u", {}, steps)))
+    assert job.state == "done", job.message
+    assert "fell over" in job.result["chords_left_out"]
+    assert (tmp_path / "u" / "A - Song.feedpak" / "song_timeline.json").exists()
+    strict = wait(JobStore().submit("import", lambda j: pipeline.import_song(j, src, tmp_path / "v", {"chords": True}, steps)))
+    assert strict.state == "failed" and "fell over" in strict.message
+
+    steps.detect_chords = lambda _a: [{"start_time": 0.0, "end_time": 4.0, "chord": "N"}]
+    job = wait(JobStore().submit("import", lambda j: pipeline.import_song(j, src, tmp_path / "w", {}, steps)))
+    assert job.state == "done" and "no chords were heard" in job.result["chords_left_out"]
+
+
+def zipped_copy(p, tmp_path):
+    z = tmp_path / "song.feedpak"
+    with zipfile.ZipFile(z, "w") as zf:
+        for f in p.rglob("*"):
+            if f.is_file():
+                zf.write(f, f.relative_to(p).as_posix())
+    return z
+
+
+@pytest.mark.parametrize("zipped", [False, True])
+def test_chords_are_found_for_a_song_that_exists(tmp_path, steps, zipped):
+    p = folder_pack(tmp_path, True)
+    if zipped:
+        p = zipped_copy(p, tmp_path)
+    before = {n: pack.Pack(p).read(n) for n in ("song_timeline.json", "stems/full.ogg", "arrangements/playalong.json")}
+    store = JobStore()
+    job = wait(store.submit("chords", lambda j: pipeline.find_chords(j, p, {}, steps)))
+    assert job.state == "done", job.message
+    assert job.result["chords"] == 4 and job.result["events"] == 5
+    after = pack.Pack(p)
+    assert after.manifest["harmony"] == "harmony.json" and after.manifest["harmony_detection"]["engine"] == "lv-chordia"
+    assert harmony_of(p)["source"] == "audio"
+    assert {n: after.read(n) for n in before} == before, "stems, beats and parts are untouched"
+    # found again: its own earlier draft may be replaced
+    steps.detect_chords = lambda _a: [{"start_time": 0.0, "end_time": 4.0, "chord": "D:min"}]
+    again = wait(store.submit("chords", lambda j: pipeline.find_chords(j, p, {}, steps)))
+    assert again.state == "done", again.message
+    assert [e["root"] for e in harmony_of(p)["events"]] == ["D"]
+
+
+@pytest.mark.parametrize("source, words", [("chord_chart", "chord chart"), (None, "its own chords")])
+def test_chords_from_a_chart_or_the_songs_own_are_never_replaced(tmp_path, steps, source, words):
+    p = folder_pack(tmp_path, False)
+    doc = {"version": 1, "events": [{"t": 0.0, "root": "F", "quality": "7"}]}
+    if source:
+        doc["source"] = source
+    (p / "harmony.json").write_text(json.dumps(doc))
+    man = yaml.safe_load((p / "manifest.yaml").read_text())
+    man["harmony"] = "harmony.json"
+    (p / "manifest.yaml").write_text(yaml.safe_dump(man, sort_keys=False))
+    before = (p / "harmony.json").read_bytes()
+    job = wait(JobStore().submit("chords", lambda j: pipeline.find_chords(j, p, {}, steps)))
+    assert job.state == "failed" and words in job.message
+    assert (p / "harmony.json").read_bytes() == before
+    assert "harmony_detection" not in yaml.safe_load((p / "manifest.yaml").read_text())
+
+
+def test_finding_chords_without_the_model_says_how_to_install_it(tmp_path, steps, monkeypatch):
+    steps.detect_chords = None
+    monkeypatch.setattr(pipeline.chords, "installed", lambda: False)
+    p = folder_pack(tmp_path, False)
+    job = wait(JobStore().submit("chords", lambda j: pipeline.find_chords(j, p, {}, steps)))
+    assert job.state == "failed" and "--extra chords" in job.message
+    assert not (p / "harmony.json").exists()
