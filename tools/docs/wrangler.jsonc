@@ -6,7 +6,7 @@
   "assets": {
     "directory": "../../site",
     "not_found_handling": "404-page"
-  }
-  // The custom domain, added once the first deploy has been looked at on workers.dev:
-  // "routes": [{ "pattern": "docs.songfu.app", "custom_domain": true }]
+  },
+  // docs.songfu.app: Cloudflare attaches the domain and makes its DNS record on deploy (songfu.app is on this account)
+  "routes": [{ "pattern": "docs.songfu.app", "custom_domain": true }]
 }

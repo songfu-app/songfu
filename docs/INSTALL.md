@@ -16,10 +16,10 @@ operating systems will warn you the first time. This page says what to click.
 You need Windows 10 or 11, 64-bit.
 
 1. Open the [latest release](https://songfu.app/download).
-2. Under *Assets*, click `SongFu-0.3.0-windows-x64.zip`. Not *Source code*.
+2. Under *Assets*, click `SongFu-<version>-windows-x64.zip`. Not *Source code*.
 3. In your Downloads folder, right-click the zip, choose *Extract All...*, then
    *Extract*.
-4. Open the `SongFu-0.3.0` folder that appears. This is the SongFu folder.
+4. Open the `SongFu-<version>` folder that appears. This is the SongFu folder.
    You can move it anywhere you can write to, such as your Documents folder.
    Avoid `C:\Program Files`: SongFu can't update itself there.
 5. Double-click `songfu.exe`.
@@ -68,40 +68,25 @@ On a Mac, the app's key hints show ⌘, and the keys written Ctrl in these docs 
 `Cmd+R`).
 
 1. Open the [latest release](https://songfu.app/download)
-   and download `SongFu-0.3.0-macos-universal.dmg`. (The
-   `SongFu-0.3.0-macos-universal.zip` holds the same app.)
+   and download `SongFu-<version>-macos-universal.dmg`. (The
+   `SongFu-<version>-macos-universal.zip` holds the same app.)
 2. Open the .dmg and drag SongFu to Applications.
 3. Open SongFu from Applications.
 
-The app is signed ad hoc but not notarised with Apple (that needs a paid
-developer account), so macOS refuses it the first time with "SongFu cannot be
-opened because Apple cannot check it for malicious software" (or "...is
-damaged", on some versions). To open it anyway:
-
-* macOS 15 (Sequoia) and later: click *Done*, open *System Settings* >
-  *Privacy & Security*, scroll down to the message about SongFu, click
-  *Open Anyway*, and confirm with your password.
-* macOS 14 and earlier: in Finder, Control-click (or right-click) SongFu in
-  Applications, choose *Open*, then *Open* again in the dialog.
-
-If macOS says the app is damaged, the download's quarantine flag is the
-problem, not the file. In Terminal:
-
-```
-xattr -dr com.apple.quarantine /Applications/quickRS.app
-```
+The app is signed with SongFu's Developer ID and notarised by Apple, so it
+opens like any other app you download. macOS asks once whether you want to
+open an app from the internet: click *Open*.
 
 The first time SongFu opens your guitar input, macOS asks whether SongFu may
 use the microphone. Say yes. Every audio input counts as a microphone to macOS,
 including a Real Tone Cable or an interface. If you said no, turn it on in
-*System Settings* > *Privacy & Security* > *Microphone*. Because the app is
-signed ad hoc, macOS may ask again after an update.
+*System Settings* > *Privacy & Security* > *Microphone*.
 
 On a Mac there is no ASIO; SongFu uses Core Audio, which has low latency on
 its own.
 
 The command-line tools are inside the app:
-`/Applications/quickRS.app/Contents/MacOS/quickrs-cli`, and the converter
+`/Applications/SongFu.app/Contents/MacOS/quickrs-cli`, and the converter
 window is `quickrs-convert` in the same folder.
 
 
@@ -156,7 +141,7 @@ updater) keeps them.
 | | Folder |
 | --- | --- |
 | Windows | `%APPDATA%\quickRS\data` (paste it into File Explorer's address bar) |
-| macOS | `~/Library/Application Support/quickRS` |
+| macOS | `~/Library/Application Support/quickRS` (quickRS's name, so settings carry over from it) |
 | Portable | the program's own folder, or a `quickRS Data` folder next to it (on a Mac, next to SongFu.app), if it has a `config.json` or `userdata.json` |
 
 In it: `config.json` (settings and song folders), `userdata.json` (scores,

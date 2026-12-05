@@ -59,8 +59,8 @@ README-macOS.txt). Notarizing needs a paid Apple developer account and isn't don
 ## Install your build
 
 ```sh
-ditto dist/mac/quickRS.app /Applications/quickRS.app
-open /Applications/quickRS.app
+ditto dist/mac/SongFu.app /Applications/SongFu.app
+open /Applications/SongFu.app
 ```
 
 Allow the microphone when asked: macOS needs it for any audio input, interfaces included. Each ad-hoc build is a
@@ -70,8 +70,8 @@ new app to macOS's privacy settings; if a rebuilt app hears nothing, reset its p
 tccutil reset Microphone app.songfu.SongFu
 ```
 
-Settings and keys are in `~/Library/Application Support/quickRS/`. Rename that folder to see the first-start
-welcome and guitar setup again.
+Settings and keys are in `~/Library/Application Support/quickRS/` (the folder keeps quickRS's name, so settings
+carry over from quickRS). Rename that folder to see the first-start welcome and guitar setup again.
 
 ## Automatic builds
 
