@@ -103,3 +103,19 @@ input {
 .md-typeset code {
   overflow-wrap: anywhere;
 }
+
+/* The header's link back to songfu.app (tools/docs/overrides/partials/header.html), lettered like the site's own
+   header links. */
+.md-header__button.songfu-home {
+  font-weight: 700;
+  font-size: .72rem;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: var(--md-primary-bg-color);
+  opacity: 1;
+  margin-inline: .4rem;
+}
+.md-header__button.songfu-home:hover { text-decoration: underline; }
+/* Phones: the header keeps its title; songfu.app is in the menu (the nav's last entry) and the footer. */
+@media screen and (max-width: 30em) { .md-header__button.songfu-home { display: none; } }
