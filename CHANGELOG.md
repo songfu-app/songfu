@@ -23,6 +23,9 @@ everything SongFu adds to it.
   them for a song you already have. They are a draft to check by ear: a
   chord chart you lay on the song takes their place
   ([how](docs/GETTING-SONGS.md#chords-from-the-recording)).
+- SongFu looks for a newer version each time it starts, and again when you
+  come back to Home if the last look was an hour ago or more, so a new
+  release is offered on Home without a visit to Settings > About.
 
 ## 0.1.3
 

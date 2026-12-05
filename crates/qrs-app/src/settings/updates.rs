@@ -92,7 +92,7 @@ impl SettingsView {
             y,
             wd,
             "Check for updates on start",
-            "at most once a day, from songfu.app",
+            "and back on Home (at most once an hour), from songfu.app",
             st.config.bool(update::KEY_CHECK, true),
             &format!("toggle:{}", update::KEY_CHECK),
             "md",

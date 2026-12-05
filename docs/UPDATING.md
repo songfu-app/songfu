@@ -72,8 +72,8 @@ for everything that's new.
 
 ### From 0.3.0 on: the updater
 
-When SongFu starts, it asks GitHub for the latest SongFu release, at most
-once a day. If there is a newer version, a notice appears at the bottom left of
+Each time SongFu starts, it asks songfu.app for the latest SongFu release, and
+again when you come back to Home if the last check was an hour ago or more. If there is a newer version, a notice appears at the bottom left of
 Home, the library and Settings (never over a song you're playing), with:
 
 * *Update now*: downloads the new version and installs it.
