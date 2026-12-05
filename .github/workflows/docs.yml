@@ -1,7 +1,8 @@
 # The docs site, https://docs.songfu.app: MkDocs builds it from docs/ (see mkdocs.yml).
 # build: on pull requests and pushes that touch the guides, their pictures or the site's own files.
 #        The hook tests, then a strict build: a dead link, a dead anchor or a missing picture fails it.
-# deploy: on a push to main only, after build, and only once the repo variable DOCS_DEPLOY is "true"
+# deploy: on a push to main, or a run started by hand on main (Actions > docs > Run workflow), after build,
+#         and only once the repo variable DOCS_DEPLOY is "true"
 #         (set it when the CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID secrets are in place).
 name: docs
 
@@ -59,7 +60,7 @@ jobs:
   deploy:
     name: deploy to docs.songfu.app
     needs: build
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.DOCS_DEPLOY == 'true'
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && vars.DOCS_DEPLOY == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
