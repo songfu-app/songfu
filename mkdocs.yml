@@ -1,0 +1,93 @@
+# The SongFu docs site, https://docs.songfu.app. Built from the guides in docs/ as they are.
+#
+#   uv run --with-requirements tools/docs/requirements.txt mkdocs serve
+#   uv run --with-requirements tools/docs/requirements.txt mkdocs build --strict
+#
+# No repo_url on purpose: with one, the theme asks api.github.com for the star count from the
+# reader's browser, and the docs make no request to anyone but themselves.
+
+site_name: SongFu docs
+site_description: How to install SongFu, get your songs in, set up your sound and play.
+site_url: https://docs.songfu.app/
+copyright: SongFu is MIT licensed. The guides are in the app's repository on GitHub.
+docs_dir: docs
+edit_uri: https://github.com/songfu-app/songfu/blob/main/docs/
+
+# Pictures from screenshots/, README links and lower-case addresses: see the file.
+hooks:
+  - tools/docs/hooks.py
+
+theme:
+  name: material
+  language: en
+  font: false  # our own fonts, from the site itself (docs/stylesheets/songfu.css); nothing from Google
+  logo: assets/songfu-mark-paper.svg
+  favicon: assets/favicon.png
+  icon:
+    edit: material/file-document-outline
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-night
+        name: Dark
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-sunny
+        name: Light
+  features:
+    - navigation.sections
+    - navigation.top
+    - navigation.footer
+    - toc.follow
+    - search.highlight
+    - content.action.edit
+
+extra_css:
+  - stylesheets/songfu.css
+
+extra:
+  generator: false
+  social:
+    - icon: fontawesome/brands/github
+      link: https://github.com/songfu-app/songfu
+      name: SongFu on GitHub
+    - icon: material/web
+      link: https://songfu.app
+      name: songfu.app
+
+plugins:
+  - search
+
+markdown_extensions:
+  - toc:
+      permalink: true
+  - tables
+  - fenced_code
+
+# Every one of these is a warning, and `mkdocs build --strict` fails on a warning.
+validation:
+  omitted_files: warn
+  absolute_links: warn
+  unrecognized_links: warn
+  anchors: warn
+
+nav:
+  - Home: index.md
+  - User guide:
+      - Installing: INSTALL.md
+      - Audio setup: AUDIO-SETUP.md
+      - Getting your songs in: GETTING-SONGS.md
+      - Playing: PLAYING.md
+      - Transcription: MUSCRIPTOR.md
+      - FeedForge: FEEDFORGE.md
+      - Updating: UPDATING.md
+      - Troubleshooting: TROUBLESHOOTING.md
+  - For developers:
+      - Building on macOS: BUILDING-macOS.md
+      - Releasing: RELEASING.md

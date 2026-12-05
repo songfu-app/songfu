@@ -1,0 +1,105 @@
+/* The SongFu look on the docs site: the landing page's colours and its two faces, served from here.
+   Archivo and Sofia Sans are under the SIL Open Font Licence (docs/assets/fonts/OFL-*.txt). */
+
+@font-face {
+  font-family: "Archivo SF";
+  src: url("../assets/fonts/archivo-x.woff2") format("woff2");
+  font-weight: 500 900;
+  font-stretch: 100% 125%;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Sofia Sans";
+  src: url("../assets/fonts/sofia-sans.woff2") format("woff2");
+  font-weight: 1 1000;
+  font-display: swap;
+}
+
+:root {
+  --songfu-blue: #2135D9;
+  --songfu-blue-deep: #1A2BB3;
+  --songfu-blue-pale: #A9B6FF;
+  --songfu-paper: #F3EEE6;
+  --songfu-shell: #16151A;
+  --songfu-rec: #FF4A1C;
+
+  --md-text-font: "Sofia Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --md-code-font: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+}
+
+/* Light: ink on paper, the blue for the header and links. */
+[data-md-color-scheme="default"] {
+  --md-primary-fg-color: var(--songfu-blue);
+  --md-primary-fg-color--light: var(--songfu-blue-pale);
+  --md-primary-fg-color--dark: var(--songfu-blue-deep);
+  --md-primary-bg-color: var(--songfu-paper);
+  --md-primary-bg-color--light: #D6DBFF;
+  --md-accent-fg-color: #C7340F; /* record red, darkened to read on paper */
+  --md-default-bg-color: var(--songfu-paper);
+  --md-default-fg-color: var(--songfu-shell);
+  --md-typeset-a-color: var(--songfu-blue);
+  --md-code-bg-color: #E9E2D6;
+  --md-code-fg-color: var(--songfu-shell);
+}
+
+/* Dark: paper on the shell colour, the pale blue for links. */
+[data-md-color-scheme="slate"] {
+  --md-primary-fg-color: var(--songfu-blue);
+  --md-primary-fg-color--light: var(--songfu-blue-pale);
+  --md-primary-fg-color--dark: var(--songfu-blue-deep);
+  --md-primary-bg-color: var(--songfu-paper);
+  --md-primary-bg-color--light: #D6DBFF;
+  --md-accent-fg-color: var(--songfu-rec);
+  --md-default-bg-color: var(--songfu-shell);
+  --md-default-fg-color: var(--songfu-paper);
+  --md-default-fg-color--light: #C9C3B8;
+  --md-typeset-color: var(--songfu-paper);
+  --md-typeset-a-color: var(--songfu-blue-pale);
+  --md-code-bg-color: #24232B;
+  --md-code-fg-color: var(--songfu-paper);
+}
+
+body,
+input {
+  font-family: var(--md-text-font);
+}
+
+.md-typeset {
+  font-size: 0.82rem;
+  line-height: 1.6;
+}
+
+.md-typeset h1,
+.md-typeset h2,
+.md-typeset h3,
+.md-header__title {
+  font-family: "Archivo SF", system-ui, sans-serif;
+  font-stretch: 112%;
+  letter-spacing: 0;
+}
+
+.md-typeset h1,
+.md-typeset h2 {
+  font-weight: 800;
+  color: inherit;
+}
+
+.md-typeset h3 {
+  font-weight: 700;
+}
+
+/* The guides' screenshots are wide app windows: let them fill the column, with a quiet edge. */
+.md-typeset img {
+  border-radius: 6px;
+  box-shadow: 0 0 0 1px rgb(22 21 26 / 12%);
+}
+
+/* Wide tables scroll inside themselves on a phone; the page never does. */
+.md-typeset__table {
+  max-width: 100%;
+}
+
+.md-typeset code {
+  overflow-wrap: anywhere;
+}

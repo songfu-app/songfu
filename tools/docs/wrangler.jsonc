@@ -1,0 +1,12 @@
+{
+  // The docs site as a Cloudflare Worker with static assets only: no code, just the folder MkDocs builds.
+  // Deployed by .github/workflows/docs.yml on a push to main.
+  "name": "songfu-docs",
+  "compatibility_date": "2026-11-01",
+  "assets": {
+    "directory": "../../site",
+    "not_found_handling": "404-page"
+  }
+  // The custom domain, added once the first deploy has been looked at on workers.dev:
+  // "routes": [{ "pattern": "docs.songfu.app", "custom_domain": true }]
+}
