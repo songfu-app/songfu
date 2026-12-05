@@ -35,8 +35,8 @@ pub const RELEASES_PAGE: &str = "https://songfu.app/download";
 /// The name on the window, the messages and the release files.
 pub const PRODUCT: &str = "SongFu";
 pub const SUMS_NAME: &str = "SHA256SUMS.txt";
-/// Automatic checks at most this often.
-const CHECK_EVERY_S: u64 = 24 * 3600;
+/// Back on Home: a check when the last automatic one is at least this old (each start checks).
+const HOME_EVERY: std::time::Duration = std::time::Duration::from_secs(3600);
 /// No asset is bigger than this (a guard against a runaway download).
 const MAX_DOWNLOAD: u64 = 512 * 1024 * 1024;
 /// The staging folder in the install folder.
@@ -45,7 +45,7 @@ const STAGING: &str = ".update";
 const LEFTOVERS: &str = "leftovers.txt";
 
 // -- config.json keys (new keys; the Python app ignores them) --------------------------------------------------------
-/// Check on start (bool, default true).
+/// Check on start and back on Home (bool, default true).
 pub const KEY_CHECK: &str = "update_check";
 /// When the last automatic check ran (epoch seconds).
 pub const KEY_LAST: &str = "update_last_check";
@@ -805,6 +805,10 @@ pub struct Updater {
     pub manual: bool,
     /// The release being installed (Update now).
     pub installing: Option<Release>,
+    /// Automatic checks happen (real devices only: not the test and screenshot modes).
+    pub auto: bool,
+    /// When the last automatic check started (this run).
+    last_auto: Option<std::time::Instant>,
 }
 
 impl Updater {
@@ -815,6 +819,8 @@ impl Updater {
             later: false,
             manual: false,
             installing: None,
+            auto: false,
+            last_auto: None,
         }
     }
 
@@ -831,17 +837,34 @@ impl Updater {
         }
     }
 
-    /// The check on start: when it's on and the last one was a day ago or more.
+    /// The check on start: every start, when it's on (so a release is offered on Home without a visit to
+    /// Settings > About).
     pub fn auto_check(&mut self, config: &mut Config) {
+        self.auto = true;
         if !config.bool(KEY_CHECK, true) {
             return;
         }
-        let now = now_s();
-        let last = config.f64(KEY_LAST, 0.0) as u64;
-        if now.saturating_sub(last) < CHECK_EVERY_S {
+        self.start_auto(config);
+    }
+
+    /// Back on Home (from a song, Settings or another page): a check when it's on and the last automatic one
+    /// is an hour old or more. Not while a newer version is already offered or an update is going.
+    pub fn home_check(&mut self, config: &mut Config) {
+        if !self.auto || !config.bool(KEY_CHECK, true) {
             return;
         }
-        config.set(KEY_LAST, now);
+        if self.last_auto.is_some_and(|t| t.elapsed() < HOME_EVERY) {
+            return;
+        }
+        if matches!(self.phase(), Phase::Available(_)) || self.phase().busy() || self.installing.is_some() {
+            return;
+        }
+        self.start_auto(config);
+    }
+
+    fn start_auto(&mut self, config: &mut Config) {
+        self.last_auto = Some(std::time::Instant::now());
+        config.set(KEY_LAST, now_s());
         let _ = config.save();
         self.check(false);
     }
@@ -1159,6 +1182,49 @@ mod tests {
         assert!(u.contains(&url_encode(&Version::current().to_string())));
         assert!(!u.contains(' ') && !u.contains('\n'), "{u}");
         assert_eq!(url_encode("a b/c\n"), "a%20b%2Fc%0A");
+    }
+
+    fn home_cfg(name: &str, json: &str) -> Config {
+        let dir = std::env::temp_dir().join(format!("qrs-update-home-{}-{name}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let p = dir.join("config.json");
+        std::fs::write(&p, json).unwrap();
+        Config::load(&p)
+    }
+
+    /// Back on Home asks nothing in the test and screenshot modes (no start check ran), nor with checks off.
+    #[test]
+    fn home_checks_only_when_automatic_checks_run() {
+        let mut c = home_cfg("modes", "{}");
+        let mut u = Updater::new(None);
+        u.home_check(&mut c);
+        assert_eq!(u.phase(), Phase::Idle);
+        let mut off = home_cfg("off", r#"{"update_check": false}"#);
+        u.auto_check(&mut off);
+        u.home_check(&mut off);
+        assert_eq!(u.phase(), Phase::Idle);
+        assert!(off.get(KEY_LAST).is_none());
+    }
+
+    /// Back on Home within the hour of the last automatic check asks nothing again, nor while a release is offered.
+    #[test]
+    fn home_checks_at_most_hourly_and_not_over_an_offer() {
+        let mut c = home_cfg("hourly", "{}");
+        let mut u = Updater::new(None);
+        u.auto = true;
+        u.last_auto = Some(std::time::Instant::now());
+        u.home_check(&mut c);
+        assert_eq!(u.phase(), Phase::Idle);
+        u.last_auto = None;
+        let rel = Release {
+            version: Version::parse("99.0.0").unwrap(),
+            page: String::new(),
+            assets: Vec::new(),
+        };
+        Updater::set(&u.phase, &None, Phase::Available(rel.clone()));
+        u.home_check(&mut c);
+        assert_eq!(u.phase(), Phase::Available(rel));
+        assert!(c.get(KEY_LAST).is_none());
     }
     use std::io::Write;
 

@@ -174,6 +174,8 @@ pub struct QuickRs {
     /// The library page under its dialogs, for glass dialogs (dark themes, round 3 look).
     dlg_backdrop: Backdrop,
     devstatus: DevStatus,
+    /// Home was the page last frame (coming back to it checks for a newer version).
+    was_home: bool,
     /// The guitar input last seen and its tone (each input keeps its own tone, D26).
     board_input: Option<(String, String)>,
     notewidget: NoteWidget,
@@ -274,6 +276,7 @@ impl QuickRs {
             backdrop: Backdrop::default(),
             dlg_backdrop: Backdrop::default(),
             devstatus: DevStatus::default(),
+            was_home: false,
             awake: Default::default(),
             lag_jumps_logged: (0, std::time::Instant::now()),
             board_input: None,
@@ -2075,6 +2078,19 @@ impl eframe::App for QuickRs {
                     None => rect,
                 };
                 crate::recording::saved_notice(ui, &mut self.state, area, gap);
+                // back on Home (from a song, Settings or another page): ask again for a newer version, at most
+                // hourly (the start's own check counts)
+                let home = self.lib.view == View::Home
+                    && self.loading.is_none()
+                    && self.player.is_none()
+                    && self.settings.is_none()
+                    && self.room.is_none()
+                    && self.shots.is_none()
+                    && self.setup.is_none();
+                if home && !self.was_home {
+                    self.state.updater.home_check(&mut self.state.config);
+                }
+                self.was_home = home;
                 // a newer version (P20.1): its notice, not over a song
                 if self.loading.is_none()
                     && self.player.is_none()
