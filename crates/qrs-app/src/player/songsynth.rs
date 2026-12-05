@@ -53,6 +53,23 @@ struct Key {
     set: Option<std::path::PathBuf>,
 }
 
+/// What a part really plays with: its sound and the sound set file that has it. The grand piano plays from its
+/// own set when that is on the computer, else as the main set's piano; a General MIDI sound needs the main set;
+/// with no set to play from, the plucked string plays.
+fn played_with(
+    sound: Sound,
+    set: Option<&std::path::Path>,
+    grand: Option<&std::path::Path>,
+) -> (Sound, Option<std::path::PathBuf>) {
+    match (sound, set, grand) {
+        (Sound::Pluck, _, _) => (Sound::Pluck, None),
+        (Sound::Grand, _, Some(g)) => (Sound::Grand, Some(g.to_path_buf())),
+        (Sound::Grand, Some(s), None) => (Sound::Gm(qrs_audio::gm::GRAND_PROGRAM), Some(s.to_path_buf())),
+        (Sound::Gm(p), Some(s), _) => (Sound::Gm(p), Some(s.to_path_buf())),
+        (_, None, _) => (Sound::Pluck, None),
+    }
+}
+
 /// The song buffer in the engine: the render it has in it and the stem mix it was made from.
 #[derive(Clone, Debug, PartialEq)]
 struct Made {
@@ -110,6 +127,9 @@ pub struct SongSynth {
     /// plays until there is one), as config.json had them this frame.
     pub sound: Sound,
     pub set: Option<std::path::PathBuf>,
+    /// The grand piano's sound set, once it is on this computer (the "Grand piano" sound plays from it; until
+    /// then the sound set's own piano stands in).
+    pub grand: Option<std::path::PathBuf>,
     /// The list of sounds is open, over this place (the words by the key).
     pub menu: Option<egui::Rect>,
     /// Screenshots: the list opens over the key as it is drawn.
@@ -316,6 +336,8 @@ impl PlayerView {
             (None, Some(song)) => (song.frames(), song.rate),
             (None, None) => return None,
         };
+        let s = &self.song_synth;
+        let played = played_with(s.sound, s.set.as_deref(), s.grand.as_deref());
         Some(Key {
             part: self.part_key.clone(),
             mastery: (self.mastery * 1000.0).round() as i64,
@@ -323,17 +345,19 @@ impl PlayerView {
             notes: self.chart.glyphs.len(),
             frames,
             rate,
-            sound: if self.song_synth.set.is_some() {
-                self.song_synth.sound
-            } else {
-                Sound::Pluck
-            },
-            set: self
-                .song_synth
-                .set
-                .clone()
-                .filter(|_| self.song_synth.sound != Sound::Pluck),
+            sound: played.0,
+            set: played.1,
         })
+    }
+
+    /// The sounds the list offers: the grand piano only once it is on this computer (or when it is the one picked).
+    fn offered_sounds(&self) -> Vec<(Sound, &'static str)> {
+        let s = &self.song_synth;
+        OFFERED
+            .iter()
+            .filter(|(snd, _)| *snd != Sound::Grand || s.grand.is_some() || s.sound == Sound::Grand)
+            .copied()
+            .collect()
     }
 
     /// The sound the part plays with now, as said in a sentence: "Piano", or "the plucked string" (with why, when a
@@ -342,6 +366,10 @@ impl PlayerView {
         let s = &self.song_synth;
         match (s.sound, &s.set) {
             (Sound::Pluck, _) => "the plucked string".into(),
+            (Sound::Grand, _) if s.grand.is_some() => Sound::Grand.name(),
+            (Sound::Grand, Some(_)) => {
+                "the piano (the grand piano isn't on this computer yet: Settings \u{203a} Sound)".into()
+            }
             (snd, Some(_)) => snd.name(),
             (snd, None) => format!(
                 "the plucked string ({} needs a sound set: Settings \u{203a} Sound)",
@@ -354,8 +382,9 @@ impl PlayerView {
     pub(super) fn pick_synth_sound(&mut self, st: &mut AppState, arg: &str) {
         let cur = self.song_synth.sound;
         let sound = if arg == "next" {
-            let i = OFFERED.iter().position(|(s, _)| *s == cur).map_or(0, |i| i + 1);
-            OFFERED[i % OFFERED.len()].0
+            let offered = self.offered_sounds();
+            let i = offered.iter().position(|(s, _)| *s == cur).map_or(0, |i| i + 1);
+            offered[i % offered.len()].0
         } else {
             match Sound::from_key(arg) {
                 Some(s) => s,
@@ -368,8 +397,13 @@ impl PlayerView {
         if !self.song_synth.on {
             self.song_synth.set(&mut st.config, true);
         }
-        let words = if sound == Sound::Pluck || self.song_synth.set.is_some() {
+        let words = if sound == Sound::Pluck
+            || (sound == Sound::Grand && self.song_synth.grand.is_some())
+            || (sound != Sound::Grand && self.song_synth.set.is_some())
+        {
             sound.name()
+        } else if sound == Sound::Grand && self.song_synth.set.is_some() {
+            "Grand piano (plays as the piano until it is on this computer: Settings \u{203a} Sound)".into()
         } else {
             format!(
                 "{} (plays as the plucked string until there's a sound set: Settings \u{203a} Sound)",
@@ -459,9 +493,11 @@ impl PlayerView {
             &self.part_key,
             &self.part_name,
             self.chart.arr.is_bass,
+            crate::sounds::grand_ready(&st.data.root).is_some(),
         );
         if self.song_synth.on {
             self.song_synth.set = crate::sounds::ready(&st.config, &st.data.root);
+            self.song_synth.grand = crate::sounds::grand_ready(&st.data.root);
         }
         // a render done
         if let Some(r) = &self.song_synth.render {
@@ -553,7 +589,8 @@ impl PlayerView {
         };
         let ctx = ui.ctx().clone();
         let th = t();
-        let rows = OFFERED.len().div_ceil(2);
+        let offered = self.offered_sounds();
+        let rows = offered.len().div_ceil(2);
         let (pad, head, rh, cw) = (px(16.0), px(34.0), px(30.0), px(220.0));
         let need_set = self.song_synth.set.is_none();
         let foot = if need_set { px(40.0) } else { 0.0 };
@@ -591,7 +628,7 @@ impl PlayerView {
                     Style::new(12.0, 500, th.caption),
                     Some(2.0 * cw - px(130.0)),
                 );
-                for (i, (sound, name)) in OFFERED.iter().enumerate() {
+                for (i, (sound, name)) in offered.iter().enumerate() {
                     let (col, row) = (i / rows, i % rows);
                     let r = Rect::from_min_size(
                         pos2(
@@ -609,7 +646,11 @@ impl PlayerView {
                         ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
                     }
                     // (a General MIDI sound with no sound set plays as the plucked string: shown fainter)
-                    let faint = need_set && *sound != Sound::Pluck;
+                    let faint = match sound {
+                        Sound::Pluck => false,
+                        Sound::Grand => self.song_synth.grand.is_none(),
+                        Sound::Gm(_) => need_set,
+                    };
                     let color = if cur {
                         super::hud::Lit::Amber.color()
                     } else if faint {
@@ -673,8 +714,12 @@ impl PlayerView {
             .spawn(move || {
                 let offset = k.offset_ms as f64 / 1000.0;
                 // the part's sound from the sound set; the plucked string when it has none, or the set can't be read
-                let gm = match (k.sound, &k.set) {
-                    (Sound::Gm(prog), Some(path)) => crate::sounds::load(path).ok().map(|set| {
+                let program = match k.sound {
+                    Sound::Grand => Some(qrs_audio::gm::GRAND_PROGRAM),
+                    other => other.gm_program(),
+                };
+                let gm = match (program, &k.set) {
+                    (Some(prog), Some(path)) => crate::sounds::load(path).ok().map(|set| {
                         qrs_audio::gm::render_part(
                             &notes,
                             &opens,
@@ -723,6 +768,28 @@ impl PlayerView {
 mod tests {
     use super::*;
     use qrs_formats::feedpak::StemInfo;
+
+    #[test]
+    fn a_part_plays_with_the_sound_set_that_has_its_sound() {
+        use std::path::{Path, PathBuf};
+        let (gs, grand) = (Path::new("GS.sf2"), Path::new("Grand.sf2"));
+        let some = |p: &Path| Some(PathBuf::from(p));
+        // the grand piano from its own set, and from nothing else
+        assert_eq!(
+            played_with(Sound::Grand, Some(gs), Some(grand)),
+            (Sound::Grand, some(grand))
+        );
+        assert_eq!(played_with(Sound::Grand, None, Some(grand)), (Sound::Grand, some(grand)));
+        // not on the computer yet: the main set's piano stands in
+        assert_eq!(played_with(Sound::Grand, Some(gs), None), (Sound::Gm(0), some(gs)));
+        // the other sounds stay on the main set, with the grand piano there or not
+        assert_eq!(played_with(Sound::Gm(65), Some(gs), Some(grand)), (Sound::Gm(65), some(gs)));
+        assert_eq!(played_with(Sound::Gm(4), Some(gs), None), (Sound::Gm(4), some(gs)));
+        // nothing to play from: the plucked string
+        assert_eq!(played_with(Sound::Gm(65), None, Some(grand)), (Sound::Pluck, None));
+        assert_eq!(played_with(Sound::Grand, None, None), (Sound::Pluck, None));
+        assert_eq!(played_with(Sound::Pluck, Some(gs), Some(grand)), (Sound::Pluck, None));
+    }
 
     #[test]
     fn the_part_s_stem_is_found() {

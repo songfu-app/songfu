@@ -1512,6 +1512,14 @@ impl QuickRs {
     /// This frame's MIDI: a key being learned in Settings takes the next press; otherwise mapped keys run their
     /// action in the song player, and the rest are what is being played (`crate::midikeys`, new in this fork).
     fn midi_frame(&mut self) {
+        // the keys the app plays itself (`crate::livekeys`): which are played, how loud, and on which piano
+        {
+            let st = &mut self.state;
+            if let (Some(live), Some(a)) = (st.live_keys.as_mut(), st.audio.as_ref()) {
+                let gate = crate::livekeys::Gate::of(&st.config, &st.midi_map, &st.midi_learning);
+                live.sync(&st.config, gate, &st.data.root, &a.engine, &st.ctx);
+            }
+        }
         let events = self.state.midi.drain();
         if self.state.midi.devices().is_empty() {
             self.state.midi_router.clear();

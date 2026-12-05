@@ -176,7 +176,7 @@ impl Shots {
             ("31_results_practice", Page::PlayerAt("results_practice")),
             ("32_no_audio", Page::PlayerAt("no_audio")),
         ];
-        let own: [(&str, Page, ThemeName); 146] = [
+        let own: [(&str, Page, ThemeName); 150] = [
             // (new in this fork: the Keyboard tile on a piano's hand, and with keys held on a MIDI keyboard)
             ("13k_keys_tile", Page::PlayerAt("keys_tile"), mid),
             ("13k_keys_tile-midi", Page::PlayerAt("keys_tile_midi"), mid),
@@ -286,6 +286,15 @@ impl Shots {
             ("74s_sounds_none", Page::Settings("audio_sounds"), mid),
             ("74s_sounds_getting", Page::Settings("audio_sounds"), mid),
             ("74s_sounds_ready", Page::Settings("audio_sounds"), mid),
+            // the grand piano and the played keys (new in this fork): not fetched, on its way, unpacking, here
+            ("74s_sounds_grand", Page::Settings("audio_keys_sound"), mid),
+            ("74s_sounds_grandgetting", Page::Settings("audio_keys_sound"), mid),
+            (
+                "74s_sounds_grandunpacking",
+                Page::Settings("audio_keys_sound"),
+                mid,
+            ),
+            ("74s_sounds_grandready", Page::Settings("audio_keys_sound"), mid),
             ("74s_synth_menu", Page::PlayerAt("synth_menu"), mid),
             // the piano roll (plan item 13): the notes arriving while they are written, and of the part on screen
             ("74n_roll_live", Page::PlayerAt("roll_live"), mid),

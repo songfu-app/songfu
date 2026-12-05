@@ -4,6 +4,21 @@ What changed in each SongFu release. SongFu is built on
 [quickRS](https://github.com/arpan2711/quickRS-player); the 0.1.0 entry lists
 everything SongFu adds to it.
 
+## Unreleased
+
+### Added
+
+- A grand piano for piano parts: Settings > Sound > INSTRUMENT SOUNDS > Grand
+  piano > *Get it* fetches the Salamander Grand Piano (310 MB, 1.2 GB
+  unpacked; CC BY 3.0, Alexander Holm, FreePats SF2 edition). A soft key is
+  quieter and rounder, a hard one louder and brighter. Piano parts with no
+  picked sound use it once it is here.
+- SongFu can play the keys you press on a MIDI keyboard: Settings > Sound >
+  KEYS YOU PLAY has the switch and the volume, and the keyboard setup's
+  "Which sound do you hear?" now does what it says. The sustain pedal works.
+  The keys sound on the grand piano when it is here, else on the sound set's
+  piano.
+
 ## 0.1.3
 
 ### Added
@@ -17,6 +32,9 @@ everything SongFu adds to it.
   build is unchanged). Settings > About says so, and an ASIO driver in
   Settings > Sound and the guided setup carries the ASIO Compatible logo.
   ASIO is a registered trademark of Steinberg Media Technologies GmbH.
+- The song engine's log names each step of a job as it begins (reading the
+  audio, separating the instruments, finding the beats) and, when the job
+  ends, how long each step took.
 
 ## 0.1.2
 

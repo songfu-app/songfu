@@ -595,3 +595,73 @@ fn a_nam_board_leaves_the_plucks_alone() {
     assert!(max_output_peak(&e, 1100) > 0.05, "the captures are heard");
     check_gaps(e.stats().monitor_gaps, &e.stats());
 }
+
+/// The keys played on a MIDI keyboard (task 5.1): a key handed to the engine's keys port is heard within 20 ms of
+/// the message, the sustain pedal holds it, and a reopened output still plays.
+#[test]
+fn played_keys_sound_within_20_ms_and_outlive_a_reopen() {
+    let dir = std::env::temp_dir().join(format!("qrs-keys-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("tiny.sf2");
+    std::fs::write(&path, qrs_audio::gm::tiny_sf2("Tiny", 0)).unwrap();
+    let set = qrs_audio::gm::SoundSet::load(&path).unwrap();
+    let route = |frames| Route {
+        input: None,
+        output: Some(null("null")),
+        exclusive: false,
+        buffer: BufferSize::Frames(frames),
+        base_channel: 0,
+    };
+    let e = Engine::new();
+    e.open(route(128));
+    assert!(e.settle(SETTLE));
+    let port = e.keys_port();
+    // no sound set yet: a key is taken and makes nothing
+    assert!(!e.keys_sound_set());
+    port.send(0x90, 69, 100);
+    assert!(max_output_peak(&e, 200) < 1e-4);
+    e.set_keys_sound(Some(&set));
+    e.set_keys_gain(1.0);
+    assert!(e.keys_sound_set());
+    sleep(100);
+    // from the message to sound at the output: the best of a few tries (the test's own thread can be put to sleep)
+    let mut best = Duration::from_secs(1);
+    for key in [60u8, 64, 67, 72] {
+        let t0 = std::time::Instant::now();
+        assert!(port.send(0x90, key, 110));
+        while e.meters().output_peak < 0.01 && t0.elapsed() < Duration::from_millis(500) {
+            std::thread::yield_now();
+        }
+        best = best.min(t0.elapsed());
+        port.send(0x80, key, 0);
+        // until it has died away
+        let t1 = std::time::Instant::now();
+        while e.meters().output_peak > 1e-3 && t1.elapsed() < Duration::from_secs(3) {
+            sleep(5);
+        }
+    }
+    assert!(best < Duration::from_millis(20), "{best:?} from key to sound");
+    // the pedal holds a key that was let go
+    port.send(0xB0, 64, 127);
+    port.send(0x90, 69, 100);
+    sleep(50);
+    port.send(0x80, 69, 0);
+    sleep(600);
+    assert!(max_output_peak(&e, 100) > 0.01, "held by the pedal");
+    port.send(0xB0, 64, 0);
+    sleep(600);
+    assert!(max_output_peak(&e, 100) < 1e-3, "let go");
+    // another buffer size: a new output side, with a synthesizer of its own
+    e.open(route(256));
+    assert!(e.settle(SETTLE));
+    sleep(100);
+    assert!(port.send(0x90, 69, 100));
+    assert!(max_output_peak(&e, 300) > 0.01, "still plays after a reopen");
+    // taken away: silent
+    e.set_keys_sound(None);
+    // (the output meter falls slowly: give it a second to forget the note that was ringing)
+    sleep(1000);
+    port.send(0x90, 72, 100);
+    assert!(max_output_peak(&e, 200) < 1e-3);
+    let _ = std::fs::remove_dir_all(&dir);
+}

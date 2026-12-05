@@ -44,6 +44,8 @@ serde_json.workspace = true
 rfd = { version = "0.15", default-features = false }
 ureq.workspace = true
 sha2.workspace = true
+tar.workspace = true
+lzma-rust2.workspace = true
 getrandom.workspace = true
 zip.workspace = true
 
@@ -67,3 +69,5 @@ path = "src/main.rs"
 [dev-dependencies]
 # the keys setup's tests play a virtual MIDI keyboard (Unix: a port this test makes)
 midir.workspace = true
+# the grand piano's tests pack a small .tar.xz of their own to fetch and unpack
+lzma-rust2 = { workspace = true, features = ["encoder"] }

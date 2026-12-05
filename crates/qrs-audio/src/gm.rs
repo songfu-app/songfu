@@ -26,17 +26,24 @@ const BEND_STEP: f64 = 0.01;
 const LONGEST: f64 = 1.0;
 const SHORTEST: f64 = 0.12;
 
-/// A sound for a part: the plucked string built into the synth, or a General MIDI program (0 to 127, bank 0).
+/// A sound for a part: the plucked string built into the synth, a General MIDI program (0 to 127, bank 0), or the
+/// grand piano (a sampled grand in a sound set of its own, `GRAND_PROGRAM` there; the General MIDI piano until
+/// that set is on the computer).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Sound {
     #[default]
     Pluck,
     Gm(u8),
+    Grand,
 }
 
+/// The grand piano's program in its own sound set, and the General MIDI piano that stands in for it.
+pub const GRAND_PROGRAM: u8 = 0;
+
 /// The sounds offered for a part, in the order the list shows them, with their names.
-pub const OFFERED: [(Sound, &str); 24] = [
+pub const OFFERED: [(Sound, &str); 25] = [
     (Sound::Pluck, "Plucked string (built in)"),
+    (Sound::Grand, "Grand piano"),
     (Sound::Gm(0), "Piano"),
     (Sound::Gm(4), "Electric piano"),
     (Sound::Gm(16), "Organ"),
@@ -72,25 +79,43 @@ impl Sound {
             .unwrap_or_else(|| match self {
                 Sound::Pluck => "Plucked string".into(),
                 Sound::Gm(p) => format!("Sound {p}"),
+                Sound::Grand => "Grand piano".into(),
             })
     }
 
-    /// As config.json keeps it: "pluck", or "gm:65".
+    /// As config.json keeps it: "pluck", "gm:65", or "grand".
     pub fn key(self) -> String {
         match self {
             Sound::Pluck => "pluck".into(),
             Sound::Gm(p) => format!("gm:{p}"),
+            Sound::Grand => "grand".into(),
         }
     }
 
     pub fn from_key(s: &str) -> Option<Sound> {
         match s.trim() {
             "pluck" => Some(Sound::Pluck),
+            "grand" => Some(Sound::Grand),
             k => k
                 .strip_prefix("gm:")
                 .and_then(|p| p.parse::<u8>().ok())
                 .filter(|p| *p < 128)
                 .map(Sound::Gm),
+        }
+    }
+
+    /// A piano as a part's name gives it (the General MIDI piano): the one the grand piano takes the place of.
+    pub fn is_plain_piano(self) -> bool {
+        self == Sound::Gm(0)
+    }
+
+    /// The General MIDI program that plays this sound from the main sound set (the grand piano's stand-in is the
+    /// piano). None: the plucked string.
+    pub fn gm_program(self) -> Option<u8> {
+        match self {
+            Sound::Pluck => None,
+            Sound::Gm(p) => Some(p),
+            Sound::Grand => Some(0),
         }
     }
 

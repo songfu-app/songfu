@@ -75,6 +75,8 @@ pub struct AppState {
     pub midi_router: crate::midikeys::Router,
     pub midi_learning: crate::midikeys::Learning,
     pub midi_playing: Vec<qrs_midi::Event>,
+    /// The keys you play, sounded by the app (`crate::livekeys`): on real devices only.
+    pub live_keys: Option<crate::livekeys::LiveKeys>,
     pub previewer: Previewer,
     pub toast: Option<(String, Instant)>,
     /// Recording what you hear (P23.9): one recorder for the song player and the amp room.
@@ -202,6 +204,10 @@ impl AppState {
             let wake = ctx.clone();
             qrs_midi::reader::Reader::start(midi.clone(), move || wake.request_repaint(), Vec::new())
         });
+        let live_keys = audio
+            .as_ref()
+            .filter(|_| audio_mode == AudioMode::Devices)
+            .map(|a| crate::livekeys::LiveKeys::start(&midi, a.engine.keys_port()));
         AppState {
             ctx: ctx.clone(),
             data,
@@ -231,6 +237,7 @@ impl AppState {
             midi_router: Default::default(),
             midi_learning: Default::default(),
             midi_playing: Vec::new(),
+            live_keys,
             midi: midi.clone(),
             _midi_reader: midi_reader,
             previewer,
@@ -294,6 +301,7 @@ impl AppState {
             midi_router: Default::default(),
             midi_learning: Default::default(),
             midi_playing: Vec::new(),
+            live_keys: None,
             previewer: Previewer::new(None, keys),
             toast: None,
             rec: Default::default(),

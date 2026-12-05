@@ -8,7 +8,8 @@
 //!   input's own instrument is the kind, exactly as before.
 //! - `keys_device`: the MIDI keyboard picked (its name as the system gives it); absent: the only one connected.
 //! - `keys_range`: [lowest, highest] key (MIDI notes) of that keyboard; absent: a full 88-key piano.
-//! - `keys_sound`: "keyboard" (its own sound, the default) or "app" (the app plays the keys pressed, once it can).
+//! - `keys_sound`: "keyboard" (its own sound, the default) or "app" (the app plays the keys pressed:
+//!   `crate::livekeys`).
 //! - `instrument_families`: a list of family keys offered ("strings", "keys", "mic"); absent: every family built in.
 //! - `horn_keys`: per horn kind, the key its music is shown in, e.g. `{"alto_sax": "concert"}` ("concert", "bflat",
 //!   "eflat"); absent: the horn's own key (E-flat for an alto sax, B-flat for a tenor sax and a trumpet, concert for
@@ -238,10 +239,6 @@ pub fn sound(cfg: &Config) -> Sound {
 pub fn set_sound(cfg: &mut Config, s: Sound) {
     cfg.set(SOUND_KEY, s.key());
 }
-
-/// Whether the app plays the keys you press itself. Not yet: the live-keys sound is a change of its own, so a
-/// keyboard is heard on its own sound whatever was picked.
-pub const APP_PLAYS_KEYS: bool = false;
 
 /// The shortcuts the keys setup offers to map (the most used of `midikeys::ACTIONS`).
 pub const SETUP_SHORTCUTS: [&str; 4] = ["play", "loop_section", "slower", "faster"];

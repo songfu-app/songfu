@@ -22,4 +22,4 @@ pub mod tone;
 mod alloc_count;
 
 pub use devices::{Audio, AudioEvent, AudioPrefs, Choice, DevicePref};
-pub use engine::{Engine, Event, InputRoute, Meters, PreviewState, Route, Stats, Status};
+pub use engine::{Engine, Event, InputRoute, KeysPort, Meters, PreviewState, Route, Stats, Status};

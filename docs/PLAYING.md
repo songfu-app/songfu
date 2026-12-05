@@ -329,6 +329,34 @@ electric bass. The sounds come from a General MIDI sound set (an `.sf2` file).
 * Bends and slides bend only the note on their own string.
 * Without a sound set every part plays as the plucked string, as before.
 
+##### The grand piano
+
+General MIDI's piano is small. For piano parts, and for
+[the keys you play](AUDIO-SETUP.md#the-keys-you-play), SongFu can fetch a
+sampled concert grand: the Salamander Grand Piano, a Yamaha C5 recorded at
+sixteen loudness levels, so a soft key is quieter and rounder and a hard one
+louder and brighter.
+
+* Settings (`F2`) > *Sound* > *INSTRUMENT SOUNDS* > *Grand piano* > *Get it*.
+  It is a 310 MB download from [FreePats](https://freepats.zenvoid.org/Piano/acoustic-grand-piano.html),
+  checked against its SHA-256, and 1.2 GB once unpacked into SongFu's data
+  folder (`sounds/`). It uses about 1.2 GB of memory while a piano is
+  playing. Nothing is fetched until you ask.
+
+  ![The grand piano, on this computer](../screenshots/grand-piano.png)
+
+* Once it is here, a piano part with no sound picked plays on *Grand piano*,
+  and it is in the list of sounds. A sound you picked for a part stays. The
+  other parts keep the sound set.
+* *Remove* takes it off this computer; piano parts go back to the sound
+  set's piano. It can be fetched again.
+* If the download is cut off or the file is not the one expected, nothing
+  is kept and the card says why.
+* Credit: Salamander Grand Piano V3 by Alexander Holm, in the SF2 edition of
+  the FreePats project, under the
+  [Creative Commons Attribution 3.0](https://creativecommons.org/licenses/by/3.0/)
+  licence. The card shows this credit with links to both.
+
 The sounds are played by [rustysynth](https://github.com/sinshu/rustysynth)
 (MIT). GeneralUser GS is by S. Christian Collins, free to use in software and
 for music, private or commercial (its own `LICENSE.txt`). SongFu fetches

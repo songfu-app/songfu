@@ -44,6 +44,7 @@ mod keyfile;
 mod keys_midi_tests;
 mod library;
 mod listen;
+mod livekeys;
 mod loading;
 #[cfg(feature = "nux")]
 mod mg300;
