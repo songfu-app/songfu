@@ -195,9 +195,18 @@ fn two_clock_guitar_path() {
     }
     assert_eq!(e.meters().channel_count, 2);
     assert!(max_output_peak(&e, 1100) > 0.1, "the guitar is monitored");
+    // the pluck dies away below 0.01 in the last third of each second, and a busy CI runner can land the look
+    // there: look for a whole second and more, which always holds a pluck's start
     let mut buf = vec![0.0; 4096];
-    assert!(e.capture().latest(&mut buf).is_some());
-    assert!(buf.iter().any(|s| s.abs() > 0.01));
+    let (mut captured, mut heard) = (false, false);
+    let start = std::time::Instant::now();
+    while !heard && start.elapsed() < Duration::from_millis(1500) {
+        captured |= e.capture().latest(&mut buf).is_some();
+        heard = buf.iter().any(|s| s.abs() > 0.01);
+        sleep(20);
+    }
+    assert!(captured);
+    assert!(heard, "the guitar is in the capture ring");
     // the two null clocks run in step, so the cushion shouldn't run dry after it primed
     check_gaps(e.stats().monitor_gaps, &e.stats());
 }
