@@ -626,7 +626,7 @@ impl PlayerView {
             crate::applog::write(&format!("lesson {}: {why}", st_lesson_id(self)));
             self.say_for(
                 "The lesson's scale shape doesn't go up in pitch on this part's tuning: ",
-                "see quickrs.log",
+                "see songfu.log",
                 4.0,
             );
         }

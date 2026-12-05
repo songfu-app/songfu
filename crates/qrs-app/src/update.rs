@@ -729,7 +729,7 @@ What you did just before (song, part, keys pressed):
 Your audio setup (interface or cable, Settings > Sound: input / output):
 
 
-         If SongFu crashed or showed an error, please attach quickrs.log (Settings > About > Show the log file).",
+         If SongFu crashed or showed an error, please attach songfu.log (Settings > About > Show the log file).",
         Version::current(),
         std::env::consts::OS,
         std::env::consts::ARCH

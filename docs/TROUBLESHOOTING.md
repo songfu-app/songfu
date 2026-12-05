@@ -30,14 +30,14 @@ In SongFu: Settings (`F2`) > *Updates* > *REPORT A BUG*.
   with your SongFu version and system already filled in. Say what happened,
   what you did just before, what you expected, and your audio setup
   (interface, amp modeller, Real Tone Cable or mic).
-* *Show the log file* opens the folder with `quickrs.log` selected. If SongFu
+* *Show the log file* opens the folder with `songfu.log` selected. If SongFu
   crashed or showed an error, attach the log to the email.
 
 Nothing is sent by SongFu itself: you see the email before you send it. You
 can also open an issue on
 [GitHub Issues](https://github.com/songfu-app/songfu/issues/new) (needs a free
 GitHub account). If SongFu won't start at all, the log is
-`.quickrs-cache\quickrs.log` in the
+`.quickrs-cache\songfu.log` in the
 [data folder](INSTALL.md#where-your-data-lives).
 
 

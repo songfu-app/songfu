@@ -1327,7 +1327,7 @@ pub fn start_engine(dir: &Path, base: &str, yourmt3: bool) -> Result<(), String>
         cmd.args(["--port", &port.to_string()]);
     }
     cmd.current_dir(dir).stdin(Stdio::null());
-    // (what it says goes to songengine.log beside quickrs.log: a slow transcription can be followed there)
+    // (what it says goes to songengine.log beside songfu.log: a slow transcription can be followed there)
     match crate::applog::engine_log() {
         Some(f) => {
             let err = f.try_clone().map_or_else(|_| Stdio::null(), Stdio::from);

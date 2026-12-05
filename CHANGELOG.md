@@ -4,6 +4,13 @@ What changed in each SongFu release. SongFu is built on
 [quickRS](https://github.com/arpan2711/quickRS-player); the 0.1.0 entry lists
 everything SongFu adds to it.
 
+## Unreleased
+
+### Changed
+
+- The app's log is now `songfu.log` (it was `quickrs.log`), in the same
+  folder. An existing `quickrs.log` is renamed the first time SongFu starts.
+
 ## 0.1.4
 
 ### Added

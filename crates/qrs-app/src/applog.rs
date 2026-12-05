@@ -1,4 +1,4 @@
-//! quickrs.log in the cache folder: errors worth keeping (a song that won't open, a crash), as the Python app
+//! songfu.log in the cache folder: errors worth keeping (a song that won't open, a crash), as the Python app
 //! kept .rsplay-cache/rsplay.log. The release exe has no console, so a panic's message and where it happened
 //! land here too.
 
@@ -19,7 +19,7 @@ pub fn since_start_ms() -> u128 {
     START.get().map(|s| s.elapsed().as_millis()).unwrap_or(0)
 }
 
-/// Where the song engine this app starts writes what it does (`songengine.log`, beside quickrs.log): each job, each
+/// Where the song engine this app starts writes what it does (`songengine.log`, beside songfu.log): each job, each
 /// step, and how far a long one has got. Started afresh when it has grown past 1 MB. None before `init`.
 pub fn engine_log() -> Option<std::fs::File> {
     let path = PATH.get()?.with_file_name("songengine.log");
@@ -33,14 +33,19 @@ pub fn engine_log() -> Option<std::fs::File> {
         .ok()
 }
 
-/// Log to `<cache>/quickrs.log` from now on, panics included.
+/// Log to `<cache>/songfu.log` from now on, panics included.
 pub fn init(cache: PathBuf) {
     // (once: main starts it, and AppState again)
     if PATH.get().is_some() {
         return;
     }
-    let path = cache.join("quickrs.log");
+    let path = cache.join("songfu.log");
     let _ = std::fs::create_dir_all(&cache);
+    // (the log was quickrs.log before 0.1.5: carry it over once, so an earlier crash's lines are still there)
+    let old = cache.join("quickrs.log");
+    if !path.exists() && old.exists() {
+        let _ = std::fs::rename(&old, &path);
+    }
     // keep it small: start afresh when it has grown past 1 MB
     if std::fs::metadata(&path).is_ok_and(|m| m.len() > 1 << 20) {
         let _ = std::fs::remove_file(&path);
