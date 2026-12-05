@@ -1,8 +1,9 @@
 Installing SongFu
 ------------------
 SongFu has no installer on Windows. On macOS it is an app you drag to
-Applications. Neither version is signed with a paid certificate, so both
-operating systems will warn you the first time. This page says what to click.
+Applications. The Mac app is signed and notarised by Apple. The Windows build
+isn't code-signed yet, so Windows warns you the first time. This page says
+what to click.
 
 * [Windows](#windows)
 * [macOS](#macos)

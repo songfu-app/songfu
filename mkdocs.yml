@@ -19,6 +19,7 @@ hooks:
 
 theme:
   name: material
+  custom_dir: tools/docs/overrides  # the header's link back to songfu.app
   language: en
   font: false  # our own fonts, from the site itself (docs/stylesheets/songfu.css); nothing from Google
   logo: assets/songfu-mark-paper.svg
@@ -91,3 +92,4 @@ nav:
   - For developers:
       - Building on macOS: BUILDING-macOS.md
       - Releasing: RELEASING.md
+  - songfu.app: https://songfu.app
