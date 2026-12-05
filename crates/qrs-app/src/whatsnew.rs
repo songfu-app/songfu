@@ -23,10 +23,12 @@ pub const BEFORE_KEY: &str = "0.4.0";
 pub const STARTS: u64 = 2;
 
 /// What's new in this version, a line each (the card lists them first after an update).
-pub const WHATS_NEW: [&str; 3] = [
-    "SongFu now runs on Windows 10 and 11 (64-bit), and updates itself there",
-    "The Windows build includes Steinberg's ASIO SDK under GPLv3; Settings > About says what that means",
-    "Nothing else changes in this version: the Mac build works as it did in 0.1.2",
+pub const WHATS_NEW: [&str; 5] = [
+    "Chords from the recording: a song you add gets a draft of its chords over the tab and the staff",
+    "A grand piano for piano parts, and SongFu can play the keys you press on a MIDI keyboard",
+    "MuScriptor shows how far it has got, its notes appear as they are heard, and Cancel reaches it",
+    "Test connection beside MuScriptor's address on the Models card",
+    "SongFu looks for a newer version each start and back on Home, so you don't need Settings > About",
 ];
 
 /// Everything SongFu adds to quickRS, by kind (the card lists them under this version's lines; CHANGELOG.md 0.1.0
@@ -54,6 +56,7 @@ pub const ADDS: [(&str, &[&str]); 4] = [
             "A built-in band plays piano, bass and drums from the chords",
             "Lay a chord chart on a recording, also one kept as a single .feedpak file",
             "The chords as a chord track over the tab and the staff",
+            "A draft of a recording's chords, found by the song engine, until you lay a chart on it",
         ],
     ),
     (
@@ -65,6 +68,7 @@ pub const ADDS: [(&str, &[&str]); 4] = [
             "Every connected MIDI keyboard is read, and a key, pad or button can run a player action",
             "Setups for piano, horns and guitar, with a staff play-along",
             "Built-in synth sounds: a part played on a piano, a sax or a bass",
+            "A grand piano for piano parts, and the keys you press on a MIDI keyboard played aloud",
         ],
     ),
     (

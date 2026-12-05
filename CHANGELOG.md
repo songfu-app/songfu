@@ -4,7 +4,7 @@ What changed in each SongFu release. SongFu is built on
 [quickRS](https://github.com/arpan2711/quickRS-player); the 0.1.0 entry lists
 everything SongFu adds to it.
 
-## Unreleased
+## 0.1.4
 
 ### Added
 
@@ -23,6 +23,13 @@ everything SongFu adds to it.
   them for a song you already have. They are a draft to check by ear: a
   chord chart you lay on the song takes their place
   ([how](docs/GETTING-SONGS.md#chords-from-the-recording)).
+- MuScriptor shows its progress: the engine card says how far it has got
+  on each stem, and the notes appear in the piano roll as they are heard.
+  Cancel reaches MuScriptor too, and a busy MuScriptor is asked again.
+- *Test connection* beside MuScriptor's address on the Models card turns
+  green once its server answers.
+- The song engine's own log is kept in `songengine.log`, beside
+  `quickrs.log`.
 - SongFu looks for a newer version each time it starts, and again when you
   come back to Home if the last look was an hour ago or more, so a new
   release is offered on Home without a visit to Settings > About.
