@@ -88,7 +88,7 @@ If macOS says the app is damaged, the download's quarantine flag is the
 problem, not the file. In Terminal:
 
 ```
-xattr -dr com.apple.quarantine /Applications/quickRS.app
+xattr -dr com.apple.quarantine /Applications/SongFu.app
 ```
 
 The first time SongFu opens your guitar input, macOS asks whether SongFu may
@@ -101,7 +101,7 @@ On a Mac there is no ASIO; SongFu uses Core Audio, which has low latency on
 its own.
 
 The command-line tools are inside the app:
-`/Applications/quickRS.app/Contents/MacOS/quickrs-cli`, and the converter
+`/Applications/SongFu.app/Contents/MacOS/quickrs-cli`, and the converter
 window is `quickrs-convert` in the same folder.
 
 
@@ -156,7 +156,7 @@ updater) keeps them.
 | | Folder |
 | --- | --- |
 | Windows | `%APPDATA%\quickRS\data` (paste it into File Explorer's address bar) |
-| macOS | `~/Library/Application Support/quickRS` |
+| macOS | `~/Library/Application Support/quickRS` (quickRS's name, so settings carry over from it) |
 | Portable | the program's own folder, or a `quickRS Data` folder next to it (on a Mac, next to SongFu.app), if it has a `config.json` or `userdata.json` |
 
 In it: `config.json` (settings and song folders), `userdata.json` (scores,
