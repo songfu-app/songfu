@@ -24,3 +24,8 @@ userdata.json
 
 # quickRS kept prebuilt Windows programs here; SongFu ships them only as release files
 /quickRS/
+
+# The docs site MkDocs builds (docs.songfu.app)
+/site/
+__pycache__/
+.pytest_cache/

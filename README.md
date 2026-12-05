@@ -350,6 +350,30 @@ Every push runs both test suites on Linux, macOS and Windows
 ([CI](.github/workflows/ci.yml)).
 
 
+### Working on the docs
+
+The guides in `docs/` are also built into a website, with
+[MkDocs](https://www.mkdocs.org), from the same files. To see your
+changes as you write (it opens at `http://127.0.0.1:8000`):
+
+```
+uv run --with-requirements tools/docs/requirements.txt mkdocs serve
+```
+
+And to check them the way CI does, where a dead link, a dead `#section` or a
+missing picture fails the build:
+
+```
+uv run --with-requirements tools/docs/requirements.txt mkdocs build --strict
+```
+
+Write the guides for GitHub, as they are now: link to another guide as
+`[text](PLAYING.md#loops)` and show a picture as
+`![text](../screenshots/name.png)`. The build takes care of the rest
+(`tools/docs/hooks.py`). A new guide also needs a line under `nav:` in
+`mkdocs.yml`.
+
+
 ### Built on quickRS
 
 SongFu began as a fork of [quickRS](https://github.com/arpan2711/quickRS-player)

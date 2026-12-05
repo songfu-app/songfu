@@ -1,0 +1,77 @@
+# The docs site, https://docs.songfu.app: MkDocs builds it from docs/ (see mkdocs.yml).
+# build: on pull requests and pushes that touch the guides, their pictures or the site's own files.
+#        The hook tests, then a strict build: a dead link, a dead anchor or a missing picture fails it.
+# deploy: on a push to main only, after build, and only once the repo variable DOCS_DEPLOY is "true"
+#         (set it when the CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID secrets are in place).
+name: docs
+
+on:
+  pull_request:
+    paths:
+      - "docs/**"
+      - "screenshots/**"
+      - "mkdocs.yml"
+      - "tools/docs/**"
+      - ".github/workflows/docs.yml"
+  push:
+    branches: [main]
+    paths:
+      - "docs/**"
+      - "screenshots/**"
+      - "mkdocs.yml"
+      - "tools/docs/**"
+      - ".github/workflows/docs.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NO_MKDOCS_2_WARNING: "1"
+
+jobs:
+  build:
+    name: build (strict)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+
+      - name: Hook tests
+        run: uv run --with-requirements tools/docs/requirements.txt --with pytest pytest tools/docs -q
+
+      # Never with --quiet: it hides warnings, and a strict build only fails on the ones it sees.
+      - name: Build, failing on any broken link, anchor or picture
+        run: uv run --with-requirements tools/docs/requirements.txt mkdocs build --strict
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: docs-site
+          path: site
+          retention-days: 7
+
+  deploy:
+    name: deploy to docs.songfu.app
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.DOCS_DEPLOY == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: docs-site
+          path: site
+
+      - uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: deploy --config tools/docs/wrangler.jsonc
