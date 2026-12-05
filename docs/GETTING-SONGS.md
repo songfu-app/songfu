@@ -136,15 +136,39 @@ Rocksmith encrypts its psarc files. SongFu needs two keys to read them:
 Each key is 64 characters long, made of `0`-`9` and `A`-`F`. They are the same
 in every copy of Rocksmith. They are not a licence key and have nothing to do
 with your Steam account. SongFu can't include them. They are published in
-open-source Rocksmith modding tools.
+open-source Rocksmith modding tools: see [where to find them](#where-to-find-them).
 
 Without keys, psarc songs are listed but marked *needs keys*, with `?` for the
 tuning and `0:00` for the length.
 
+#### Where to find them
+
+The Rocksmith Custom Song Toolkit has all three in one file,
+[RijndaelEncryptor.cs, lines 39 to 61](https://github.com/rscustom/rocksmith-custom-song-toolkit/blob/master/RocksmithToolkitLib/DLCPackage/RijndaelEncryptor.cs#L39-L61).
+Each key there is a block of four rows of `0xNN,` codes between a `{` and a
+`}`, under its name:
+
+| Name in that file | Box in SongFu | Who needs it |
+|---|---|---|
+| `PsarcKey` | *PSARC key* | everyone |
+| `SngKeyPC` | *SNG key* | everyone |
+| `SngKeyMac` | *Mac SNG key* | only for songs from RS's Mac edition (files ending `_m.psarc`) |
+
+In the file they come in the order `PsarcKey`, `SngKeyMac`, `SngKeyPC`, so
+go by the name, not the position. Custom songs made for a Mac end in
+`_m.psarc` too. If you aren't sure which you have, paste all three.
+
+For each key, select its four rows, from the first `0x` to the last code
+before the `}`, and copy them. Leave out the `{` and the `}`. Paste them as
+they are into the matching box in SongFu (next section): the `0x`, the commas
+and the line breaks are taken out for you, and the box says so if what is
+left isn't a key.
+
 #### Paste them in Settings
 
 1. Press `F2` (Settings) and open *Library*. Scroll down to *RS KEYS*.
-2. Paste the PSARC key into *PSARC key*, and the SNG key into *SNG key*. Each
+2. Paste the PSARC key into *PSARC key*, and the SNG key into *SNG key*
+   ([where to find them](#where-to-find-them)). Each
    box checks the key as you type. If you have a whole `keys.json` text,
    paste it into any box and they are all filled. Songs from RS's Mac edition
    (files ending `_m.psarc`) also need the Mac SNG key: paste it into
