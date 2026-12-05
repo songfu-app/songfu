@@ -71,10 +71,22 @@ class Job:
         if began and self._on_step is not None:
             self._on_step(self, step)
 
+    def say(self, what: str) -> None:
+        """A line for the log beside the steps: how far a long step has got, or what it is waiting on."""
+        if self._on_step is not None:
+            self._on_step(self, what)
+
     def add_notes(self, stem: str, notes: list, done: float) -> None:
         """Publish a stem's notes written so far (start, end, pitch, loudness each), and how far it is."""
         with self._lock:
             self.notes.setdefault(stem, []).extend([round(a, 3), round(b, 3), int(p), round(v, 2)] for a, b, p, v in notes)
+            self.notes_done[stem] = max(0.0, min(1.0, float(done)))
+
+    def set_notes(self, stem: str, notes: list, done: float) -> None:
+        """Publish a stem's notes in place of those published before (a server that told what it heard on the way,
+        then sent the finished notes), and how far it is."""
+        with self._lock:
+            self.notes[stem] = [[round(a, 3), round(b, 3), int(p), round(v, 2)] for a, b, p, v in notes]
             self.notes_done[stem] = max(0.0, min(1.0, float(done)))
 
     @property

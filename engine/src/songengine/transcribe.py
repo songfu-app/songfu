@@ -29,7 +29,7 @@ from typing import Any, Callable
 import numpy as np
 
 from . import models, pack
-from .jobs import Job, JobError
+from .jobs import Cancelled, Job, JobError
 
 WINDOW = 10.0
 OVERLAP = 1.0
@@ -86,11 +86,19 @@ def basic_pitch_notes(audio: np.ndarray, sr: int, stem: str) -> list[Note]:
     return [(float(n[0]), float(n[1]), int(n[2]), float(n[3])) for n in raw if float(n[3]) >= floor]
 
 
-def muscriptor_notes(url: str) -> Callable[[np.ndarray, int, str], list[Note]]:
-    """A MuScriptor server at `url` (its POST /transcribe/midi), for the whole stem at once."""
+def muscriptor_notes(url: str) -> Callable[..., list[Note]]:
+    """A MuScriptor server at `url`, for the whole stem at once. Its POST /transcribe streams events while it works:
+    how many of its pieces are done, each note as it is heard, then the finished MIDI. `progress(done, notes)` is
+    called as they come (0..1, the notes so far), and `on_job(id)` with the server's own job id, which a cancel
+    sends to /transcribe/{id}/cancel."""
 
-    def run(audio: np.ndarray, sr: int, stem: str) -> list[Note]:
-        import io
+    def run(
+        audio: np.ndarray,
+        sr: int,
+        stem: str,
+        progress: Callable[[float, list[Note]], None] | None = None,
+        on_job: Callable[[str], None] | None = None,
+    ) -> list[Note]:
         import time
         import urllib.request
         import uuid
@@ -108,26 +116,77 @@ def muscriptor_notes(url: str) -> Callable[[np.ndarray, int, str], list[Note]]:
         ).encode()
         for _ in range(120):  # the server takes one job at a time and answers 503 while busy
             req = urllib.request.Request(
-                url.rstrip("/") + "/transcribe/midi",
+                url.rstrip("/") + "/transcribe",
                 data=body,
                 method="POST",
                 headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
             )
             try:
-                with urllib.request.urlopen(req, timeout=3600) as r:
-                    midi = r.read()
-                break
+                # (the timeout is for each read: the server sends something every few seconds while it works)
+                r = urllib.request.urlopen(req, timeout=600)
             except urllib.error.HTTPError as e:
                 if e.code != 503:
                     raise JobError(f"The MuScriptor server refused the {stem} ({e.code})") from e
                 time.sleep(30)
+                continue
             except OSError as e:
                 raise JobError(f"The MuScriptor server at {url} didn't answer ({e})") from e
-        else:
-            raise JobError("The MuScriptor server stayed busy for an hour")
-        return midi_notes(midi)
+            with r:
+                jid = r.headers.get("x-job-id")
+                if jid and on_job:
+                    on_job(jid)
+                try:
+                    return muscriptor_stream(r, stem, progress)
+                except OSError as e:
+                    raise JobError(f"The MuScriptor server stopped answering while it wrote the {stem} ({e})") from e
+        raise JobError("The MuScriptor server stayed busy for an hour")
 
+    run.url = url  # type: ignore[attr-defined]
     return run
+
+
+def muscriptor_stream(lines: Any, stem: str, progress: Callable[[float, list[Note]], None] | None = None) -> list[Note]:
+    """Read a MuScriptor /transcribe event stream ("data: {...}" lines) to its finished MIDI's notes, telling
+    `progress` how far it is (at most twice a second) and which notes it has heard so far."""
+    import base64
+    import time
+
+    starts: dict[Any, tuple[float, int]] = {}
+    heard: list[Note] = []
+    done = 0.0
+    told = 0.0
+    for raw in lines:
+        line = (raw.decode("utf-8", "replace") if isinstance(raw, bytes) else raw).strip()
+        if not line.startswith("data:"):
+            continue
+        try:
+            e = json.loads(line[5:])
+        except ValueError:
+            continue
+        kind = e.get("type")
+        if kind == "progress":
+            total = e.get("total") or 0
+            if total:
+                done = max(done, min(1.0, float(e.get("completed") or 0) / float(total)))
+        elif kind == "start":
+            starts[e.get("index")] = (float(e.get("start_time") or 0.0), int(e.get("pitch") or 0))
+        elif kind == "end":
+            began = starts.pop(e.get("start_event_index"), None)
+            if began is not None:
+                heard.append((began[0], float(e.get("end_time") or began[0]), began[1], 0.8))
+        elif kind == "transcription_complete":
+            data = str(e.get("data") or "")
+            return midi_notes(base64.b64decode(data + "=" * (-len(data) % 4)))
+        elif kind in ("error", "failed", "cancelled"):
+            why = e.get("message") or e.get("detail") or e.get("error") or kind
+            raise JobError(f"The MuScriptor server couldn't write the {stem}'s notes ({why})")
+        else:
+            continue
+        now = time.monotonic()
+        if progress and (kind == "progress" or now - told >= 0.5):
+            told = now
+            progress(done, list(heard))
+    raise JobError(f"The MuScriptor server stopped before it finished the {stem}")
 
 
 def midi_notes(data: bytes) -> list[Note]:
@@ -346,6 +405,88 @@ def parts_from(notes: dict[str, list[Note]], grid: list[float]) -> list[tuple[st
 # -- the job ---------------------------------------------------------------------------------------------------------
 
 
+def until_cancelled(job: Job, work: Callable[[], Any], every: float = 0.25, on_cancel: Callable[[], None] | None = None) -> Any:
+    """`work()`'s answer, waited for on a thread of its own so that a cancel is noticed while it runs: the job then
+    ends at once (`Cancelled`), `on_cancel` is told (to stop the work where it runs), and what `work` brings back
+    later is dropped."""
+    import threading
+
+    done = threading.Event()
+    out: dict[str, Any] = {}
+
+    def go() -> None:
+        try:
+            out["value"] = work()
+        except BaseException as e:  # (raised again on the job's own thread)
+            out["error"] = e
+        finally:
+            done.set()
+
+    def stop() -> None:
+        if on_cancel:
+            with contextlib.suppress(Exception):
+                on_cancel()
+
+    threading.Thread(target=go, name=f"wait-{job.id}", daemon=True).start()
+    try:
+        while not done.wait(every):
+            job.at()  # (raises Cancelled)
+    except Cancelled:
+        stop()
+        raise
+    if "error" in out:
+        if isinstance(out["error"], Cancelled):
+            stop()
+        raise out["error"]
+    return out["value"]
+
+
+class Tenths:
+    """A log line each time a stem's notes are another tenth done: "the bass: 40%, 212 notes so far"."""
+
+    def __init__(self, job: Job, stem: str) -> None:
+        self.job, self.stem, self.last = job, stem, 0
+
+    def __call__(self, done: float, notes: int) -> None:
+        tenth = int(done * 10 + 1e-9)
+        if 0 < tenth < 10 and tenth > self.last:
+            self.last = tenth
+            self.job.say(f"the {self.stem}: {tenth * 10}%, {notes} notes so far")
+
+
+def whole_stem(job: Job, run: Callable[..., list[Note]], piece: np.ndarray, sr: int, stem: str, k: int, of: int) -> list[Note]:
+    """A whole stem sent to a server (MuScriptor): one long wait, so the bar follows the server's own progress, the
+    notes it hears show as they come, and a cancel ends the wait at once and stops the job on the server too."""
+    step = f"Writing the {stem}'s notes"
+    server_job: dict[str, str] = {}
+    tell = Tenths(job, stem)
+
+    def progress(done: float, heard: list[Note]) -> None:
+        job.at(step, (k + done) / max(1, of) * 0.9 + 0.05)
+        job.set_notes(stem, heard, min(done, 0.99))
+        tell(done, len(heard))
+
+    def started(jid: str) -> None:
+        server_job["id"] = jid
+        job.say(f"the {stem} went to MuScriptor ({len(piece) / sr:.0f} s of audio, its job {jid})")
+
+    def cancel_there() -> None:
+        url = getattr(run, "url", None)
+        jid = server_job.get("id")
+        if url and jid:
+            import urllib.request
+
+            req = urllib.request.Request(f"{url.rstrip('/')}/transcribe/{jid}/cancel", data=b"", method="POST")
+            urllib.request.urlopen(req, timeout=10).close()
+
+    def work() -> list[Note]:
+        if getattr(run, "url", None):
+            return run(piece, sr, stem, progress=progress, on_job=started)
+        return run(piece, sr, stem)
+
+    return until_cancelled(job, work, on_cancel=cancel_there)
+
+
 def transcribe(job: Job, pack_path: Path, options: dict[str, Any], steps: Any) -> dict[str, Any]:
     p = pack.Pack(Path(pack_path))
     model = models.choose("notes", options.get("notes_model"), options.get("noncommercial_ok"))
@@ -403,12 +544,21 @@ def transcribe(job: Job, pack_path: Path, options: dict[str, Any], steps: Any) -
         seconds = len(y) / sr
         spans = [(0.0, seconds, 0.0, float("inf"))] if whole else windows(seconds)
         got: list[Note] = []
+        tell = Tenths(job, s)
         for w, (a, b, keep_a, keep_b) in enumerate(spans):
             job.at(f"Writing the {s}'s notes", (k + w / len(spans)) / max(1, len(todo)) * 0.9 + 0.05)
-            found = run(y[int(a * sr) : int(b * sr)], sr, s)
+            piece = y[int(a * sr) : int(b * sr)]
+            if whole:
+                found = whole_stem(job, run, piece, sr, s, k, len(todo))
+            else:
+                found = run(piece, sr, s)
             mine = sorted((st + a, en + a, pitch, amp) for st, en, pitch, amp in found if keep_a <= st + a < keep_b)
             got += mine
-            job.add_notes(s, mine, (w + 1) / len(spans))
+            if whole:
+                job.set_notes(s, mine, 1.0)  # (in place of the notes heard on the way)
+            else:
+                job.add_notes(s, mine, (w + 1) / len(spans))
+                tell((w + 1) / len(spans), len(got))
         notes[s] = got
     job.at("Writing the parts", 0.96)
     made = parts_from(notes, grid)

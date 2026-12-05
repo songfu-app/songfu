@@ -192,3 +192,142 @@ def test_the_command_line_refuses_muscriptor_without_agreement(tmp_path, capsys)
     p = song(tmp_path)
     assert cli.main(["transcribe", str(p), "--model", "muscriptor", "--muscriptor-url", "http://127.0.0.1:9"]) == 1
     assert "non-commercial" in capsys.readouterr().out
+
+
+def test_a_cancel_ends_a_long_wait_on_a_notes_server(tmp_path):
+    """MuScriptor gets the whole stem in one request that can take minutes: Cancel must not wait for it to answer."""
+    import threading
+    import time
+
+    from songengine.jobs import Cancelled
+
+    answer = threading.Event()  # (the server never answers until the test ends)
+    steps = steps_for()
+    steps.notes = lambda y, sr, stem: (answer.wait(30), [])[1]
+    job = Job("j", "transcribe", {})
+    threading.Timer(0.5, job._cancel.set).start()
+    t0 = time.monotonic()
+    try:
+        with pytest.raises(Cancelled):
+            transcribe.transcribe(
+                job,
+                song(tmp_path),
+                {"notes_model": "muscriptor", "noncommercial_ok": ["muscriptor"], "muscriptor_url": "http://127.0.0.1:9"},
+                steps,
+            )
+        assert time.monotonic() - t0 < 3
+    finally:
+        answer.set()
+
+
+def _events(*es):
+    return [f"data: {json.dumps(e)}\n".encode() for e in es] + [b"\n"]
+
+
+def test_muscriptors_stream_tells_how_far_and_what_it_heard():
+    import base64
+
+    pretty_midi = pytest.importorskip("pretty_midi")
+    pm = pretty_midi.PrettyMIDI()
+    inst = pretty_midi.Instrument(program=33)
+    inst.notes.append(pretty_midi.Note(velocity=100, pitch=40, start=0.5, end=1.0))
+    pm.instruments.append(inst)
+    buf = __import__("io").BytesIO()
+    pm.write(buf)
+    told = []
+    notes = transcribe.muscriptor_stream(
+        _events(
+            {"type": "progress", "completed": 0, "total": 2},
+            {"type": "start", "pitch": 40, "start_time": 0.5, "index": 0, "instrument": "electric_bass"},
+            {"type": "end", "end_time": 1.0, "start_event_index": 0},
+            {"type": "progress", "completed": 1, "total": 2},
+            {"type": "progress", "completed": 2, "total": 2},
+            {"type": "transcription_complete", "data": base64.b64encode(buf.getvalue()).decode().rstrip("=")},
+        ),
+        "bass",
+        lambda done, heard: told.append((done, len(heard))),
+    )
+    assert [(round(a, 2), round(b, 2), p) for a, b, p, _ in notes] == [(0.5, 1.0, 40)]
+    assert told[0] == (0.0, 0) and (0.5, 1) in told and told[-1] == (1.0, 1)
+    with pytest.raises(JobError, match="stopped before it finished"):
+        transcribe.muscriptor_stream(_events({"type": "progress", "completed": 1, "total": 2}), "bass")
+    with pytest.raises(JobError, match="out of memory"):
+        transcribe.muscriptor_stream(_events({"type": "error", "message": "out of memory"}), "bass")
+
+
+def test_a_muscriptor_server_streams_progress_and_is_cancelled_there(tmp_path):
+    """A stand-in MuScriptor server: the bar follows its pieces, and a cancel reaches /transcribe/{id}/cancel."""
+    import http.server
+    import threading
+    import time
+
+    from songengine.jobs import Cancelled
+
+    cancelled = threading.Event()
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_POST(self):
+            self.rfile.read(int(self.headers["Content-Length"]))
+            if self.path.endswith("/cancel"):
+                cancelled.set()
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b"{}")
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("x-job-id", "abc")
+            self.end_headers()
+            for i in range(200):  # (a long stem: it never finishes before the cancel)
+                if cancelled.is_set():
+                    return
+                self.wfile.write(f'data: {{"type": "progress", "completed": {i}, "total": 400}}\n\n'.encode())
+                self.wfile.flush()
+                time.sleep(0.05)
+
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{srv.server_address[1]}"
+    steps = steps_for()
+    steps.notes = transcribe.muscriptor_notes(url)
+    job = Job("j", "transcribe", {})
+    seen = []
+
+    def watch():
+        while not job.cancelled:
+            seen.append(job.progress)
+            if job.progress > 0.07:
+                job._cancel.set()
+            time.sleep(0.05)
+
+    threading.Thread(target=watch, daemon=True).start()
+    try:
+        with pytest.raises(Cancelled):
+            transcribe.transcribe(
+                job, song(tmp_path), {"notes_model": "muscriptor", "noncommercial_ok": ["muscriptor"], "muscriptor_url": url}, steps
+            )
+        assert cancelled.wait(3), "the server was told to stop"
+        assert max(seen) > 0.05  # (the bar moved on the server's pieces, inside the first stem)
+    finally:
+        srv.shutdown()
+
+
+def test_a_long_stem_is_logged_a_tenth_at_a_time(tmp_path):
+    """Writing the notes is the slow step: the log says how far each stem has got, not only when it began."""
+    from songengine.jobs import JobStore
+
+    lines = []
+    store = JobStore(lines.append)
+    job = store.submit("transcribe", lambda j: transcribe.transcribe(j, song(tmp_path), {}, steps_for()), subject="Song")
+    for _ in range(200):
+        if job.state in ("done", "failed"):
+            break
+        __import__("time").sleep(0.05)
+    assert job.state == "done", job.message
+    said = [l.split(": ", 1)[1] for l in lines]
+    assert "Writing the bass's notes" in said
+    assert any(s.startswith("the bass: ") and s.endswith("notes so far") for s in said)
+    assert not any("100%" in s for s in said)  # (the next step's line says that)

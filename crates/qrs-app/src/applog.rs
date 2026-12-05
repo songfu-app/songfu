@@ -19,6 +19,20 @@ pub fn since_start_ms() -> u128 {
     START.get().map(|s| s.elapsed().as_millis()).unwrap_or(0)
 }
 
+/// Where the song engine this app starts writes what it does (`songengine.log`, beside quickrs.log): each job, each
+/// step, and how far a long one has got. Started afresh when it has grown past 1 MB. None before `init`.
+pub fn engine_log() -> Option<std::fs::File> {
+    let path = PATH.get()?.with_file_name("songengine.log");
+    if std::fs::metadata(&path).is_ok_and(|m| m.len() > 1 << 20) {
+        let _ = std::fs::remove_file(&path);
+    }
+    std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+        .ok()
+}
+
 /// Log to `<cache>/quickrs.log` from now on, panics included.
 pub fn init(cache: PathBuf) {
     // (once: main starts it, and AppState again)

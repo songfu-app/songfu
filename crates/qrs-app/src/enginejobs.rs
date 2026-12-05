@@ -844,6 +844,13 @@ pub fn cancel(id: u64) {
     }
 }
 
+/// Cancel was pressed and the job hasn't ended yet (the engine stops it at its next step).
+pub fn cancelling(id: u64) -> bool {
+    jobs()
+        .iter()
+        .any(|j| j.id == id && j.cancel.load(Ordering::Relaxed))
+}
+
 pub fn dismiss(id: u64) {
     jobs().retain(|j| j.id != id);
 }
@@ -1273,10 +1280,17 @@ pub fn start_engine(dir: &Path, base: &str, yourmt3: bool) -> Result<(), String>
     if let Some(port) = port_of(base) {
         cmd.args(["--port", &port.to_string()]);
     }
-    cmd.current_dir(dir)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
+    cmd.current_dir(dir).stdin(Stdio::null());
+    // (what it says goes to songengine.log beside quickrs.log: a slow transcription can be followed there)
+    match crate::applog::engine_log() {
+        Some(f) => {
+            let err = f.try_clone().map_or_else(|_| Stdio::null(), Stdio::from);
+            cmd.stdout(Stdio::from(f)).stderr(err);
+        }
+        None => {
+            cmd.stdout(Stdio::null()).stderr(Stdio::null());
+        }
+    }
     let child = spawn_grouped(&mut cmd).map_err(|e| {
         format!("couldn't start it with uv ({e}). uv must be installed: see https://docs.astral.sh/uv/")
     })?;
@@ -1544,8 +1558,14 @@ fn row(ui: &Ui, cfg: &Config, r: Rect, v: &View, time: f64) {
             keys.push(("\u{d7}", "dismiss", false));
         }
         (p, _) if p.finished() => keys.push(("\u{d7}", "dismiss", false)),
+        _ if cancelling(v.id) => {}
         _ => keys.push(("Cancel", "cancel", false)),
     }
+    let stage = if !v.phase.finished() && cancelling(v.id) {
+        "CANCELLING".to_string()
+    } else {
+        v.stage()
+    };
     let kh = px(34.0);
     // (the keys stay beside the name, however many lines the reason under it takes)
     let ky = r.min.y + px(12.0) + (px(82.0) - px(12.0) - kh) / 2.0 - px(4.0);
@@ -1579,7 +1599,7 @@ fn row(ui: &Ui, cfg: &Config, r: Rect, v: &View, time: f64) {
     };
     let cr = text::caps(
         &p,
-        &v.stage(),
+        &stage,
         pos2(r.min.x, r.min.y + px(12.0)),
         10.5,
         colour,
