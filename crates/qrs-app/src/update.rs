@@ -346,7 +346,7 @@ fn is_app(p: &Path) -> bool {
 }
 
 /// The user's own files and folders: never replaced, whatever a zip holds (keys, settings, scores, licks; the data
-/// folders, which all start with a dot: `.quickrs-cache`, `.update`).
+/// folders, which all start with a dot: `.songfu-cache` (`.quickrs-cache` before 0.1.5), `.update`).
 pub fn protected(name: &str) -> bool {
     let n = name.to_ascii_lowercase();
     n.starts_with('.')
@@ -1183,6 +1183,13 @@ pub fn notice(ui: &eframe::egui::Ui, st: &mut crate::state::AppState, area: efra
 
 #[cfg(test)]
 mod tests {
+    use super::protected;
+
+    #[test]
+    fn both_cache_folder_names_are_protected() {
+        assert!(protected(".songfu-cache") && protected(".quickrs-cache"));
+    }
+
     use super::*;
 
     /// A bug report opens a new issue on the public repo with the version filled in, the query encoded.
@@ -1344,7 +1351,7 @@ mod tests {
         let d = tmp("swap");
         let install = d.join("quickRS");
         std::fs::create_dir_all(install.join("licences")).unwrap();
-        std::fs::create_dir_all(install.join(".quickrs-cache")).unwrap();
+        std::fs::create_dir_all(install.join(".songfu-cache")).unwrap();
         for (f, t) in [
             ("quickrs.exe", "old exe"),
             ("README.txt", "old readme"),
@@ -1353,7 +1360,7 @@ mod tests {
             ("config.json", "my config"),
             ("userdata.json", "my scores"),
             ("mine.txt", "not in the zip"),
-            (".quickrs-cache/library.json", "index"),
+            (".songfu-cache/library.json", "index"),
         ] {
             std::fs::write(install.join(f), t).unwrap();
         }
@@ -1365,7 +1372,7 @@ mod tests {
             ("quickRS-0.3.0/licences/extra.txt", b"new file"),
             ("quickRS-0.3.0/keys.json", b"zip keys"),
             ("quickRS-0.3.0/config.json", b"zip config"),
-            ("quickRS-0.3.0/.quickrs-cache/library.json", b"zip index"),
+            ("quickRS-0.3.0/.songfu-cache/library.json", b"zip index"),
         ]);
         let unpacked = install.join(".update/0.3.0");
         extract_zip(&zip, &unpacked).unwrap();
@@ -1397,7 +1404,7 @@ mod tests {
         assert_eq!(read("config.json"), "my config");
         assert_eq!(read("userdata.json"), "my scores");
         assert_eq!(read("mine.txt"), "not in the zip");
-        assert_eq!(read(".quickrs-cache/library.json"), "index");
+        assert_eq!(read(".songfu-cache/library.json"), "index");
         // the running exe's .old couldn't be deleted: it's left for the next start
         #[cfg(windows)]
         assert_eq!(left, vec![install.join("quickrs.exe.old")]);
@@ -1573,12 +1580,12 @@ mod tests {
         // an older SongFu folder with the user's own files in it
         let d = tmp("winzip");
         let install = d.join("SongFu");
-        std::fs::create_dir_all(install.join(".quickrs-cache")).unwrap();
+        std::fs::create_dir_all(install.join(".songfu-cache")).unwrap();
         let mine = [
             ("keys.json", "my keys"),
             ("config.json", "my config"),
             ("userdata.json", "my scores"),
-            (".quickrs-cache/library.json", "index"),
+            (".songfu-cache/library.json", "index"),
             ("notes.txt", "not in the zip"),
         ];
         for (f, t) in mine {

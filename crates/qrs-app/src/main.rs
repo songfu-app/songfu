@@ -139,7 +139,11 @@ fn main() -> anyhow::Result<()> {
     qrs_audio::backend::asio_helper();
     applog::mark_start();
     // the log from the start, so a window that never opens still leaves a reason (P28.3)
-    applog::init(qrs_library::paths::DataDir::locate().cache());
+    let data = qrs_library::paths::DataDir::locate();
+    applog::init(data.cache());
+    if let Some(note) = data.cache_note() {
+        applog::write(note);
+    }
     if std::env::args().len() > 1 {
         attach_console();
     }

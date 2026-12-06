@@ -8,7 +8,7 @@
 //! lamp, the time, the keys); when it's saved the app shows `saved_notice` (the file's name and Open folder) over
 //! whatever page is up.
 //!
-//! The airlock (P23.13, owner request): a recording is written to `<data>/.quickrs-cache/recording/`, and only once
+//! The airlock (P23.13, owner request): a recording is written to `<data>/.songfu-cache/recording/`, and only once
 //! it's stopped, its header written and the file closed (the recorder's thread joined) is it moved into the
 //! recordings folder under its final name, so a file there is always whole and never held open. A recording under
 //! a second is deleted. One left behind by a crash is moved there on the next start as `... (recovered).wav`.
@@ -188,7 +188,7 @@ pub fn clock(seconds: f64) -> String {
 
 // -- the airlock ------------------------------------------------------------------------------------------------------
 
-/// Where recordings are written while they run: `<data>/.quickrs-cache/recording`.
+/// Where recordings are written while they run: `<data>/.songfu-cache/recording`.
 pub fn airlock(cache: &Path) -> PathBuf {
     cache.join("recording")
 }

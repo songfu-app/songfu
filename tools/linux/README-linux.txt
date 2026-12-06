@@ -91,7 +91,7 @@ new AppImage and replace the old file. Settings (F2) > Updates turns the check o
 7. Your data, and the log
 -------------------------
 Settings, scores, playlists and keys:  ~/.local/share/quickrs/
-The log:                               ~/.local/share/quickrs/.quickrs-cache/songfu.log
+The log:                               ~/.local/share/quickrs/.songfu-cache/songfu.log
 (Settings (F2) > Updates > "Show the log file" shows it; "Report a bug" there opens a GitHub issue with the
 version and your system filled in.) Deleting ~/.local/share/quickrs starts SongFu afresh.
 
