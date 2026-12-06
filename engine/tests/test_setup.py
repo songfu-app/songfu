@@ -76,6 +76,8 @@ class World:
 
     def __init__(self, tmp: Path, monkeypatch, key: str = "macos-arm64"):
         self.tmp, self.key = tmp, key
+        # (an update runs the new engine's own setup as a program, which names the machine it is really on)
+        self.host = setup.platform_key()
         self.root = tmp / "root"
         self.engine = self.root / "engine-0.1.0-aaa"
         for name, data in engine_files("0.1.0", "aaa 2026-12-01").items():
@@ -101,7 +103,10 @@ class World:
             "version": version,
             "build": build,
             "pack": item(pack, name=pack.name),
-            "platforms": {self.key: {"ffmpeg": item(self.ffmpeg, version="9.1", licence="LGPL-2.1-or-later", source_url="https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz")}},
+            "platforms": {
+                key: {"ffmpeg": item(self.ffmpeg, version="9.1", licence="LGPL-2.1-or-later", source_url="https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz")}
+                for key in {self.key, self.host}
+            },
             **more,
         }
         path = self.tmp / "files" / f"manifest-{version}.json"

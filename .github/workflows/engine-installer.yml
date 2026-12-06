@@ -33,6 +33,10 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, macos-15, windows-2025]
+    # (a step's own `shell` can't read the matrix, the job's default can: FFmpeg is built in MSYS2 on Windows)
+    defaults:
+      run:
+        shell: ${{ startsWith(matrix.os, 'windows') && 'msys2 {0}' || 'bash' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -54,7 +58,6 @@ jobs:
 
       # (the same script the ffmpeg workflow runs: an install here uses an FFmpeg built from this checkout)
       - name: FFmpeg, built here
-        shell: ${{ startsWith(matrix.os, 'windows') && 'msys2 {0}' || 'bash' }}
         run: |
           tools/ffmpeg/build.sh "$PWD/ffwork" "$PWD/ffout"
           mkdir -p rel
