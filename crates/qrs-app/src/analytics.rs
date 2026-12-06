@@ -1,4 +1,6 @@
-//! Anonymous usage counts (new in SongFu): how many people open the app and which kinds of parts they play, sent to
+//! Anonymous usage counts (new in SongFu): how many people open the app, which kinds of parts they play, and how song
+//! engine jobs end (the job's kind, ok or failed, a kind of error from a fixed list, rounded seconds, this computer
+//! or the worker: `enginejobs::Outcome`), sent to
 //! SongFu's PostHog project through songfu.app/ingest (the site's Worker passes them on to PostHog's US cloud).
 //!
 //! What goes out, and nothing else: the event's name, the app's version, the OS and CPU family, and a random install

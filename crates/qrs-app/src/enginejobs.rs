@@ -238,6 +238,12 @@ struct Handle {
     phase: Arc<Mutex<Phase>>,
     cancel: Arc<AtomicBool>,
     ctx: egui::Context,
+    /// For the usage counts: the job's kind (None: not counted), when it was asked for, whether a step ran on the
+    /// worker, and whether its end has been counted.
+    job: Option<&'static str>,
+    asked: Instant,
+    on_worker: std::cell::Cell<bool>,
+    counted: std::cell::Cell<bool>,
     /// The part of the job's whole that the step now running fills: (where it starts, how much of it). A job of
     /// two stages (a download, then the song made from it) gives each its share of the bar.
     window: std::cell::Cell<(f32, f32)>,
@@ -262,6 +268,16 @@ impl Handle {
             }
             p => p,
         };
+        // (the last step's place wins: a job the worker didn't answer runs here, and counts as here)
+        if let Phase::Going { place, .. } = &p {
+            self.on_worker.set(place.contains("worker"));
+        }
+        if p.finished()
+            && !self.counted.replace(true)
+            && let Some(job) = self.job
+        {
+            push_outcome(outcome(job, &p, self.asked.elapsed(), self.on_worker.get()));
+        }
         *self.phase.lock().unwrap_or_else(|e| e.into_inner()) = p;
         self.ctx.request_repaint();
     }
@@ -284,9 +300,102 @@ impl Handle {
     }
 }
 
+// -- usage counts: how jobs end ---------------------------------------------------------------------------------------
+
+/// How a job ended, for the anonymous usage counts (`engine job finished`): its kind, how it ended, a kind of error
+/// from a fixed list, rounded seconds, and whether it ran on the worker. Never the song's name, a path or the
+/// error's own words.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Outcome {
+    pub job: &'static str,
+    pub result: &'static str,
+    pub error: Option<&'static str>,
+    pub seconds: u64,
+    pub on_worker: bool,
+}
+
+/// Ended jobs not yet sent (the app takes them each frame); capped, so nothing grows when nobody takes them.
+static OUTCOMES: Mutex<Vec<Outcome>> = Mutex::new(Vec::new());
+
+fn push_outcome(o: Outcome) {
+    let mut v = lock(&OUTCOMES);
+    if v.len() < 50 {
+        v.push(o);
+    }
+}
+
+/// The jobs that have ended since the last call.
+pub fn take_outcomes() -> Vec<Outcome> {
+    std::mem::take(&mut *lock(&OUTCOMES))
+}
+
+/// A job's kind as counted (putting a song's own beats back is not counted).
+fn job_name(kind: &Kind) -> Option<&'static str> {
+    match kind {
+        Kind::Import { .. } => Some("import"),
+        Kind::Online { .. } => Some("online"),
+        Kind::Beats(_) => Some("beats"),
+        Kind::Chords => Some("chords"),
+        Kind::Transcribe(_) => Some("notes"),
+        Kind::BeatsUndo => None,
+    }
+}
+
+fn outcome(job: &'static str, phase: &Phase, took: Duration, on_worker: bool) -> Outcome {
+    let (result, error) = match phase {
+        Phase::Done { .. } => ("ok", None),
+        Phase::AlreadyThere => ("already_there", None),
+        Phase::Cancelled => ("cancelled", None),
+        Phase::Failed(why) => ("failed", Some(error_kind(why))),
+        Phase::Starting | Phase::Going { .. } => ("unknown", None),
+    };
+    Outcome {
+        job,
+        result,
+        error,
+        // (rounded to 5 seconds: the exact time adds nothing and makes an install's events more distinctive)
+        seconds: (took.as_secs() + 2) / 5 * 5,
+        on_worker,
+    }
+}
+
+/// A failure's kind, from a fixed list, read from the words the card shows. Unmatched is `other`; the words
+/// themselves never leave this computer.
+pub fn error_kind(why: &str) -> &'static str {
+    let w = why.to_lowercase();
+    let has = |words: &[&str]| words.iter().any(|x| w.contains(x));
+    if has(&["out of memory", "outofmemory", "not enough memory"]) {
+        "out_of_memory"
+    } else if has(&["ffmpeg"]) {
+        "no_ffmpeg"
+    } else if has(&["needs the song engine"]) {
+        "no_engine"
+    } else if has(&["isn't this computer's own address"]) {
+        "not_local"
+    } else if has(&[
+        "isn't answering",
+        "stopped answering",
+        "didn't reach the worker",
+        "didn't come back",
+    ]) {
+        "unreachable"
+    } else if has(&["timed out", "timeout"]) {
+        "timeout"
+    } else if has(&["couldn't be read as audio", "no audio in it"]) {
+        "bad_audio"
+    } else if has(&["download"]) {
+        "download"
+    } else if has(&["made no sense"]) {
+        "malformed"
+    } else {
+        "other"
+    }
+}
+
 /// Put a job on the card and run `work` for it on a thread of its own.
 fn spawn(kind: Kind, name: String, ctx: egui::Context, work: impl FnOnce(&Handle) + Send + 'static) -> u64 {
     let id = NEXT.fetch_add(1, Ordering::Relaxed);
+    let job = job_name(&kind);
     let phase = Arc::new(Mutex::new(Phase::Starting));
     let cancel = Arc::new(AtomicBool::new(false));
     jobs().push(Tracked {
@@ -303,6 +412,10 @@ fn spawn(kind: Kind, name: String, ctx: egui::Context, work: impl FnOnce(&Handle
             cancel,
             ctx,
             window: std::cell::Cell::new((0.0, 1.0)),
+            job,
+            asked: Instant::now(),
+            on_worker: std::cell::Cell::new(false),
+            counted: std::cell::Cell::new(false),
         })
     });
     id
@@ -2875,4 +2988,75 @@ fn notes_arrive_while_they_are_written() {
     let partial = seen.iter().filter(|s| !s.2 && s.1 > 0).count();
     assert!(partial >= 2, "the notes came in steps while it ran");
     let _ = id;
+}
+
+#[cfg(test)]
+mod job_counts {
+    use super::*;
+
+    #[test]
+    fn a_failed_job_counts_a_kind_of_error_and_never_its_words() {
+        let o = outcome(
+            "import",
+            &Phase::Failed(
+                "The song engine stopped answering (Superstition.mp3). What it was making was not kept."
+                    .into(),
+            ),
+            Duration::from_secs(63),
+            true,
+        );
+        assert_eq!(o.result, "failed");
+        assert_eq!(o.error, Some("unreachable"));
+        assert_eq!(o.seconds, 65);
+        assert!(o.on_worker);
+        let words = format!("{o:?}");
+        assert!(!words.contains("Superstition") && !words.contains("answering"));
+    }
+
+    #[test]
+    fn job_ends_are_counted_by_kind() {
+        let took = Duration::from_secs(1);
+        let ok = outcome("chords", &Phase::Done { message: "x".into() }, took, false);
+        assert_eq!((ok.result, ok.error, ok.seconds), ("ok", None, 0));
+        assert_eq!(
+            outcome("import", &Phase::AlreadyThere, took, false).result,
+            "already_there"
+        );
+        assert_eq!(
+            outcome("notes", &Phase::Cancelled, took, false).result,
+            "cancelled"
+        );
+        assert_eq!(job_name(&Kind::BeatsUndo), None);
+        assert_eq!(job_name(&Kind::Transcribe(PathBuf::new())), Some("notes"));
+    }
+
+    #[test]
+    fn failures_map_to_a_fixed_list() {
+        for (why, kind) in [
+            ("CUDA out of memory. Tried to allocate 2 GiB", "out_of_memory"),
+            ("ffmpeg was not found", "no_ffmpeg"),
+            (
+                "A second copy needs the song engine: start it in Settings",
+                "no_engine",
+            ),
+            (
+                "the song engine isn't answering (connection refused)",
+                "unreachable",
+            ),
+            (
+                "The worker stopped answering (reset). Nothing was brought back.",
+                "unreachable",
+            ),
+            ("the audio didn't reach the worker: broken pipe", "unreachable"),
+            (
+                "notes.txt couldn't be read as audio (no audio in it)",
+                "bad_audio",
+            ),
+            ("The download gave no file.", "download"),
+            ("the song engine's answer made no sense: eof", "malformed"),
+            ("Something new and strange", "other"),
+        ] {
+            assert_eq!(error_kind(why), kind, "{why}");
+        }
+    }
 }

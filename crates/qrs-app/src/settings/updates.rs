@@ -105,7 +105,7 @@ impl SettingsView {
             y,
             wd,
             "Send anonymous usage counts",
-            "app opens and kinds of parts played; never songs or files",
+            "app opens, kinds of parts played, engine job results; never songs or files",
             st.config.bool(crate::analytics::KEY_ON, true),
             &format!("toggle:{}", crate::analytics::KEY_ON),
             "md",

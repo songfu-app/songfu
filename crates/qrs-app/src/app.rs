@@ -1699,6 +1699,24 @@ impl eframe::App for QuickRs {
         }
         self.apply_shot();
         self.midi_frame();
+        // usage counts: how each engine job ended (its kind and a kind of error, never the song or the words)
+        for o in crate::enginejobs::take_outcomes() {
+            let mut props = vec![
+                ("job", o.job.into()),
+                ("result", o.result.into()),
+                ("seconds", o.seconds.into()),
+                (
+                    "where",
+                    if o.on_worker { "worker" } else { "this_computer" }.into(),
+                ),
+            ];
+            if let Some(e) = o.error {
+                props.push(("error", e.into()));
+            }
+            self.state
+                .analytics
+                .capture(&self.state.config, "engine job finished", &props);
+        }
         // (the watch folder: the library is read again when a song arrived)
         crate::watchfolder::frame(&self.state);
         self.update_scale(&ctx);
