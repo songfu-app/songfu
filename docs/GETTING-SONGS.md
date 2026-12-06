@@ -281,8 +281,8 @@ feedpak folder, so a tab, stems or a beat grid can be added to it later.
 
 ### The song engine: stems, beats and chords
 
-The song engine is a separate program in the `engine` folder. It runs on your
-own computer and does the things that need a model:
+The song engine is a separate program that SongFu installs for you. It runs on
+your own computer and does the things that need a model:
 
 * **Stems.** A song you add gets its instruments on separate faders (vocals,
   drums, bass, guitar, piano and the rest), so you can turn your own
@@ -295,13 +295,51 @@ own computer and does the things that need a model:
 Your songs are not sent anywhere: a job names files on your disk, and the
 engine answers only the computer it runs on.
 
-**Starting it.** Settings (`F2`) > *Library* > *SONG ENGINE* says whether it
-is running, and *Start the engine* starts it. It needs
-[uv](https://docs.astral.sh/uv/) and FFmpeg installed; the first start
-downloads the models. `engine/README.md` has the rest, and how to run it by
-hand.
+**Installing it.** Settings (`F2`) > *Library* > *SONG ENGINE* says *Not
+installed* on a new SongFu, and how much the install takes: about 400 MB to
+download and 1.1 GB of disk on a Mac (more on a PC with an NVIDIA card, where
+PyTorch for the card is about 2.9 GB to download). Press *Install the song
+engine*. There is nothing to install first: no Python, no FFmpeg, no terminal.
 
-![Settings > Library > Song engine](../screenshots/engine-settings.png)
+![Settings > Library > Song engine, before installing](../screenshots/engine-install.png)
+
+The card names each step and how far it is, and *Cancel* stops it. What was
+already fetched is kept, so *Install* carries on from there. It takes a few
+minutes, most of it downloading, and you can keep playing meanwhile. When it
+is done the engine starts by itself.
+
+![Installing the song engine](../screenshots/engine-installing.png)
+
+If it can't finish, the card says why and what to do: no connection, a
+download that arrived damaged (it is thrown away and never run), or a disk
+with too little room (it says how much is needed and how much is free). An
+Intel Mac gets no install button: PyTorch no longer builds for it.
+
+**What the install puts where.** Everything goes in one folder, `engine`
+inside [SongFu's data folder](INSTALL.md#where-your-data-lives): its own copy
+of [uv](https://docs.astral.sh/uv/) and Python, the Python packages, the model
+files, and FFmpeg. Nothing else on your computer is changed: not the PATH, and
+not a uv, Python or FFmpeg of your own. FFmpeg comes as a separate program
+under the LGPL (version 2.1 or later), built by us to read audio only; its
+licence and the address of its source are beside it in the folder's `bin`.
+
+**Starting and stopping.** The same card says whether the engine is running,
+with *Start the engine* and *Stop the engine*.
+
+![Settings > Library > Song engine, installed](../screenshots/engine-settings.png)
+
+**Updating.** A new SongFu can come with a newer engine. The card then offers
+*Update the song engine*. It downloads only what changed, and the engine you
+have keeps working until the new one is ready. If the update fails, the old
+engine is still there.
+
+**Removing.** *Remove the song engine* asks once, stops the engine and deletes
+its folder, model files included. Your songs and settings stay as they are.
+
+**If you build SongFu from source**, it starts the `engine` folder of the
+source tree with the uv on your PATH, as before, and offers no install. So
+does a `"engine_dir"` you set in `config.json`. `engine/README.md` has the
+rest, and how to run the engine by hand.
 
 **Adding a song.** With the engine running, *Add a song* (`Ctrl+O`) hands the
 file to it. A card at the bottom right says what it is doing and how far along
@@ -362,9 +400,15 @@ What you should know:
   play on, with [yt-dlp](https://github.com/yt-dlp/yt-dlp), even when a
   [worker](#a-worker-the-song-engine-on-another-computer) makes the song. When no engine is
   running here, *Find online* starts this computer's own and says so: type your
-  words while it starts, and Enter searches once it answers. (The first start
-  installs the online part, which takes longer.) A worker never fetches
-  anything from the web itself: it only takes audio sent to it.
+  words while it starts, and Enter searches once it answers. A worker never
+  fetches anything from the web itself: it only takes audio sent to it.
+* **The online part is installed only when you ask for it.** The engine's
+  install leaves yt-dlp out. The first time you open *Find online*, it says so
+  beside the notice above, and *I understand: install the online part* adds
+  it (a small download) and starts the engine again. *Remove the online part*
+  on the engine's card in Settings takes it away again.
+
+  ![The online part, offered](../screenshots/find-online-offer.png)
 * YouTube answers a download with a puzzle in JavaScript. yt-dlp solves it
   with [Deno](https://deno.com), which the online part installs inside the
   engine's own folder: there is nothing to install yourself. If an engine
@@ -378,7 +422,10 @@ What you should know:
   page it came from, as `downloaded_from` in its `manifest.yaml`.
 * Sites change, and a search or a download then fails until yt-dlp is
   updated. The card says the site failed, with the reason, and nothing is
-  added.
+  added. On an installed engine the failed download's card then offers
+  *Update the online part*: it fetches the newest yt-dlp (sites change faster
+  than SongFu is released), starts the engine again and tries the download
+  again, with no restart of SongFu.
 
 
 ### iReal Pro chord charts
@@ -593,45 +640,85 @@ sending and bringing back included.
 
 #### What you need
 
-* Both computers on the same network.
-* On the worker: [uv](https://docs.astral.sh/uv/), FFmpeg, and a copy of
-  SongFu's `engine` folder.
+* Both computers on the same network (or on one private network: see
+  [a server](#a-server-somewhere-else)).
+* A worker that is an Apple silicon Mac, a 64-bit Windows PC, or a Linux
+  machine (x64 or arm64). An NVIDIA card is used when there is one.
+* About 1.1 GB of disk on a Mac, 1 GB without a graphics card, 6.4 GB with
+  PyTorch for an NVIDIA card.
 * The worker's address on your network. The worker prints it when it starts:
   a number such as `192.168.1.20`, or its name ending in `.local`. A short
   name you use for SSH is not an address: it lives in your SSH settings only.
 
+Nothing has to be installed first: no Python, no uv, no FFmpeg. The install
+brings its own, in one folder, and changes nothing else on the machine.
+
 #### On the worker, once
 
-1. Copy the `engine` folder there from your copy of SongFu's source, on the
-   computer you play on:
+**A Mac or a Linux machine.** In a terminal on the worker:
 
-   ```
-   engine/copy-to.sh you@192.168.1.20:songengine/
-   ```
+```
+curl -fsSL https://songfu.app/engine/install.sh | sh
+```
 
-   It also writes which commit the copy is of, so the worker can say it.
+**A Windows PC.** In PowerShell on the worker:
 
-2. In that folder on the worker, install it with its models:
+```
+irm https://songfu.app/engine/install.ps1 | iex
+```
 
-   ```
-   cd ~/songengine
-   uv sync --extra models
-   ```
+Either one puts the engine in `songfu-engine` in your home folder, picks the
+PyTorch for the machine (the Mac's graphics chip, an NVIDIA card, or the
+processor alone) and fetches the model files. It ends by printing the two
+commands that start it.
 
-   On arm64 Linux (a GB10) this takes PyTorch with CUDA from PyTorch's own
-   index. To check that the graphics card is used:
+If you would rather read a script before running it, do it in two steps:
 
-   ```
-   uv run --extra models python -c "import torch; print(torch.cuda.is_available())"
-   ```
+```
+curl -fsSL -o install.sh https://songfu.app/engine/install.sh
+less install.sh
+sh install.sh
+```
+
+What the script takes (`sh install.sh --cpu`, or after `| sh -s --` in the
+one-line form; in PowerShell `-Dir`, `-Release`, `-Cpu`, `-Cuda`, `-Service`):
+
+| | |
+|---|---|
+| `--dir DIR` | where it goes, in place of `~/songfu-engine` |
+| `--release v0.1.5` | that release's engine, in place of the latest |
+| `--cpu`, `--cuda` | the PyTorch build, in place of the one picked by looking for an NVIDIA card |
+| `--service` | start the worker whenever the machine starts (below) |
+
+To check which PyTorch it got and whether the graphics card is used, look at
+`installed.json` in the folder: `"gpu"` says `cuda`, `mps` (a Mac) or `cpu`.
+
+**Updating a worker.** When the SongFu you play on is updated, update the
+worker to match:
+
+```
+~/songfu-engine/songengine setup --update
+```
+
+Its pairing, its model files and its service are kept, and the engine it had
+keeps working until the new one is ready.
+
+**Removing it.** Run `~/songfu-engine/songengine service remove` if you set up
+the service, then delete the `songfu-engine` folder. That is all of it.
+
+**Developers.** `engine/copy-to.sh you@192.168.1.20:songengine/` still copies
+the `engine` folder of a source tree to a machine, to run with `uv sync
+--extra models` and `uv run --extra models songengine serve --lan` there.
 
 #### Start the worker
 
-In the same folder on the worker:
+On the worker:
 
 ```
-uv run --extra models songengine serve --lan
+~/songfu-engine/songengine serve --lan
 ```
+
+(On Windows: `%USERPROFILE%\songfu-engine\songengine.cmd serve --lan`.)
 
 It prints which code it runs, its address and a six-digit pairing code, and
 waits:
@@ -643,14 +730,12 @@ To pair, in SongFu: Settings > Library > Song engine > A worker on another compu
   Code:    123456
 ```
 
-The part in brackets is the commit the copy was made from, and its date. If
-it is older than the SongFu you play on, the worker is out of date: run
-`copy-to.sh` again, then stop the worker (`Ctrl+C`) and start it again. "with
-changes" means the copy had edits that weren't committed, and "build unknown"
-means it was copied another way.
+The part in brackets is the commit the engine was built from, and its date.
+If it is older than the SongFu you play on, the worker is out of date: run
+`songengine setup --update` on it, then stop the worker (`Ctrl+C`) and start
+it again.
 
-Leave it running. The first song downloads the models, which takes a few
-minutes once. Its window then shows each job as it arrives, each step as it
+Leave it running. Its window then shows each job as it arrives, each step as it
 begins and the job as it ends, with the song, the computer that asked, and
 how long the job and each of its steps took:
 
@@ -664,9 +749,45 @@ how long the job and each of its steps took:
 10:42:21  Add a song "A Song.mp3" for studio-mac: done in 14.2 s: reading the audio 0.3 s, separating the instruments 9.8 s, writing the audio files 0.9 s, finding the beats 3.0 s, finishing the song 0.2 s
 ```
 
-*Copy its command* in SongFu's Settings puts this line on the clipboard, to
-paste into a terminal on the worker. (The card does not print it: SongFu's
-font draws two hyphens as one dash.)
+SongFu's Settings has no button that installs a worker: *Open the worker
+guide* on the card brings you to this page.
+
+#### Keep it running: the service
+
+A worker you start by hand stops when you close its window. To have it start
+by itself:
+
+```
+~/songfu-engine/songengine service install
+```
+
+(or `--service` on the install script). It prints where it put the service,
+and then what the worker says, the pairing code included. Later,
+`songengine service log` shows what the worker last said, and
+`songengine service remove` stops it starting by itself. No administrator is
+needed on any system:
+
+* **macOS**: a launch agent in `~/Library/LaunchAgents`. It starts when you
+  log in, so a Mac that nobody sits at needs automatic login turned on in
+  System Settings.
+* **Linux**: a systemd unit of your own user. It starts with the machine once
+  lingering is on; the command says so when it couldn't turn it on, and gives
+  the one line that does (`sudo loginctl enable-linger $USER`).
+* **Windows**: a Scheduled Task named "SongFu engine". It starts when you log
+  in.
+
+#### A server somewhere else
+
+A worker answers the network it is on and nothing else: it speaks plain HTTP
+and pairs with a six-digit code, which is right for your home network and not
+for the open internet. To use a server you rent, put it and the computer you
+play on in one private network, such as [Tailscale](https://tailscale.com) or
+WireGuard, and give SongFu the server's address in that network. Do not open
+the worker's port (47616) to the internet: SongFu has no way yet to keep a
+public worker private.
+
+On a server with no graphics card, install with `--cpu`: the songs are made on
+the processor, which works and is slow.
 
 #### Pair, once
 

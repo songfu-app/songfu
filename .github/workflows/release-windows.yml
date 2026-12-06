@@ -154,3 +154,17 @@ jobs:
             } >> notes.md
             gh release edit "$TAG" --notes-file notes.md
           fi
+
+      # the song engine that goes with this release: its pack and manifest (Settings > Song engine and the install
+      # scripts fetch them). Whichever release workflow runs first attaches it.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.windows.outputs.tag }}
+          path: src
+
+      - name: Attach the song engine
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.windows.outputs.tag }}
+        run: src/tools/engine/attach-to-release.sh "$TAG"

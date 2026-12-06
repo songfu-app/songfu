@@ -1056,6 +1056,7 @@ impl QuickRs {
             crate::downloads::stage_shot(&name);
             crate::feedforge::stage_shot(&name);
             crate::enginejobs::stage_shot(&name);
+            crate::settings::engine::stage_shot(&name);
             // (Find a song online: the panel with made-up results, the notice, or nothing typed)
             self.lib.online = name
                 .strip_prefix("72o_online_")

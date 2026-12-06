@@ -505,7 +505,18 @@ impl SettingsView {
         if have {
             return;
         }
-        self.engine_act(st, "restart");
+        // (the engine installed from Settings gets the part from its own setup; one in a source tree from uv,
+        // when it starts again)
+        match engine::managed(&st.config) {
+            Some(inst) if inst.has("yourmt3") => self.engine_act(st, "restart"),
+            Some(_) => engine::install_job(
+                &st.config,
+                crate::engineinstall::Job::Add("yourmt3"),
+                None,
+                st.ctx.clone(),
+            ),
+            None => self.engine_act(st, "restart"),
+        }
         self.say("Installing YourMT3+: the song engine starts again with it, a few minutes the first time");
     }
 }

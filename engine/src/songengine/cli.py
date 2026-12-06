@@ -8,7 +8,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import __version__, pipeline, version_line
+from . import __version__, pipeline, tools, version_line
 from .jobs import JobStore
 
 
@@ -59,8 +59,20 @@ def main(argv: list[str] | None = None) -> int:
     n.add_argument("--model", help="the notes model: basic_pitch (the default), yourmt3 or muscriptor")
     n.add_argument("--agree", action="store_true", help="agree to the chosen model's non-commercial terms (MuScriptor)")
     n.add_argument("--muscriptor-url", help="the address of a MuScriptor server, for --model muscriptor")
+    from . import setup
+
+    setup.arguments(sub.add_parser("setup", help="install, repair or update this engine's parts in its own folder"))
+    from . import service
+
+    service.arguments(sub.add_parser("service", help="start this engine as a worker whenever this machine starts"))
     a = ap.parse_args(argv)
 
+    if a.cmd == "setup":
+        return setup.run(a)
+    if a.cmd == "service":
+        return service.run(a)
+    # (an installed engine keeps its model files and a worker's pairing in its own folder)
+    tools.adopt_root()
     steps = pipeline.Steps()
     if a.cmd == "serve":
         from .server import serve

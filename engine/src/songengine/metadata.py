@@ -14,11 +14,12 @@ from __future__ import annotations
 
 import logging
 import re
-import shutil
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+
+from . import tools
 
 log = logging.getLogger("songengine.metadata")
 
@@ -267,12 +268,13 @@ def stored(manifest: dict[str, Any]) -> tuple[dict[str, Any], dict[str, str]]:
 def cover_jpeg(picture: bytes | None) -> bytes | None:
     """An embedded picture as the cover the library shows: its middle square, 600 by 600, JPEG. None when there
     is no picture, it is too large, FFmpeg is missing or it will not decode. Never raises."""
-    if not picture or len(picture) > MAX_PICTURE or shutil.which("ffmpeg") is None:
+    ffmpeg = tools.ffmpeg() if picture and len(picture) <= MAX_PICTURE else None
+    if ffmpeg is None:
         return None
     try:
         run = subprocess.run(
             [
-                "ffmpeg", "-v", "error", "-i", "pipe:0", "-frames:v", "1",
+                ffmpeg, "-v", "error", "-i", "pipe:0", "-frames:v", "1",
                 "-vf", f"crop='min(iw,ih)':'min(iw,ih)',scale={COVER_SIZE}:{COVER_SIZE}",
                 "-q:v", "3", "-f", "image2pipe", "-c:v", "mjpeg", "pipe:1",
             ],  # fmt: skip

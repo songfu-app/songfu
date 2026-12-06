@@ -92,4 +92,5 @@ nav:
   - For developers:
       - Building on macOS: BUILDING-macOS.md
       - Releasing: RELEASING.md
+      - The engine manifest: ENGINE-MANIFEST.md
   - songfu.app: https://songfu.app

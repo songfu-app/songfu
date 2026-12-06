@@ -39,6 +39,7 @@ def test_health_and_models(server):
     status, body = call(server, "GET", "/v1/health")
     assert status == 200 and body["ok"] and body["busy"] is False and "demucs" in body["models"]
     assert body["name"] == "songengine"
+    assert set(body["installed"]) == {"root", "parts", "torch", "ffmpeg"} and set(body["installed"]["torch"]) == {"build", "version", "gpu"}
     status, body = call(server, "GET", "/v1/models")
     assert status == 200
     defaults = [m for m in body["models"] if m["default"]]

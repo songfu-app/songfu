@@ -28,7 +28,7 @@
 //! matters (`centre_x`, `centre_y`, `centred`, `inflate`).
 
 mod audio;
-mod engine;
+pub mod engine;
 pub mod fastout;
 mod feedforge;
 mod guide;

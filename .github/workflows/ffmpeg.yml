@@ -1,0 +1,129 @@
+# Builds the FFmpeg the song engine comes with: LGPL, decoding only, one static program per system
+# (tools/ffmpeg/build.sh has the configure line, and refuses a build with GPL or non-free parts). Run by hand when
+# FFmpeg's version changes. Each build goes out with FFmpeg's licence, the configure line and the source's address,
+# in a draft release named ffmpeg-<version>-songfu.<n>. After publishing it, write the files into the pins:
+# tools/engine/pin-ffmpeg.py <platform> <file> <address>, once per platform, and commit tools/engine/pins.json.
+name: ffmpeg
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: FFmpeg's version (a release on ffmpeg.org)
+        default: "9.1"
+      n:
+        description: Our build number for that version (1, 2, ...)
+        default: "1"
+      release:
+        description: Make the draft release (off builds only, and keeps the files as artifacts)
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ffmpeg (${{ matrix.platform }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-15, platform: macos-arm64 }
+          - { os: ubuntu-24.04, platform: linux-x64 }
+          - { os: ubuntu-24.04-arm, platform: linux-arm64 }
+          - { os: windows-2025, platform: windows-x64 }
+    defaults:
+      run:
+        shell: ${{ matrix.platform == 'windows-x64' && 'msys2 {0}' || 'bash' }}
+    env:
+      FFMPEG_VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build tools (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends build-essential nasm xz-utils curl
+
+      - name: Build tools (macOS)
+        if: runner.os == 'macOS'
+        run: brew install nasm
+
+      - name: Build tools (Windows)
+        if: runner.os == 'Windows'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: make diffutils tar xz curl mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-nasm
+
+      - name: Build
+        run: tools/ffmpeg/build.sh "$PWD/ffwork" "$PWD/ffout"
+
+      # (signed so macOS runs it without asking; with no certificate set, ad hoc, as the Mac release is)
+      - name: Sign (macOS)
+        if: runner.os == 'macOS'
+        env:
+          CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
+          CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+        run: |
+          id="-"
+          if [ -n "$CERT_P12" ]; then
+            kc="$RUNNER_TEMP/ffmpeg-sign.keychain-db"
+            echo "$CERT_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+            security create-keychain -p "" "$kc"
+            security set-keychain-settings -lut 3600 "$kc"
+            security unlock-keychain -p "" "$kc"
+            security import "$RUNNER_TEMP/cert.p12" -k "$kc" -P "$CERT_PASSWORD" -T /usr/bin/codesign
+            security set-key-partition-list -S apple-tool:,apple: -s -k "" "$kc" >/dev/null
+            security list-keychains -d user -s "$kc" login.keychain-db
+            id=$(security find-identity -v -p codesigning "$kc" | awk '/Developer ID Application/ {print $2; exit}')
+            rm -f "$RUNNER_TEMP/cert.p12"
+          fi
+          codesign --force --options runtime --timestamp -s "${id:--}" ffout/ffmpeg || codesign --force -s - ffout/ffmpeg
+          codesign -dv ffout/ffmpeg
+
+      - name: Check and pack
+        run: |
+          exe=ffout/ffmpeg; [ -f "$exe" ] || exe=ffout/ffmpeg.exe
+          "$exe" -hide_banner -version | tee version.txt
+          if grep -E -- '--enable-(gpl|nonfree|version3)' version.txt; then echo "this build isn't LGPL-only" >&2; exit 1; fi
+          test -f ffout/LICENSE.md && test -f ffout/BUILD.txt
+          name="ffmpeg-${FFMPEG_VERSION}-${{ matrix.platform }}.tar.gz"
+          tar -czf "$name" -C ffout .
+          ls -l "$name"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ffmpeg-${{ inputs.version }}-${{ matrix.platform }}
+          path: ffmpeg-*.tar.gz
+          if-no-files-found: error
+
+  release:
+    needs: build
+    if: inputs.release
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - name: A draft release with every build and its checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ffmpeg-${{ inputs.version }}-songfu.${{ inputs.n }}
+        run: |
+          sha256sum ffmpeg-*.tar.gz > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          {
+            echo "FFmpeg ${{ inputs.version }} as the SongFu song engine uses it: decoding only, one static program per system."
+            echo
+            echo "FFmpeg is licensed under the LGPL, version 2.1 or later. Each archive holds FFmpeg's licence (LICENSE.md, COPYING.LGPLv2.1) and BUILD.txt, which gives the exact configure line and the address of the source it was built from: https://ffmpeg.org/releases/ffmpeg-${{ inputs.version }}.tar.xz. The build script is tools/ffmpeg/build.sh in this repository at this commit."
+          } > notes.md
+          # --prerelease: GitHub never calls a pre-release "the latest release", and songfu.app's update check and
+          # download page serve whatever GitHub calls the latest. Keep the box ticked when publishing the draft.
+          gh release create "$TAG" --draft --prerelease --title "FFmpeg ${{ inputs.version }} for the song engine (build ${{ inputs.n }})" --notes-file notes.md --target "$GITHUB_SHA" ffmpeg-*.tar.gz SHA256SUMS.txt

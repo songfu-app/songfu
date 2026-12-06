@@ -53,6 +53,17 @@ yourmt3 = [
     "torch>=2.4; sys_platform != 'darwin'",
     "torchaudio>=2.4; sys_platform != 'darwin'",
 ]
+# Which PyTorch, on Windows and on Linux with an Intel or AMD processor: `cuda` takes the build for an NVIDIA card,
+# `cpu` the much smaller build that runs on the processor alone. `songengine setup` picks one by looking for a card.
+# With neither, PyPI's build is used. A Mac and an arm64 Linux machine have one build each, whatever is asked.
+cuda = [
+    "torch>=2.4; sys_platform != 'darwin'",
+    "torchaudio>=2.4; sys_platform != 'darwin'",
+]
+cpu = [
+    "torch>=2.4; sys_platform != 'darwin'",
+    "torchaudio>=2.4; sys_platform != 'darwin'",
+]
 online = [
     "yt-dlp[deno]>=2026.11.23",
     # (yt-dlp's `deno` extra: Deno itself, MIT, installed beside this Python.) And the scripts that answer YouTube's
@@ -84,14 +95,30 @@ requires-dist = [
 dev = ["pytest>=8.0"]
 
 # PyPI's PyTorch for arm64 Linux has no CUDA in it, so an arm64 NVIDIA machine (a GB10) would run on its processor.
-# There, PyTorch comes from PyTorch's own CUDA 13 index. Every other machine takes PyPI's build.
+# There, PyTorch comes from PyTorch's own CUDA 13 index. Elsewhere the `cuda` and `cpu` extras choose (above).
+[tool.uv]
+conflicts = [[{ extra = "cuda" }, { extra = "cpu" }]]
+
 [tool.uv.sources]
-torch = [{ index = "pytorch-cu130", marker = "sys_platform == 'linux' and platform_machine == 'aarch64'" }]
-torchaudio = [{ index = "pytorch-cu130", marker = "sys_platform == 'linux' and platform_machine == 'aarch64'" }]
+torch = [
+    { index = "pytorch-cu130", marker = "sys_platform == 'linux' and platform_machine == 'aarch64'" },
+    { index = "pytorch-cu130", extra = "cuda", marker = "sys_platform == 'win32' or (sys_platform == 'linux' and platform_machine == 'x86_64')" },
+    { index = "pytorch-cpu", extra = "cpu", marker = "sys_platform == 'win32' or (sys_platform == 'linux' and platform_machine == 'x86_64')" },
+]
+torchaudio = [
+    { index = "pytorch-cu130", marker = "sys_platform == 'linux' and platform_machine == 'aarch64'" },
+    { index = "pytorch-cu130", extra = "cuda", marker = "sys_platform == 'win32' or (sys_platform == 'linux' and platform_machine == 'x86_64')" },
+    { index = "pytorch-cpu", extra = "cpu", marker = "sys_platform == 'win32' or (sys_platform == 'linux' and platform_machine == 'x86_64')" },
+]
 
 [[tool.uv.index]]
 name = "pytorch-cu130"
 url = "https://download.pytorch.org/whl/cu130"
+explicit = true
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
 explicit = true
 
 [build-system]
