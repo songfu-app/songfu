@@ -94,6 +94,16 @@ The `release-windows` workflow adds the Windows paragraph by itself when the
 notes don't have it yet. Leave the Windows paragraph out of a release with no
 Windows build.
 
+Both release workflows put a download button for each app file at the top of
+the notes, between `<!-- download-buttons:start -->` and
+`<!-- download-buttons:end -->`, rebuilt from the files the release has. If you
+paste new notes over them, keep that block, or put it back with
+`GH_REPO=songfu-app/songfu tools/release/download_buttons.py <tag>`
+(`--print` shows the result without changing anything). The button images are
+`.github/release-assets/*.svg`, made by `tools/release/make_buttons.py`
+with the text drawn as outlines, because GitHub shows images in the notes
+without their fonts.
+
 
 ### The Windows build by hand
 

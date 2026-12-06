@@ -168,3 +168,11 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: ${{ needs.windows.outputs.tag }}
         run: src/tools/engine/attach-to-release.sh "$TAG"
+
+      # a button per app file at the top of the notes (.github/release-assets), rebuilt from the files there now
+      - name: Download buttons in the notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.windows.outputs.tag }}
+        run: python3 src/tools/release/download_buttons.py "$TAG"
