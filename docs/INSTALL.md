@@ -166,7 +166,7 @@ In it: `config.json` (settings and song folders), `userdata.json` (scores,
 favourites, playlists, saved licks, the amp room's saved sounds, each song's
 pitch and stem mix), `keys.json` if you saved keys in Settings, `takes` (your
 recorded takes) and `.quickrs-cache` (the library index, covers and
-`quickrs.log`; safe to delete).
+`songfu.log`; safe to delete).
 
 Recordings (`R`) go elsewhere: a `quickRS Recordings` folder in your Music
 folder, named after the song. Settings > *Library* > *RECORDINGS*

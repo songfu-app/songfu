@@ -672,7 +672,7 @@ impl AppState {
         })
     }
 
-    /// A message that's also an error worth keeping (quickrs.log).
+    /// A message that's also an error worth keeping (songfu.log).
     pub fn say_error(&mut self, msg: impl Into<String>) {
         let m = msg.into();
         crate::applog::write(&m);
@@ -750,7 +750,7 @@ pub fn python_audio_prefs(cfg: &Config) -> Option<AudioPrefs> {
     Some(p)
 }
 
-/// What the key lookup found, in quickrs.log (never the keys).
+/// What the key lookup found, in songfu.log (never the keys).
 fn log_keys(state: &crate::keyfile::KeyState) {
     use crate::keyfile::KeyState;
     let msg = match state {
