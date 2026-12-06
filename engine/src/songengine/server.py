@@ -35,7 +35,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Callable
 
-from . import __version__, build, models, online, pipeline
+from . import __version__, build, models, online, pipeline, tools
 from .jobs import Job, JobError, JobStore
 from .worker import Worker
 
@@ -208,6 +208,8 @@ def make_handler(engine: Engine):
                         "busy": engine.jobs.busy(),
                         "worker": engine.worker is not None,
                         "online": online.installed() or engine.steps.search is not None,
+                        # (the parts, which PyTorch and whether a graphics card is used, whether FFmpeg is there)
+                        "installed": tools.installed(),
                     },
                 )
             elif len(parts) == 4 and parts[:2] == ["v1", "jobs"] and parts[3] == "result":

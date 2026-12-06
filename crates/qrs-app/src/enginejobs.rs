@@ -579,13 +579,52 @@ pub fn online_dir(data_root: &Path) -> PathBuf {
     data_root.join("online")
 }
 
+/// The engine installed from Settings, when that is the one this app starts.
+pub fn managed(cfg: &Config) -> Option<crate::engineinstall::Installed> {
+    use crate::engineinstall as install;
+    engine_dir(cfg)
+        .filter(|d| install::is_installed_engine(d))
+        .and_then(|_| install::installed(&install::home(cfg)))
+}
+
+/// The engine installed from Settings has no online part (it is installed when asked for, not before).
+pub fn lacks_online_part(cfg: &Config) -> bool {
+    managed(cfg).is_some_and(|i| !i.has("online"))
+}
+
+/// The engine's reason is the one a site that changed gives: the search or the audio was refused, which a newer
+/// yt-dlp usually mends. (The engine's own words: `engine/src/songengine/online.py`.)
+pub fn site_changed(why: &str) -> bool {
+    why.contains("didn't give the audio") || why.contains("didn't answer the search")
+}
+
+/// Update the online part, then download `hit` again: the engine starts again with the newer yt-dlp, with no
+/// restart of SongFu.
+fn update_online_then_add(cfg: &Config, hit: &qrs_engine::Hit, dir: &Path, keep: &Path, ctx: egui::Context) {
+    use crate::engineinstall::{self as install, Job};
+    install_job(cfg, Job::UpdateOnline, None, ctx.clone());
+    let (cfg, hit, dir, keep) = (cfg.clone(), hit.clone(), dir.to_path_buf(), keep.to_path_buf());
+    std::thread::spawn(move || {
+        while install::working() {
+            std::thread::sleep(Duration::from_millis(200));
+        }
+        if install::phase() == install::Phase::Done(Job::UpdateOnline) {
+            install::take_finished();
+            if wait_online(&cfg, Duration::from_secs(120)).is_none() {
+                add_online(&cfg, &hit, &dir, &keep, false, ctx);
+            }
+        }
+    });
+}
+
 /// Can this computer's engine search and download? `Err` says what to do when it can't.
 pub fn online_ready(cfg: &Config) -> Result<(), String> {
     match health(cfg) {
         Ok(h) if h.online => Ok(()),
         Ok(_) => Err(
-            "The song engine on this computer is running without its online part. Stop it in Settings \u{203a} \
-             Library (or quit whatever started it), then press Start the engine there: that installs it."
+            "The song engine on this computer is running without its online part. Started by hand, it needs \
+             uv sync --extra online in its folder; installed from Settings, open Find a song online again to \
+             install the part."
                 .into(),
         ),
         Err(_) => Err(
@@ -1270,20 +1309,30 @@ pub fn models_view(
 
 // -- the engine process ----------------------------------------------------------------------------------------------
 
-/// The folder that holds the engine: config's `engine_dir`, else an `engine` folder beside the app or above it
-/// (a build run from its source tree).
+/// The folder that holds the engine (the one with its pyproject.toml): config's `engine_dir`, else an `engine`
+/// folder beside the app or above it (a build run from its source tree), else the engine installed from Settings
+/// (in the data folder). A developer, and anyone who set `engine_dir`, gets what they had before there was an
+/// install.
 pub fn engine_dir(cfg: &Config) -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok();
+    engine_dir_from(cfg, exe.as_deref())
+}
+
+/// `engine_dir`, for a program at `exe`.
+pub fn engine_dir_from(cfg: &Config, exe: Option<&Path>) -> Option<PathBuf> {
     let set = cfg.str(KEY_DIR, "");
     if !set.trim().is_empty() {
         let p = PathBuf::from(set.trim());
         return p.join("pyproject.toml").is_file().then_some(p);
     }
-    let exe = std::env::current_exe().ok()?;
-    exe.ancestors()
-        .skip(1)
-        .take(6)
-        .map(|d| d.join("engine"))
-        .find(|d| d.join("pyproject.toml").is_file() && d.join("src/songengine").is_dir())
+    exe.and_then(|exe| {
+        exe.ancestors()
+            .skip(1)
+            .take(6)
+            .map(|d| d.join("engine"))
+            .find(|d| d.join("pyproject.toml").is_file() && d.join("src/songengine").is_dir())
+    })
+    .or_else(|| crate::engineinstall::engine_folder(&crate::engineinstall::home(cfg)))
 }
 
 /// This app started an engine that is still running.
@@ -1308,24 +1357,38 @@ pub fn port_of(base: &str) -> Option<u16> {
         .and_then(|(_, p)| p.parse().ok())
 }
 
-/// Start the engine in `dir` with uv, its models included, on the port of `base` (config's address for it). It
-/// answers a few seconds later. `yourmt3`: with YourMT3+'s packages too (chosen on the Models card; uv installs
-/// them the first time, a few minutes).
+/// The command that starts the engine in `dir` on `port`. An installed engine is its own environment's program
+/// (uv installed it and has no part in starting it; the engine finds its FFmpeg, models and state from where it
+/// is). One in a source tree is run with uv from the PATH, with the extras it needs; `yourmt3`: YourMT3+'s
+/// packages too (chosen on the Models card; uv installs them the first time, a few minutes).
+pub fn engine_command(dir: &Path, port: Option<u16>, yourmt3: bool) -> Command {
+    let mut cmd = if crate::engineinstall::is_installed_engine(dir) {
+        Command::new(crate::engineinstall::program_in(dir))
+    } else {
+        let mut cmd = Command::new("uv");
+        cmd.args([
+            "run", "--extra", "models", "--extra", "online", "--extra", "notes", "--extra", "chords",
+        ]);
+        if yourmt3 {
+            cmd.args(["--extra", "yourmt3"]);
+        }
+        cmd.arg("songengine");
+        cmd
+    };
+    cmd.arg("serve");
+    if let Some(port) = port {
+        cmd.args(["--port", &port.to_string()]);
+    }
+    cmd
+}
+
+/// Start the engine in `dir` on the port of `base` (config's address for it). It answers a few seconds later.
 pub fn start_engine(dir: &Path, base: &str, yourmt3: bool) -> Result<(), String> {
     if started_here() {
         return Ok(());
     }
-    let mut cmd = Command::new("uv");
-    cmd.args([
-        "run", "--extra", "models", "--extra", "online", "--extra", "notes", "--extra", "chords",
-    ]);
-    if yourmt3 {
-        cmd.args(["--extra", "yourmt3"]);
-    }
-    cmd.args(["songengine", "serve"]);
-    if let Some(port) = port_of(base) {
-        cmd.args(["--port", &port.to_string()]);
-    }
+    let installed = crate::engineinstall::is_installed_engine(dir);
+    let mut cmd = engine_command(dir, port_of(base), yourmt3);
     cmd.current_dir(dir).stdin(Stdio::null());
     // (what it says goes to songengine.log beside quickrs.log: a slow transcription can be followed there)
     match crate::applog::engine_log() {
@@ -1338,10 +1401,67 @@ pub fn start_engine(dir: &Path, base: &str, yourmt3: bool) -> Result<(), String>
         }
     }
     let child = spawn_grouped(&mut cmd).map_err(|e| {
-        format!("couldn't start it with uv ({e}). uv must be installed: see https://docs.astral.sh/uv/")
+        if installed {
+            format!("couldn't start it ({e}). Repair it in Settings, under Song engine")
+        } else {
+            format!("couldn't start it with uv ({e}). uv must be installed: see https://docs.astral.sh/uv/")
+        }
     })?;
     *CHILD.lock().unwrap_or_else(|e| e.into_inner()) = Some(child);
     Ok(())
+}
+
+/// Stop the song engine answering at `base` on this computer, whoever started it, and wait for its port.
+fn stop_any(base: &str) {
+    stop_engine();
+    if let Some(pid) = started_outside(base) {
+        stop_outside(pid);
+    }
+    let until = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < until && started_outside(base).is_some() {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// Install, update, change or remove the engine in the data folder, in the background: `engineinstall::phase`
+/// says how it goes. The engine is stopped first when the job changes what it is running from, and started again
+/// (the installed one) when the job has worked. An engine the app would start from somewhere else (config's
+/// `engine_dir`, a source tree) is neither stopped nor started.
+pub fn install_job(
+    cfg: &Config,
+    job: crate::engineinstall::Job,
+    manifest: Option<crate::engineinstall::Manifest>,
+    ctx: egui::Context,
+) {
+    use crate::engineinstall::{self as install, Job};
+    let home = install::home(cfg);
+    let (base, yourmt3) = (base(cfg), wants_yourmt3(cfg));
+    let ours = is_here(&base) && engine_dir(cfg).is_none_or(|d| install::is_installed_engine(&d));
+    let stop_first = ours && !matches!(job, Job::Install | Job::Update);
+    let (base_, home_) = (base.clone(), home.clone());
+    install::begin(
+        job,
+        home,
+        manifest,
+        move || {
+            if stop_first {
+                stop_any(&base_);
+            }
+        },
+        move || {
+            if !ours || job == Job::Remove {
+                return;
+            }
+            // (after an update the old engine may still be answering: the new one takes its place)
+            stop_any(&base);
+            if let Some(dir) = install::engine_folder(&home_)
+                && let Err(e) = start_engine(&dir, &base, yourmt3)
+            {
+                crate::applog::write(&format!("engine install: the engine didn't start: {e}"));
+            }
+        },
+        ctx,
+    );
 }
 
 /// Stop the engine this app started (one started elsewhere is left alone).
@@ -1438,7 +1558,7 @@ pub fn restart_here(
 /// Start a program as the head of its own group of processes, so that `end_group` can end it together with what
 /// it starts. uv runs the engine as a child of its own: ending uv alone left the engine running, and an app
 /// updated since then kept talking to the old engine.
-fn spawn_grouped(cmd: &mut Command) -> std::io::Result<Child> {
+pub(crate) fn spawn_grouped(cmd: &mut Command) -> std::io::Result<Child> {
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
@@ -1449,7 +1569,7 @@ fn spawn_grouped(cmd: &mut Command) -> std::io::Result<Child> {
 
 /// End a program started by `spawn_grouped`, and everything it started. Asked first (the engine closes what it has
 /// open), then made to after 3 seconds.
-fn end_group(ch: &mut Child) {
+pub(crate) fn end_group(ch: &mut Child) {
     let id = ch.id().to_string();
     #[cfg(unix)]
     {
@@ -1603,6 +1723,15 @@ fn row(ui: &Ui, cfg: &Config, r: Rect, v: &View, time: f64) {
             keys.push(("Add as a copy", "copy", true));
             keys.push(("\u{d7}", "dismiss", false));
         }
+        // (a site changed and yt-dlp is behind: a newer one usually mends it; then the download is tried again)
+        (Phase::Failed(why), Kind::Online { .. })
+            if site_changed(why)
+                && managed(cfg).is_some_and(|i| i.has("online"))
+                && !crate::engineinstall::working() =>
+        {
+            keys.push(("Update the online part", "update-online", true));
+            keys.push(("\u{d7}", "dismiss", false));
+        }
         (p, _) if p.finished() => keys.push(("\u{d7}", "dismiss", false)),
         _ if cancelling(v.id) => {}
         _ => keys.push(("Cancel", "cancel", false)),
@@ -1713,6 +1842,12 @@ fn row(ui: &Ui, cfg: &Config, r: Rect, v: &View, time: f64) {
     match clicked {
         Some("cancel") => cancel(v.id),
         Some("dismiss") => dismiss(v.id),
+        Some("update-online") => {
+            if let Kind::Online { hit, dir, keep } = &v.kind {
+                dismiss(v.id);
+                update_online_then_add(cfg, hit, dir, keep, ctx);
+            }
+        }
         Some("copy") => match &v.kind {
             Kind::Import { file, dir } => {
                 dismiss(v.id);
@@ -2196,6 +2331,95 @@ mod tests {
         assert_eq!(engine_dir(&cfg), None);
         std::fs::write(dir.join("pyproject.toml"), "[project]\nname = \"songengine\"\n").unwrap();
         assert_eq!(engine_dir(&cfg), Some(dir.clone()));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_changed_site_is_told_from_other_failures() {
+        // the engine's own words for a site that refused (online.py)
+        assert!(site_changed(
+            "YouTube didn't give the audio (HTTP Error 403: Forbidden)."
+        ));
+        assert!(site_changed(
+            "SoundCloud didn't answer the search (Unable to extract client id)"
+        ));
+        // other failures are not a reason to update anything
+        assert!(!site_changed("The download gave no file."));
+        assert!(!site_changed("The song engine stopped answering (refused)."));
+        assert!(!site_changed("That address isn't a YouTube or SoundCloud page"));
+    }
+
+    #[test]
+    fn the_engine_started_is_configs_then_the_source_trees_then_the_installed_one() {
+        use crate::engineinstall as install;
+        let dir = std::env::temp_dir().join(format!("qrs-engineorder-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let engine_in = |at: &Path| {
+            std::fs::create_dir_all(at.join("src/songengine")).unwrap();
+            std::fs::write(at.join("pyproject.toml"), "[project]\nname = \"songengine\"\n").unwrap();
+        };
+        // a data folder with nothing installed, and a program with no engine near it: none
+        let data = dir.join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let mut cfg = Config::load(data.join("config.json"));
+        let lone = dir.join("apps/SongFu.app/Contents/MacOS/songfu");
+        assert_eq!(engine_dir_from(&cfg, Some(&lone)), None);
+        // an installed engine is found, for a downloaded SongFu
+        let home = install::home(&cfg);
+        assert_eq!(home, data.join("engine"));
+        let inst = home.join("engine-0.1.0-7ba2015");
+        engine_in(&inst);
+        std::fs::write(
+            home.join(install::INSTALLED),
+            r#"{"engine": "engine-0.1.0-7ba2015", "parts": ["models"]}"#,
+        )
+        .unwrap();
+        // (not until its program is there: an install that was stopped isn't an engine)
+        assert_eq!(engine_dir_from(&cfg, Some(&lone)), None);
+        std::fs::create_dir_all(install::program_in(&inst).parent().unwrap()).unwrap();
+        std::fs::write(install::program_in(&inst), "").unwrap();
+        assert_eq!(engine_dir_from(&cfg, Some(&lone)), Some(inst.clone()));
+        assert_eq!(engine_dir_from(&cfg, None), Some(inst.clone()));
+        // a build run from its source tree starts the source tree's engine, installed engine or not
+        let tree = dir.join("src-tree");
+        engine_in(&tree.join("engine"));
+        let built = tree.join("target/release/songfu");
+        assert_eq!(engine_dir_from(&cfg, Some(&built)), Some(tree.join("engine")));
+        // and config's `engine_dir` comes before both
+        let named = dir.join("named");
+        engine_in(&named);
+        cfg.set(KEY_DIR, named.to_string_lossy().into_owned());
+        assert_eq!(engine_dir_from(&cfg, Some(&built)), Some(named.clone()));
+        // (a folder named there that holds no engine isn't made up for with another)
+        cfg.set(KEY_DIR, dir.join("nothing-here").to_string_lossy().into_owned());
+        assert_eq!(engine_dir_from(&cfg, Some(&built)), None);
+
+        // how each is started: the installed one is its own program, with no uv and no extras
+        let words = |c: &Command| -> Vec<String> {
+            std::iter::once(c.get_program())
+                .chain(c.get_args())
+                .map(|a| a.to_string_lossy().into_owned())
+                .collect()
+        };
+        let cmd = engine_command(&inst, Some(47616), true);
+        assert_eq!(
+            words(&cmd),
+            [
+                install::program_in(&inst).to_string_lossy().as_ref(),
+                "serve",
+                "--port",
+                "47616"
+            ]
+        );
+        let cmd = words(&engine_command(&tree.join("engine"), None, true));
+        assert_eq!(cmd[..2], ["uv", "run"]);
+        assert!(cmd.ends_with(&[
+            "--extra".into(),
+            "yourmt3".into(),
+            "songengine".into(),
+            "serve".into()
+        ]));
+        assert!(!words(&engine_command(&named, None, false)).contains(&"yourmt3".to_string()));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

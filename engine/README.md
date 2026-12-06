@@ -27,7 +27,8 @@ Measured on one 3 minute 21 second MP3, whole import with six stems and beats: 4
 15 seconds on a GB10.
 
 Without `--extra models` the service starts and answers, and a job that needs a model says how to install it.
-FFmpeg must be on the PATH: it reads the audio.
+Run from the source tree like this, the engine uses the FFmpeg on the PATH: it reads the audio. An installed
+engine has its own (below).
 
 One job without the service:
 
@@ -169,6 +170,70 @@ sanitiser.
 
 A worker reads the tags from the audio it is sent, so a song comes out the same wherever it is made.
 
+## Installed: one folder, nothing else
+
+Nobody who only uses SongFu runs the commands above. SongFu's Settings (Library > Song engine > Install the song
+engine) and the install scripts (`tools/engine/install.sh`, `tools/engine/install.ps1`, served from songfu.app) put
+the engine in one folder, the root: SongFu's data folder's `engine` on the computer SongFu runs on, `~/songfu-engine`
+on a worker.
+
+```
+<root>/uv                     the uv the release pins (never one of your own)
+<root>/python/  cache/        the Python uv installs, and uv's cache
+<root>/bin/ffmpeg             FFmpeg, with LICENSE.md, COPYING.LGPLv2.1 and BUILD.txt beside it
+<root>/engine-<version>-<commit>/    this code, with its .venv
+<root>/models/                model files (TORCH_HOME, HF_HOME, XDG_CACHE_HOME and TRITON_CACHE_DIR point here)
+<root>/state/                 a worker's pairing and log, and YourMT3+'s files (SONGENGINE_HOME)
+<root>/songengine             the launcher: starts the installed version (songengine.cmd on Windows)
+<root>/installed.json         version, build, parts, which PyTorch and what it runs on, which FFmpeg, when
+```
+
+Nothing outside the root is written, and removing the engine is deleting the root. The scripts fetch uv and this
+code (the release's `songengine-<version>.tar.gz`), check both against the release's manifest
+(`docs/ENGINE-MANIFEST.md`), and run `src/songengine/setup.py` with a Python uv installs. Setup does the rest and
+uses only the standard library, because it runs before any package is there:
+
+```
+~/songfu-engine/songengine setup                   # check and repair: fetches only what is missing
+~/songfu-engine/songengine setup --add online      # a part: online (yt-dlp, its challenge scripts, Deno), yourmt3
+~/songfu-engine/songengine setup --remove online
+~/songfu-engine/songengine setup --update-online   # a newer yt-dlp than the release came with
+~/songfu-engine/songengine setup --update          # the engine of the latest release (--release v0.1.5: of that one)
+~/songfu-engine/songengine setup --cpu             # PyTorch for the processor alone (--cuda: for an NVIDIA card)
+```
+
+- **Parts.** `models`, `chords` and `notes` are installed by default, with their model files, so the first song
+  waits on no download and the engine works offline afterwards. `online` and `yourmt3` are asked for.
+- **PyTorch.** Setup picks the build: an Apple silicon Mac's own, CUDA 13 when `nvidia-smi` answers (and always on
+  arm64 Linux), else the processor-only build, which is much smaller. `--cpu` and `--cuda` say otherwise where there are two builds
+  (Windows and x64 Linux; a Mac and arm64 Linux have one, and ignore them), and the choice is kept by later runs. These are the `cpu` and `cuda` extras in `pyproject.toml`, which conflict so that
+  the lock file holds both. An Intel Mac has no build: PyTorch stopped making one at 2.2.
+- **FFmpeg** is our own build, LGPL and decoding only (`tools/ffmpeg/build.sh` has the configure line). The engine
+  uses, in this order, the one `SONGENGINE_FFMPEG` names, the one in the root's `bin`, the one on the PATH.
+- **An update** unpacks the new code beside the old, installs it, switches `installed.json` and only then deletes
+  the old folder: one that fails leaves the old engine working. Model files, pairing and the service are kept.
+- `--json` prints one object per line (`{"step", "fraction", "message"}`, then `done` with `result`, or `failed`
+  with `error`): SongFu follows an install with it.
+- `GET /v1/health` says what is installed (`installed`: the root, the parts, the PyTorch build and whether a
+  graphics card is used, whether there is an FFmpeg).
+
+To try an install from a source tree, with no release: `tools/engine/make-pack.sh OUT` makes the pack,
+`tools/engine/manifest.py PACK file://OUT` its manifest, and `tools/engine/install.sh --dir DIR --manifest
+OUT/engine-manifest.json` installs from them (the manifest's `.txt` form must be beside it).
+
+### As a service
+
+```
+~/songfu-engine/songengine service install     # start the worker whenever this machine starts (--port N)
+~/songfu-engine/songengine service log         # what it last said: the pairing code is there
+~/songfu-engine/songengine service remove
+```
+
+A launch agent on macOS (`~/Library/LaunchAgents/app.songfu.engine.plist`), a systemd user unit on Linux
+(`~/.config/systemd/user/songfu-engine.service`), a Scheduled Task named "SongFu engine" on Windows. Each runs the
+launcher with `serve --lan` and writes to `<root>/state/worker.log`. None needs an administrator; on Linux the
+service starts with the machine only once lingering is on, and the command says how when it couldn't turn it on.
+
 ## A worker for another machine
 
 ```
@@ -188,7 +253,8 @@ token. A paired machine uploads a song's audio (`POST /v1/uploads`), starts an i
 audio and the song. Its work folder is also emptied every time it starts.
 
 - A job from another machine cannot name files on the worker: it sends its audio.
-- Tokens are kept as hashes in `~/.songengine/worker.json` (`SONGENGINE_HOME` moves it).
+- Tokens are kept as hashes in `~/.songengine/worker.json` (`SONGENGINE_HOME` moves it; an installed engine keeps
+  them in its root's `state`).
 - Several machines can pair, one code each: when a code is used the worker shows the next. A paired machine
   sees, cancels and collects only its own jobs; another machine's job is, to it, no job at all. Jobs from all of
   them run one at a time, in the order they came.
@@ -220,6 +286,12 @@ MIT, as quickRS. Defaults are only models whose licence allows commercial use: D
 
 Online search uses [yt-dlp](https://github.com/yt-dlp/yt-dlp) (The Unlicense), an optional extra, pinned in
 `uv.lock`.
+
+An installed engine comes with [FFmpeg](https://ffmpeg.org) as a separate program, under the LGPL, version 2.1 or
+later: our own build with no GPL and no non-free parts (`tools/ffmpeg/build.sh` refuses to make one). Its licence
+texts and `BUILD.txt`, which gives the configure line and the address of the exact source, are beside it in the
+root's `bin` and on the release it is fetched from. The engine only runs it as a program; none of its code is
+linked into SongFu or the engine. The installer's uv is Astral's own release (MIT or Apache-2.0).
 
 Tags are read with [tinytag](https://github.com/tinytag/tinytag) (MIT, pure Python, no dependencies of its
 own), pinned in `uv.lock`.

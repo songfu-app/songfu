@@ -234,7 +234,7 @@ def test_a_picture_that_is_too_large_or_not_a_picture_gives_no_cover(monkeypatch
     assert metadata.cover_jpeg((FIX / "front.jpg").read_bytes()) is None
     # with no FFmpeg on the machine: no cover, and no error
     monkeypatch.setattr(metadata, "MAX_PICTURE", 20 * 1024 * 1024)
-    monkeypatch.setattr(metadata.shutil, "which", lambda _name: None)
+    monkeypatch.setattr(metadata.tools, "ffmpeg", lambda: None)
     assert metadata.cover_jpeg((FIX / "front.jpg").read_bytes()) is None
 
 

@@ -133,6 +133,23 @@ guitar setup and calibration (worth it: scoring changed a lot since 0.1.0).
 Next: [get your songs in](GETTING-SONGS.md).
 
 
+### The song engine
+
+SongFu plays every song without it. To have *Add a song* separate the
+instruments and find the beats, chords and notes of a recording, install the
+song engine: Settings (`F2`) > *Library* > *SONG ENGINE* > *Install the song
+engine*. It downloads about 400 MB on a Mac, needs nothing installed first,
+and goes in one folder that *Remove the song engine* deletes again.
+[Getting songs](GETTING-SONGS.md#the-song-engine-stems-beats-and-chords) has
+the rest.
+
+![Settings > Library > Song engine, before installing](../screenshots/engine-install.png)
+
+The engine comes with [FFmpeg](https://ffmpeg.org), a separate program under
+the LGPL (version 2.1 or later) that we build to read audio only. Its licence
+and the address of its exact source are in the engine's folder, in `bin`, and
+on the release it is downloaded from.
+
 ### Where your data lives
 
 Settings, scores, favourites, playlists, saved licks and saved sounds are
@@ -162,3 +179,7 @@ changes where recordings and takes go. See
 Delete the SongFu folder (Windows) or drag SongFu from Applications to the
 Bin (macOS). To remove your settings and scores too, delete the data folder
 above. SongFu never changes Rocksmith or your song files.
+
+The song engine, if you installed it, is the `engine` folder inside the data
+folder. *Remove the song engine* in Settings deletes it, and so does deleting
+the folder: nothing of it is anywhere else.

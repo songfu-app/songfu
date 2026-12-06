@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import shutil
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -10,6 +9,7 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
+from . import tools
 from .jobs import JobError
 
 SR = 44100
@@ -18,10 +18,11 @@ PREVIEW_S = 30.0
 
 def decode(path: Path) -> np.ndarray:
     """Any format FFmpeg reads -> float32 stereo at 44.1 kHz, shape (2, n)."""
-    if shutil.which("ffmpeg") is None:
+    ffmpeg = tools.ffmpeg()
+    if ffmpeg is None:
         raise JobError("FFmpeg isn't installed on this machine, and the engine needs it to read audio")
     run = subprocess.run(
-        ["ffmpeg", "-nostdin", "-v", "error", "-i", str(path), "-f", "f32le", "-ac", "2", "-ar", str(SR), "-"],
+        [ffmpeg, "-nostdin", "-v", "error", "-i", str(path), "-f", "f32le", "-ac", "2", "-ar", str(SR), "-"],
         capture_output=True,
     )
     if run.returncode != 0 or len(run.stdout) < 8 * SR // 2:

@@ -555,6 +555,15 @@ pub fn source_url() -> String {
 
 /// An http(s) URL, or a local file (a `file://` URL or a path: tests).
 fn fetch(url: &str, progress: &dyn Fn(u64, Option<u64>)) -> Result<Vec<u8>, String> {
+    fetch_while(url, &|done, total| {
+        progress(done, total);
+        true
+    })
+}
+
+/// `fetch`, for as long as `progress` answers true: false stops the download (the engine's install can be
+/// cancelled part way).
+pub fn fetch_while(url: &str, progress: &dyn Fn(u64, Option<u64>) -> bool) -> Result<Vec<u8>, String> {
     if !(url.starts_with("http://") || url.starts_with("https://")) {
         let path = url.strip_prefix("file://").unwrap_or(url);
         let path = path
@@ -595,7 +604,9 @@ fn fetch(url: &str, progress: &dyn Fn(u64, Option<u64>)) -> Result<Vec<u8>, Stri
             break;
         }
         out.extend_from_slice(&buf[..n]);
-        progress(out.len() as u64, total);
+        if !progress(out.len() as u64, total) {
+            return Err("stopped".to_string());
+        }
     }
     Ok(out)
 }

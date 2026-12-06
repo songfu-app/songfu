@@ -16,6 +16,9 @@ default = ["nam"]
 lessons = []
 # NAM captures and TONE3000 on the pedalboard (P31, D80; in the shared build too from 0.5.4, D179)
 nam = []
+# the paid "Transcribed songs" service: the Song engine card says in one line that it makes the same song without
+# an install (off until the service exists)
+transcribed = []
 # the pedalboard's real brand names (off in the shared build, D58)
 brands = ["qrs-audio/brands"]
 
@@ -45,6 +48,7 @@ rfd = { version = "0.15", default-features = false }
 ureq.workspace = true
 sha2.workspace = true
 tar.workspace = true
+flate2.workspace = true
 lzma-rust2.workspace = true
 getrandom.workspace = true
 zip.workspace = true
@@ -56,7 +60,7 @@ rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "t
 [target.'cfg(windows)'.dependencies]
 # ASIO drivers (RS_ASIO-style setups, audio interfaces' own drivers)
 qrs-audio = { workspace = true, features = ["asio"] }
-windows = { workspace = true, features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_System_Console", "Win32_System_Power", "Win32_System_Threading", "Win32_UI_HiDpi", "Win32_UI_WindowsAndMessaging"] }
+windows = { workspace = true, features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_Power", "Win32_System_Threading", "Win32_UI_HiDpi", "Win32_UI_WindowsAndMessaging"] }
 
 [target.'cfg(windows)'.build-dependencies]
 winresource = "0.1.34"

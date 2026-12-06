@@ -151,3 +151,17 @@ jobs:
           mv merged-sums.txt SHA256SUMS.txt
           cat SHA256SUMS.txt
           gh release upload "$TAG" ./*.zip ./*.dmg SHA256SUMS.txt --clobber
+
+      # the song engine that goes with this release: its pack and manifest (Settings > Song engine and the install
+      # scripts fetch them). Whichever release workflow runs first attaches it.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.mac.outputs.tag }}
+          path: src
+
+      - name: Attach the song engine
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.mac.outputs.tag }}
+        run: src/tools/engine/attach-to-release.sh "$TAG"

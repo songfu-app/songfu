@@ -3631,6 +3631,7 @@ dependencies = [
  "anyhow",
  "chrono",
  "eframe",
+ "flate2",
  "getrandom 0.3.4",
  "image",
  "lzma-rust2",

@@ -18,6 +18,7 @@ use qrs_ui::units::{pixels, px};
 use qrs_ui::widgets::{ButtonStyle, button, button_width, interact};
 
 use super::{LibView, Req, centery, ipx, scale, trunc_px, txt};
+use crate::engineinstall::{Job, Phase};
 use crate::state::AppState;
 
 /// The sites searched: (the engine's name for it, what the person calls it).
@@ -30,6 +31,39 @@ pub const RIGHTS: &str = "You are responsible for having the right to use what y
 /// Said while the engine on this computer starts for a search.
 pub const STARTING: &str = "Starting the song engine on this computer. It answers in a few seconds: type your words \
                             meanwhile.";
+/// Said where the search would be when the installed engine has no online part: it is asked for, never assumed.
+pub fn offer_words() -> String {
+    format!(
+        "Finding a song online needs the song engine's online part (yt-dlp), which is installed only when you ask \
+         for it. {RIGHTS}"
+    )
+}
+
+/// Where the install of the online part is, for a panel that offers it.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Gate {
+    /// Not asked for yet (or put away after a failure).
+    Offer,
+    Installing(String),
+    Failed(String),
+    /// Installed: the engine is starting again with it.
+    Done,
+}
+
+pub fn gate(phase: &Phase) -> Gate {
+    match phase {
+        Phase::Working(Job::Add("online"), pr) if pr.message.trim().is_empty() => {
+            Gate::Installing("Installing the online part.".into())
+        }
+        Phase::Working(Job::Add("online"), pr) => {
+            Gate::Installing(format!("Installing the online part. {}", pr.message.trim()))
+        }
+        Phase::Failed(Job::Add("online"), why) => Gate::Failed(why.clone()),
+        Phase::Done(Job::Add("online")) => Gate::Done,
+        _ => Gate::Offer,
+    }
+}
+
 /// The longest wait for it (the first start may install its online part).
 const START_LIMIT: std::time::Duration = std::time::Duration::from_secs(180);
 /// The most results shown.
@@ -61,6 +95,8 @@ pub struct Finder {
     pub blocked: Option<String>,
     /// The engine here was started on opening: the wait's end, once it comes (None: ready; else why not).
     pub waiting: Option<Arc<Mutex<Option<Option<String>>>>>,
+    /// The engine installed from Settings has no online part: the panel offers to install it.
+    pub offer: bool,
     /// The key that opened the panel also arrives as text: left out once.
     skip: Option<char>,
 }
@@ -75,6 +111,7 @@ impl Finder {
             asking: None,
             blocked,
             waiting: None,
+            offer: false,
             skip,
         }
     }
@@ -145,18 +182,57 @@ impl LibView {
             crate::enginejobs::online_ready(&st.config).err()
         };
         let mut f = Finder::new(blocked, key);
-        if f.blocked.is_some() && crate::enginejobs::start_for_online(&st.config) {
+        if f.blocked.is_some() && crate::enginejobs::lacks_online_part(&st.config) {
+            // (the engine from Settings came without its online part: offered here, with the notice)
+            f.offer = true;
+            f.blocked = Some(offer_words());
+        } else if f.blocked.is_some() && crate::enginejobs::start_for_online(&st.config) {
             f.blocked = Some(STARTING.into());
-            let end = Arc::new(Mutex::new(None));
-            f.waiting = Some(end.clone());
-            let (cfg, ctx) = (st.config.clone(), st.ctx.clone());
-            std::thread::spawn(move || {
-                let why = crate::enginejobs::wait_online(&cfg, START_LIMIT);
-                *end.lock().unwrap_or_else(|e| e.into_inner()) = Some(why);
-                ctx.request_repaint();
-            });
+            Self::wait_for_engine(&mut f, st);
         }
         self.online = Some(f);
+    }
+
+    /// Wait in the background for this computer's engine to answer with its online part.
+    fn wait_for_engine(f: &mut Finder, st: &AppState) {
+        let end = Arc::new(Mutex::new(None));
+        f.waiting = Some(end.clone());
+        let (cfg, ctx) = (st.config.clone(), st.ctx.clone());
+        std::thread::spawn(move || {
+            let why = crate::enginejobs::wait_online(&cfg, START_LIMIT);
+            *end.lock().unwrap_or_else(|e| e.into_inner()) = Some(why);
+            ctx.request_repaint();
+        });
+    }
+
+    /// "Install the online part" (or "Try again"): the engine's own setup adds it, in the background.
+    fn online_install(&mut self, st: &AppState) {
+        crate::engineinstall::dismiss();
+        crate::enginejobs::install_job(&st.config, Job::Add("online"), None, st.ctx.clone());
+    }
+
+    /// The panel offers the online part: follow its install. Once it is in, the engine starts again with it (the
+    /// job does that), and the panel waits for it like any engine started for a search.
+    fn follow_online_install(&mut self, st: &AppState) {
+        let Some(f) = &mut self.online else { return };
+        if !f.offer {
+            return;
+        }
+        match gate(&crate::engineinstall::phase()) {
+            Gate::Offer => f.blocked = Some(offer_words()),
+            Gate::Installing(words) => {
+                f.blocked = Some(words);
+                st.ctx
+                    .request_repaint_after(std::time::Duration::from_millis(250));
+            }
+            Gate::Failed(why) => f.blocked = Some(why),
+            Gate::Done => {
+                crate::engineinstall::take_finished();
+                f.offer = false;
+                f.blocked = Some(STARTING.into());
+                Self::wait_for_engine(f, st);
+            }
+        }
     }
 
     fn online_search(&mut self, st: &AppState) {
@@ -201,6 +277,12 @@ impl LibView {
 
     fn online_enter(&mut self, st: &mut AppState) {
         let Some(f) = &self.online else { return };
+        if f.offer {
+            if !matches!(gate(&crate::engineinstall::phase()), Gate::Installing(_)) {
+                self.online_install(st);
+            }
+            return;
+        }
         match enter(f) {
             Enter::Nothing => {}
             Enter::Search => self.online_search(st),
@@ -271,6 +353,7 @@ impl LibView {
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_millis(250));
         }
+        self.follow_online_install(st);
         let Some(f) = &self.online else { return };
         let th = t();
         let ctx = st.ctx.clone();
@@ -475,7 +558,14 @@ impl LibView {
             r: Some(14.0),
             ..Default::default()
         };
-        let (yes, no) = if f.asking.is_some() {
+        let installing = f.offer.then(|| gate(&crate::engineinstall::phase()));
+        let (yes, no) = if let Some(g) = &installing {
+            match g {
+                Gate::Installing(_) => ("Installing\u{2026}", "Close"),
+                Gate::Failed(_) => ("Try again", "Close"),
+                _ => ("I understand: install the online part", "Close"),
+            }
+        } else if f.asking.is_some() {
             ("I understand: download", "Not now")
         } else if matches!(enter(f), Enter::Take(_)) {
             ("Download", "Close")
@@ -489,7 +579,10 @@ impl LibView {
         if button(ui, cancel, "online-no", no, "Esc", style).clicked() {
             act = Some("no");
         }
-        let can = f.asking.is_some() || enter(f) != Enter::Nothing;
+        let can = match &installing {
+            Some(g) => !matches!(g, Gate::Installing(_)),
+            None => f.asking.is_some() || enter(f) != Enter::Nothing,
+        };
         if button(
             ui,
             ok,
@@ -570,6 +663,10 @@ pub fn staged(what: &str) -> Finder {
             f.blocked =
                 Some("Finding songs online needs the song engine on this computer. Start it in Settings \u{203a} Library.".into())
         }
+        "offer" => {
+            f.offer = true;
+            f.blocked = Some(offer_words());
+        }
         "empty" => {}
         _ => {
             f.query = "Kevin MacLeod Funkorama".into();
@@ -607,6 +704,43 @@ mod tests {
             site,
             hits,
         };
+    }
+
+    #[test]
+    fn the_online_part_is_offered_then_installed_then_waited_for() {
+        use crate::engineinstall::Progress;
+        // offered with the notice: nothing is installed until it is asked for
+        assert!(offer_words().contains("installed only when you ask") && offer_words().contains(RIGHTS));
+        assert_eq!(gate(&Phase::Idle), Gate::Offer);
+        let pr = |message: &str| Progress {
+            step: "packages".into(),
+            message: message.into(),
+            fraction: None,
+        };
+        assert_eq!(
+            gate(&Phase::Working(Job::Add("online"), pr(""))),
+            Gate::Installing("Installing the online part.".into())
+        );
+        assert_eq!(
+            gate(&Phase::Working(
+                Job::Add("online"),
+                pr("Installing the engine's packages")
+            )),
+            Gate::Installing("Installing the online part. Installing the engine's packages".into())
+        );
+        assert_eq!(
+            gate(&Phase::Failed(Job::Add("online"), "The download stopped.".into())),
+            Gate::Failed("The download stopped.".into())
+        );
+        assert_eq!(gate(&Phase::Done(Job::Add("online"))), Gate::Done);
+        // another job's news isn't this panel's
+        assert_eq!(gate(&Phase::Done(Job::Install)), Gate::Offer);
+        assert_eq!(gate(&Phase::Working(Job::Update, pr("x"))), Gate::Offer);
+        // a panel that offers the part searches nothing until it is in
+        let mut f = Finder::new(Some(offer_words()), None);
+        f.offer = true;
+        f.query = "funk".into();
+        assert_eq!(enter(&f), Enter::Nothing);
     }
 
     #[test]

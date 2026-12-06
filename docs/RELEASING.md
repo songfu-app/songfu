@@ -23,6 +23,32 @@ for its system and checks it against the release's `SHA256SUMS.txt`.
 the tag is called. A run warns when the two differ.
 
 
+### The song engine's files
+
+Each release also carries the song engine that goes with it:
+`songengine-<version>.tar.gz` (the `engine` folder with its lock file),
+`engine-manifest.json`, `engine-manifest.txt`, and the two install scripts for
+a machine without SongFu (`install.sh`, `install.ps1`). songfu.app serves the
+manifest and the scripts from the release. Both release workflows run
+`tools/engine/attach-to-release.sh`; the first to run attaches them and the
+other leaves them alone. [The engine manifest](ENGINE-MANIFEST.md) says what
+they hold.
+
+The engine's FFmpeg is not built per release. When FFmpeg's version changes,
+run the `ffmpeg` workflow (Actions > ffmpeg > Run workflow), publish the draft
+release it makes (`ffmpeg-<version>-songfu.<n>`), leaving *Set as a
+pre-release* ticked: GitHub must never call it the latest release, because
+songfu.app's update check and download page serve the latest. Then write each file into
+the pins and commit them:
+
+```
+tools/engine/pin-ffmpeg.py macos-arm64 ffmpeg-9.1-macos-arm64.tar.gz \
+  https://github.com/songfu-app/songfu/releases/download/ffmpeg-9.1-songfu.1/ffmpeg-9.1-macos-arm64.tar.gz
+```
+
+Until a platform's FFmpeg is pinned, the manifest leaves that platform out
+and SongFu offers no install there.
+
 ### Making one
 
 Nothing is built when a tag is pushed. Each workflow is started by hand

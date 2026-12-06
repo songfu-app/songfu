@@ -1,0 +1,48 @@
+{
+  "python": "3.12",
+  "uv": {
+    "version": "0.13.13",
+    "platforms": {
+      "macos-arm64": {
+        "url": "https://github.com/astral-sh/uv/releases/download/0.13.13/uv-aarch64-apple-darwin.tar.gz",
+        "size": 14775736,
+        "sha256": "9e859ab62a9ad9a37ad8f33bb6982fd1529f1d6cd166355b77eb30fec703a5e5"
+      },
+      "windows-x64": {
+        "url": "https://github.com/astral-sh/uv/releases/download/0.13.13/uv-x86_64-pc-windows-msvc.zip",
+        "size": 15732878,
+        "sha256": "b656d0fee47bfac6d2656743c74131b248aaadcfa7359fa0b0c05b07d8ed576a"
+      },
+      "linux-x64": {
+        "url": "https://github.com/astral-sh/uv/releases/download/0.13.13/uv-x86_64-unknown-linux-gnu.tar.gz",
+        "size": 17316400,
+        "sha256": "f5721ccf97321af0b405ca7d615a830a332848e3dfb293bcd93e95c829ab37a9"
+      },
+      "linux-arm64": {
+        "url": "https://github.com/astral-sh/uv/releases/download/0.13.13/uv-aarch64-unknown-linux-gnu.tar.gz",
+        "size": 16264870,
+        "sha256": "0fde2c32458c8679c6abfd391a99a3c313527d777859ac2331aa9882bff0aa9e"
+      }
+    }
+  },
+  "ffmpeg": {
+    "version": "9.1",
+    "licence": "LGPL-2.1-or-later",
+    "source_url": "https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz",
+    "platforms": {}
+  },
+  "sizes": {
+    "apple": {
+      "download_mb": 400,
+      "disk_mb": 1100
+    },
+    "cpu": {
+      "download_mb": 400,
+      "disk_mb": 1000
+    },
+    "cuda": {
+      "download_mb": 2850,
+      "disk_mb": 6400
+    }
+  }
+}

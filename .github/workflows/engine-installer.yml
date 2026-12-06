@@ -1,0 +1,112 @@
+# The song engine's install scripts, run for real on each system against a manifest made from this checkout:
+# install.sh on Linux and macOS, install.ps1 on Windows. Each installs into a scratch folder with the processor-only
+# PyTorch where there is a choice, starts the engine and asks it how it is. shellcheck reads install.sh and the
+# other shell scripts. Runs when the engine or the scripts change (it downloads a few hundred megabytes).
+name: engine-installer
+
+on:
+  push:
+    paths: ["engine/**", "tools/engine/**", "tools/ffmpeg/**", ".github/workflows/engine-installer.yml"]
+  pull_request:
+    paths: ["engine/**", "tools/engine/**", "tools/ffmpeg/**", ".github/workflows/engine-installer.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: engine-installer-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  shellcheck:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: shellcheck tools/engine/install.sh tools/engine/make-pack.sh tools/ffmpeg/build.sh
+
+  install:
+    name: install (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-2025]
+    # (a step's own `shell` can't read the matrix, the job's default can: FFmpeg is built in MSYS2 on Windows)
+    defaults:
+      run:
+        shell: ${{ startsWith(matrix.os, 'windows') && 'msys2 {0}' || 'bash' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build tools (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends build-essential nasm xz-utils curl
+
+      - name: Build tools (macOS)
+        if: runner.os == 'macOS'
+        run: brew install nasm
+
+      - name: Build tools (Windows)
+        if: runner.os == 'Windows'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: make diffutils tar xz curl mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-nasm
+
+      # (the same script the ffmpeg workflow runs: an install here uses an FFmpeg built from this checkout)
+      - name: FFmpeg, built here
+        run: |
+          tools/ffmpeg/build.sh "$PWD/ffwork" "$PWD/ffout"
+          mkdir -p rel
+          tar -czf rel/ffmpeg-ci.tar.gz -C ffout .
+
+      - name: A release's files, made here (the pack, and its manifest with file addresses)
+        shell: bash
+        run: |
+          case "$RUNNER_OS-$RUNNER_ARCH" in
+            macOS-ARM64) key=macos-arm64 ;; Linux-X64) key=linux-x64 ;; Linux-ARM64) key=linux-arm64 ;; Windows-X64) key=windows-x64 ;;
+            *) echo "no engine for $RUNNER_OS-$RUNNER_ARCH" >&2; exit 1 ;;
+          esac
+          pack="$(tools/engine/make-pack.sh rel | tail -n 1)"
+          # (a file address: file:///home/... and, on Windows, file:///D:/...)
+          if [ "$RUNNER_OS" = Windows ]; then base="file:///$(cd rel && pwd -W)"; else base="file://$(cd rel && pwd)"; fi
+          py="$(command -v python3 || command -v python)"
+          cp tools/engine/pins.json rel/pins.json
+          "$py" tools/engine/pin-ffmpeg.py "$key" rel/ffmpeg-ci.tar.gz "$base/ffmpeg-ci.tar.gz" --pins rel/pins.json
+          "$py" tools/engine/manifest.py "$pack" "$base" --pins rel/pins.json > rel/engine-manifest.json
+          "$py" tools/engine/manifest.py "$pack" "$base" --pins rel/pins.json --text > rel/engine-manifest.txt
+          cat rel/engine-manifest.txt
+
+      - name: install.sh
+        if: runner.os != 'Windows'
+        run: sh tools/engine/install.sh --dir "$RUNNER_TEMP/songfu-engine" --manifest "$PWD/rel/engine-manifest.json" --cpu
+
+      - name: install.ps1
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./tools/engine/install.ps1 -Dir "$env:RUNNER_TEMP\songfu-engine" -Manifest "$PWD\rel\engine-manifest.json" -Cpu
+
+      - name: Again changes nothing (and the folder holds everything)
+        if: runner.os != 'Windows'
+        run: |
+          sh tools/engine/install.sh --dir "$RUNNER_TEMP/songfu-engine" --manifest "$PWD/rel/engine-manifest.json" --cpu
+          ls "$RUNNER_TEMP/songfu-engine"
+          test -f "$RUNNER_TEMP/songfu-engine/installed.json"
+
+      - name: The engine starts and says what it has
+        shell: bash
+        run: |
+          dir="$RUNNER_TEMP/songfu-engine"
+          launcher="$dir/songengine"; [ -f "$launcher" ] || launcher="$dir/songengine.cmd"
+          "$launcher" --version
+          "$launcher" serve --port 47990 > serve.log 2>&1 &
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:47990/v1/health > health.json 2>/dev/null; then break; fi
+            sleep 2
+          done
+          cat serve.log; cat health.json
+          py="$(command -v python3 || command -v python)"
+          "$py" -c "import json; h = json.load(open('health.json')); assert h['ok'] and h['models']['demucs'] and h['models']['beat_this'] and h['installed']['ffmpeg'], h; print(h['installed'])"

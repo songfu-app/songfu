@@ -31,6 +31,7 @@ mod devswap;
 mod dialogs;
 mod downloads;
 mod drive;
+mod engineinstall;
 mod enginejobs;
 mod feedforge;
 mod gallery;
