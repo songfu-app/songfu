@@ -6,6 +6,14 @@ everything SongFu adds to it.
 
 ## Unreleased
 
+### Added
+
+- The anonymous usage counts include how each song engine job ends: its kind
+  (import, notes, chords, beats), whether it worked, a kind of error from a
+  fixed list (such as out of memory or engine not answering), rounded
+  seconds, and whether it ran on the worker. Never the song or the error's
+  own words. The switch in Settings > About turns it off with the rest.
+
 ### Changed
 
 - The app's log is now `songfu.log` (it was `quickrs.log`), in the same
