@@ -10,6 +10,10 @@ everything SongFu adds to it.
 
 - The app's log is now `songfu.log` (it was `quickrs.log`), in the same
   folder. An existing `quickrs.log` is renamed the first time SongFu starts.
+- The cache folder is now `.songfu-cache` (it was `.quickrs-cache`), in the
+  same data folder. SongFu renames the old one the first time it starts, so the
+  library index, covers and logs are kept. An older SongFu started afterwards
+  rebuilds its library index.
 
 ## 0.1.4
 

@@ -37,7 +37,7 @@ Nothing is sent by SongFu itself: you see the email before you send it. You
 can also open an issue on
 [GitHub Issues](https://github.com/songfu-app/songfu/issues/new) (needs a free
 GitHub account). If SongFu won't start at all, the log is
-`.quickrs-cache\songfu.log` in the
+`.songfu-cache\songfu.log` in the
 [data folder](INSTALL.md#where-your-data-lives).
 
 

@@ -4,6 +4,7 @@
 keys.json
 config.json
 userdata.json
+.songfu-cache/
 .quickrs-cache/
 .rsplay-cache/
 # copyrighted content: never commit real songs or anything extracted from them

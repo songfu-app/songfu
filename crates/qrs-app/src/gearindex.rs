@@ -1,7 +1,7 @@
 //! Which songs in the library use which pedalboard models (PLAN.md P21.4), and each song's own tones as boards
 //! (P22.3, the amp room's Sounds tab). The editor's About card lists the songs whose RS tones are built from a
 //! model; the room finds a song's tones by song, artist or part. Read in the background, once a session, from each
-//! song's manifest (no audio, no chart), and kept in `.quickrs-cache/gear.json` by file and mtime, so the next
+//! song's manifest (no audio, no chart), and kept in `.songfu-cache/gear.json` by file and mtime, so the next
 //! session only reads new or changed songs. New code (no Python source).
 
 use std::collections::HashMap;
